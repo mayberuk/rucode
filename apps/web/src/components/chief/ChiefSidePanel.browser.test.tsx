@@ -18,8 +18,11 @@ await installFakeDriver();
 const { finishTestAfter, openApp } = await import("../../../test/openApp");
 const { appAtomRegistry } = await import("../../rpc/atomRegistry");
 const { useThreadFindStore } = await import("../chat/threadFindStore");
+const { useRightPanelStore } = await import("../../rightPanelStore");
+const { useBirdsEyeStore } = await import("./birdsEye/birdsEyeStore");
 
 const CHIEF = ThreadId.make("thread-chief");
+const OTHER = ThreadId.make("thread-shed");
 const askedAt = DateTime.makeUnsafe("2026-03-17T19:12:00.000Z");
 
 const snapshot: ChiefSnapshot = {
@@ -79,7 +82,8 @@ describe("Chief's panel", () => {
         { settings: { chiefThreadId: CHIEF } },
       ),
     );
-    stack.use(answerRpc(WS_METHODS.chiefSubscribe, () => Stream.make(snapshot)));
+    const off = { ...snapshot, profile: { ...snapshot.profile!, birdsEye: false } };
+    stack.use(answerRpc(WS_METHODS.chiefSubscribe, () => Stream.make(off)));
     stack.use(await openApp(`/${ENVIRONMENT_ID}/${CHIEF}`));
     if (width < 640) {
       await userEvent.click(page.getByRole("button", { name: /^Toggle thread details/ }));
@@ -102,4 +106,88 @@ describe("Chief's panel", () => {
         start: { entryId: "limit" },
       });
   });
+
+  it.each([
+    { at: "on a desktop", width: 1600 },
+    { at: "on a phone", width: 390 },
+  ])(
+    "opens the Bird's-eye view from its button and goes to a line's chat, $at",
+    async ({ width }) => {
+      await using stack = new AsyncDisposableStack();
+      finishTestAfter(stack);
+      const { innerWidth, innerHeight } = window;
+      stack.defer(() => page.viewport(innerWidth, innerHeight));
+      await page.viewport(width, 844);
+      useBirdsEyeStore.setState(useBirdsEyeStore.getInitialState(), true);
+      useRightPanelStore.setState(useRightPanelStore.getInitialState(), true);
+      appAtomRegistry.reset();
+      stack.defer(() => appAtomRegistry.reset());
+      stack.use(
+        installFakeEnvironment(
+          [
+            { ...threadWithHistory(CHIEF, 1), title: "Chief" },
+            { ...threadWithHistory(OTHER, 1), title: "Garden shed" },
+          ],
+          { settings: { chiefThreadId: CHIEF } },
+        ),
+      );
+      const linked: ChiefSnapshot = {
+        ...snapshot,
+        cards: [
+          {
+            id: "paint",
+            kind: "question",
+            workspaceId: null,
+            from: "Garden shed",
+            short: "Which paint?",
+            text: "Which paint should the shed get?",
+            why: "Two tins are open.",
+            options: [
+              { key: "green", label: "Green", means: [] },
+              { key: "white", label: "White", means: [] },
+            ],
+            otherwise: null,
+            askAgainAt: "2099-01-01T00:00:00.000Z",
+            irreversible: false,
+            refs: [{ environmentId: ENVIRONMENT_ID, kind: "thread", id: OTHER }],
+            askedAt: "2026-03-17T19:12:00.000Z",
+            status: "open",
+            laterUntil: null,
+            answer: null,
+            always: null,
+            draft: null,
+          },
+        ],
+      };
+      stack.use(answerRpc(WS_METHODS.chiefSubscribe, () => Stream.make(linked)));
+      const app = stack.use(await openApp(`/${ENVIRONMENT_ID}/${CHIEF}`));
+
+      const button = page.getByRole("button", { name: "Bird's-eye view", exact: true });
+      const waits = page.getByRole("region", { name: "Waits for you" });
+      const large = page.getByRole("region", { name: "Bird's-eye view" });
+      const line = page.getByRole("button", { name: /Which paint should the shed get/ });
+      if (width < 640) {
+        await userEvent.click(button);
+        await expect.element(large).toBeVisible();
+        await userEvent.keyboard("{Escape}");
+        await expect.element(large).not.toBeInTheDocument();
+        await expect.element(button).toHaveFocus();
+        await userEvent.click(button);
+      } else {
+        // A wide window starts with the small size open, as the panel it replaces does.
+        await expect.element(waits).toBeVisible();
+        await expect.element(large).not.toBeInTheDocument();
+        await userEvent.click(button);
+        await expect.element(waits).not.toBeInTheDocument();
+        await userEvent.click(button);
+        await userEvent.click(page.getByRole("button", { name: "Expand Bird's-eye view" }));
+      }
+      await expect.element(large).toBeVisible();
+      await userEvent.click(line);
+
+      await expect
+        .poll(() => app.router.state.location.pathname)
+        .toBe(`/${ENVIRONMENT_ID}/${OTHER}`);
+    },
+  );
 });

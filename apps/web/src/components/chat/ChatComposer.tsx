@@ -440,6 +440,8 @@ import type { ComposerAccount } from "./ComposerAccountMenu";
 import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
+import { useModelSwitchAsk } from "./useModelSwitchAsk";
+import { useBirdsEyeOn } from "../chief/useChief";
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
   const armed = Date.now() <= deadline.current;
@@ -540,7 +542,7 @@ export interface ChatComposerHandle {
 export interface ChatComposerProps {
   onEditComment: (comment: HeldComment) => void;
   revealAssistantMessage: (messageId: string) => Promise<HTMLElement | null>;
-  /** Content attached above the text. It takes the place of the model controls. */
+  /** Content attached above the text. It takes the place of the controls, bar the model. */
   shelf?: { readonly content: React.ReactNode; readonly placeholder: string } | undefined;
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
@@ -3390,17 +3392,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     setPrompt(savedValue);
   };
   const saveCitationDraftToPromptStable = useStableCallback(saveCitationDraftToPrompt);
+  const canCompactContext = !(
+    compactDisabled ||
+    noProviderAvailable ||
+    activePendingApproval !== null ||
+    pendingUserInputs.length > 0 ||
+    phase === "running" ||
+    isSendBusy ||
+    !activeThreadId
+  );
   const compactThreadContext = () => {
-    if (
-      !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) ||
-      compactDisabled ||
-      noProviderAvailable ||
-      activePendingApproval !== null ||
-      pendingUserInputs.length > 0 ||
-      phase === "running" ||
-      isSendBusy ||
-      !activeThreadId
-    ) {
+    if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope) || !canCompactContext) {
       return;
     }
     onCompactContext();
@@ -3637,12 +3639,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // The collapsed mobile web composer keeps a second controls row inside the card.
   const showInlineRestingControls = isComposerCollapsedMobile;
   const composerControlsHidden = showInlineRestingControls && !restingControlsVisible;
+  const birdsEyeOn = useBirdsEyeOn();
+  const shelfKeepsModel = birdsEyeOn && props.shelf !== undefined;
   // Popovers and menus stack above app modals, so one left open would cover Settings or Usage.
   const composerMenusClosed =
     composerControlsHidden ||
     hiddenThread ||
     speechInput.freezesEditor ||
-    props.shelf !== undefined;
+    (props.shelf !== undefined && !shelfKeepsModel);
   if (composerMenusClosed && isComposerModelPickerOpen) {
     setIsComposerModelPickerOpen(false);
   }
@@ -3677,59 +3681,72 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
-  const composerControls = props.shelf ? null : (
-    <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
-      <ComposerControlsBar
-        environmentId={environmentId}
-        workspaceCwd={gitCwd}
-        routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
-        routeThreadRef={routeThreadRef}
-        draftId={typeof composerDraftTarget === "string" ? composerDraftTarget : draftId}
-        selectedProvider={selectedProvider}
-        selectedInstanceId={selectedInstanceId}
-        selectedModel={selectedModel}
-        selectedProviderModels={selectedProviderModels}
-        composerModelOptions={composerModelOptions}
-        reportedModelSelection={reportedModelSelection}
-        promptUltrathink={promptUltrathink}
-        onPromptEdit={editPromptFromTraitsStable}
-        compatibleRuntimeMode={compatibleRuntimeMode}
-        defaultRuntimeMode={props.defaultRuntimeMode}
-        compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
-        handleRuntimeModeChange={handleRuntimeModeChange}
-        composerControlsCollapsed={composerControlsCollapsed}
-        effortDisplay={settings.effortDisplay}
-        permissionsShownInStrip={props.permissionsShownInStrip}
-        account={props.account}
-        composerControlsHidden={composerMenusClosed}
-        restingHiddenBlockCount={restingHiddenBlockCount}
-        iconOnlyBlockCount={iconOnlyBlockCount}
-        showProviderUnavailable={showProviderUnavailable}
-        providerSetupInstanceId={providerSetupInstanceId}
-        onOpenProviderSetup={onOpenProviderSetup}
-        onAddProvider={canAddProvider ? openAddProvider : undefined}
-        providerCatalogPending={providerCatalogPending}
-        isSendBusy={isSendBusy}
-        multipleModelsEnabled={routeKind === "draft" && supportsMultipleModels}
-        multipleModelSelections={multipleModelSelections}
-        onMultipleModelSelectionsChange={handleMultipleModelSelectionsChangeStable}
-        selectedModelSelection={selectedModelSelection}
-        onProviderModelSelect={onProviderModelSelect}
-        activeThreadModelSelection={activeThreadModelSelection}
-        selectedModelForPickerWithCustomFallback={selectedModelForPickerWithCustomFallback}
-        lockedProvider={lockedProvider}
-        lockedContinuationGroupKey={lockedContinuationGroupKey}
-        providerInstanceEntries={providerInstanceEntries}
-        keybindings={keybindings}
-        modelOptionsByInstance={modelOptionsByInstance}
-        terminalOpen={terminalOpen}
-        modelPickerOpen={isComposerModelPickerOpen}
-        onModelPickerOpenChange={setIsComposerModelPickerOpen}
-        modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
-        getModelDisabledReason={getModelDisabledReason}
-      />
-    </RuntimeModeLimitsTargetContext>
-  );
+  const modelSwitch = useModelSwitchAsk({
+    enabled: shelfKeepsModel,
+    threadRef: routeThreadRef,
+    shown: { instanceId: selectedInstanceId, model: selectedModel },
+    freshSessionArmed,
+    driverOf: (instanceId) =>
+      providerInstanceEntries.find((entry) => entry.instanceId === instanceId)?.driverKind,
+    canSummarize: canCompactContext,
+    onSelect: onProviderModelSelect,
+    onAsk: () => setIsComposerModelPickerOpen(false),
+  });
+  const composerControls =
+    props.shelf && !shelfKeepsModel ? null : (
+      <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
+        <ComposerControlsBar
+          environmentId={environmentId}
+          workspaceCwd={gitCwd}
+          routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
+          routeThreadRef={routeThreadRef}
+          draftId={typeof composerDraftTarget === "string" ? composerDraftTarget : draftId}
+          selectedProvider={selectedProvider}
+          selectedInstanceId={selectedInstanceId}
+          selectedModel={selectedModel}
+          selectedProviderModels={selectedProviderModels}
+          composerModelOptions={composerModelOptions}
+          reportedModelSelection={reportedModelSelection}
+          promptUltrathink={promptUltrathink}
+          onPromptEdit={editPromptFromTraitsStable}
+          compatibleRuntimeMode={compatibleRuntimeMode}
+          defaultRuntimeMode={props.defaultRuntimeMode}
+          compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
+          handleRuntimeModeChange={handleRuntimeModeChange}
+          composerControlsCollapsed={composerControlsCollapsed}
+          effortDisplay={settings.effortDisplay}
+          permissionsShownInStrip={props.permissionsShownInStrip}
+          account={props.account}
+          composerControlsHidden={composerMenusClosed}
+          restingHiddenBlockCount={restingHiddenBlockCount}
+          iconOnlyBlockCount={iconOnlyBlockCount}
+          showProviderUnavailable={showProviderUnavailable}
+          providerSetupInstanceId={providerSetupInstanceId}
+          onOpenProviderSetup={onOpenProviderSetup}
+          onAddProvider={canAddProvider ? openAddProvider : undefined}
+          providerCatalogPending={providerCatalogPending}
+          isSendBusy={isSendBusy}
+          multipleModelsEnabled={routeKind === "draft" && supportsMultipleModels}
+          multipleModelSelections={multipleModelSelections}
+          onMultipleModelSelectionsChange={handleMultipleModelSelectionsChangeStable}
+          selectedModelSelection={selectedModelSelection}
+          onProviderModelSelect={modelSwitch.select}
+          modelOnly={shelfKeepsModel}
+          activeThreadModelSelection={activeThreadModelSelection}
+          selectedModelForPickerWithCustomFallback={selectedModelForPickerWithCustomFallback}
+          lockedProvider={lockedProvider}
+          lockedContinuationGroupKey={lockedContinuationGroupKey}
+          providerInstanceEntries={providerInstanceEntries}
+          keybindings={keybindings}
+          modelOptionsByInstance={modelOptionsByInstance}
+          terminalOpen={terminalOpen}
+          modelPickerOpen={isComposerModelPickerOpen}
+          onModelPickerOpenChange={setIsComposerModelPickerOpen}
+          modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
+          getModelDisabledReason={getModelDisabledReason}
+        />
+      </RuntimeModeLimitsTargetContext>
+    );
   // An open question owns the space above the composer. Only a machine problem,
   // which is why an answer could not go through, stays beside it.
   const replyTo = composerDraft?.replyTo ?? null;
@@ -5344,7 +5361,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       )}
       <ComposerBanner.Dock>
         <ComposerBanner.Column>
-          <ComposerBannerStack items={shelfItems} />
+          <ComposerBannerStack
+            items={
+              modelSwitch.bannerItem === null ? shelfItems : [...shelfItems, modelSwitch.bannerItem]
+            }
+          />
           <ReadAloudBar />
           {showComposerTopDrawer ? (
             <ComposerBanner.Attachment>

@@ -64,6 +64,8 @@ export const ChiefCard = Schema.Struct({
     "overtaken",
   ]),
   laterUntil: Schema.NullOr(At),
+  /** Set while it is unclear whether the question still stands. */
+  checking: Schema.optionalKey(Schema.Boolean),
   answer: Schema.NullOr(ChiefCardAnswer),
   always: Schema.NullOr(Schema.Struct({ offer: Title, remember: Text(500) })),
   draft: Schema.NullOr(ChiefMessageDraft),
@@ -164,6 +166,8 @@ export const ChiefProfile = Schema.Struct({
   maySettings: Schema.Boolean,
   notify: Schema.Literals(["questions", "questions-and-ready", "never"]),
   promises: Schema.optionalKey(PromiseMode),
+  /** Whether Chief's chat has the Bird's-eye view. On when missing. */
+  birdsEye: Schema.optionalKey(Schema.Boolean),
 });
 export type ChiefProfile = typeof ChiefProfile.Type;
 

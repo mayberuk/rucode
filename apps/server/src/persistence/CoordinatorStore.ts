@@ -190,6 +190,10 @@ const recordBodySchemas = {
     (fields) => ({
       ...fields,
       fingerprints: Schema.optionalKey(Schema.Array(Schema.NullOr(Schema.String))),
+      /** Chief was asked to confirm this question and has not replied. */
+      confirmAsked: Schema.optionalKey(Schema.Boolean),
+      /** Linked work that gave no reply when last checked. */
+      unreached: Schema.optionalKey(Schema.Array(Schema.String)),
       settingChange: Schema.optionalKey(
         Schema.NullOr(
           Schema.Struct({

@@ -29,7 +29,7 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as ReadyToTry from "../questions/ReadyToTry.ts";
-import { workKey, type WorkChange } from "./WorkState.ts";
+import { lastWrote, workKey, type WorkChange } from "./WorkState.ts";
 import {
   ChiefCards,
   ChiefDirectory,
@@ -73,7 +73,15 @@ type Input<K extends keyof ChiefCards["Service"]> = ChiefCards["Service"][K] ext
   ? I
   : never;
 const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
-const toCard = ({ fingerprints: _, settingChange: _change, ...card }: Stored): ChiefCard => card;
+const doubted = (card: Stored) => Boolean(card.confirmAsked || card.unreached?.length);
+const toCard = ({
+  fingerprints: _,
+  settingChange: _change,
+  confirmAsked,
+  unreached,
+  ...card
+}: Stored): ChiefCard =>
+  active(card) && (confirmAsked || unreached?.length) ? { ...card, checking: true } : card;
 const invalid = (detail: string) => new ChiefError({ reason: "invalid-card", detail });
 const failure = (error: CoordinatorStore.CoordinatorStoreError | ChiefError) =>
   error._tag === "ChiefError"
@@ -81,10 +89,10 @@ const failure = (error: CoordinatorStore.CoordinatorStoreError | ChiefError) =>
     : new ChiefError({ reason: "store-failed", detail: "Could not save Chief's question." });
 const active = (card: ChiefCard) =>
   card.status === "open" || card.status === "later" || card.status === "hidden";
-const deadline = (card: ChiefCard) =>
+const deadline = (card: Stored) =>
   card.status === "later"
     ? card.laterUntil
-    : card.status === "open" && !card.irreversible
+    : card.status === "open" && !card.irreversible && !doubted(card)
       ? (card.otherwise?.at ?? null)
       : null;
 const approvedSetting = (card: Stored) =>
@@ -155,7 +163,11 @@ const make = Effect.gen(function* () {
   const wake = optional(WakeScheduler.WakeDelivery);
   const projections = optional(ProjectionStore.ProjectionStoreV2);
   const ready = yield* ReadyToTry.ReadyToTry;
+  const here = environment && (yield* environment.getEnvironmentId);
+  const linked = (ref: ChiefWorkRef) => here !== undefined && ref.environmentId !== here;
   const watching = new Map<string, Stored>();
+  // Cards from before a restart show as being checked until they are read again.
+  const unchecked = new Set<string>();
   const updates = yield* Effect.acquireRelease(PubSub.unbounded<ChiefCard>(), PubSub.shutdown);
   const reschedule = yield* Queue.sliding<void>(1);
   const exclusive = (yield* Semaphore.make(1)).withPermits(1);
@@ -309,17 +321,18 @@ const make = Effect.gen(function* () {
         reason: "too-many",
         detail: "Five questions are already open. Withdraw one or decide it yourself.",
       });
-    const refs = new Set(card.refs.map(workKey));
-    if (
-      cards.some((other) =>
-        refs.size
-          ? other.refs.some((ref) => refs.has(workKey(ref)))
-          : !other.refs.length &&
-            other.workspaceId === card.workspaceId &&
-            other.text.trim() === card.text.trim(),
-      )
-    )
-      return yield* invalid("There is already a question about this work.");
+    // One chat can hold several decisions, so sharing only a chat does not repeat a question.
+    const mine = new Set(card.refs.map(workKey));
+    const repeats = (other: ChiefCard) => {
+      const shared = other.refs.filter((ref) => mine.has(workKey(ref)));
+      return (
+        shared.some(({ kind }) => kind !== "thread") ||
+        ((shared.length > 0 || (!mine.size && !other.refs.length)) &&
+          other.workspaceId === card.workspaceId &&
+          other.text.trim() === card.text.trim())
+      );
+    };
+    if (cards.some(repeats)) return yield* invalid("There is already a question about this work.");
   });
   const checkReplies = Effect.fn("ChiefCards.checkReplies")(function* (card: ChiefCard) {
     if (!card.options.some((option) => option.tells)) return;
@@ -396,13 +409,20 @@ const make = Effect.gen(function* () {
       ...card,
       settingChange: proposal ? { ...proposal, claimed: false } : null,
       fingerprints: states.map((s) => (s.known ? s.fingerprint : null)),
+      unreached: card.refs
+        .filter((ref, i) => linked(ref) && !states[i]?.known)
+        .map((ref) => workKey(ref)),
       status: states.some((s) => s.known && s.ended) ? "overtaken" : "open",
     });
   }, exclusive);
 
+  /**
+   * Ends a card whose linked work ended, and marks one that may no longer stand. `source` is who is
+   * acting: "confirm" clears the mark, and "answer" records nothing because the answer settles it.
+   */
   const refresh = Effect.fn("ChiefCards.refresh")(function* (
     card: Stored,
-    source: "confirm" | ChiefCardAnswer["by"] | WorkChange = "chief",
+    source?: "confirm" | "answer" | "time" | WorkChange,
   ) {
     if (!active(card) || !card.refs.length) return card;
     const change = typeof source === "object" ? source : undefined;
@@ -412,37 +432,66 @@ const make = Effect.gen(function* () {
     const states = observation
       ? [observation.state]
       : yield* work.read(change ? [change] : card.refs);
+    let unclear = false;
+    const unreached = new Set(card.unreached);
+    const fingerprints = card.refs.map((ref, i) => {
+      const state = change ? (i === index ? states[0] : undefined) : states[i];
+      const previous = card.fingerprints?.[i] ?? null;
+      if (!state) return previous;
+      if (!state.known) {
+        if (linked(ref)) unreached.add(workKey(ref));
+        return previous;
+      }
+      unreached.delete(workKey(ref));
+      if (ref.kind !== "thread") return previous ?? state.fingerprint;
+      const latest = lastWrote(state.fingerprint);
+      if (latest === null) return previous ?? state.fingerprint;
+      const seen = lastWrote(previous);
+      if (seen !== null && latest <= seen) return previous;
+      // With no earlier reading at all, the card's own age says whether the message is new.
+      if (seen !== null || (previous === null && latest > card.askedAt)) unclear = true;
+      return state.fingerprint;
+    });
     if (states.some((s) => s.known && s.ended)) {
       const next = { ...card, status: "overtaken" as const, laterUntil: null };
       yield* save(next);
       return next;
     }
-    if (source === "time" && states.some((s) => !s.known))
+    if (source === "time" && states.some((s) => !s.known && !linked(s.ref)))
       return yield* new ChiefError({
         reason: "work-unknown",
         detail: "The work could not be checked.",
       });
-    const fingerprints = card.refs.map((_, i) => {
-      const state = change ? (i === index ? states[0] : undefined) : states[i];
-      return state?.known ? state.fingerprint : (card.fingerprints?.[i] ?? null);
-    });
-    const moved = fingerprints.some(
-      (fp, i) => card.fingerprints?.[i] != null && card.fingerprints[i] !== fp,
-    );
-    const updated = { ...card, fingerprints };
-    if (source === "confirm") return updated;
-    if (moved && card.status !== "hidden") {
-      const next = { ...updated, status: "hidden" as const };
-      yield* save(next, {
-        by: typeof source === "object" ? "chief" : source,
-        text: question(card, {
-          before: "The work changed. Please confirm or withdraw this question.",
-        }),
-      });
-      return next;
-    }
-    if (fingerprints.some((fp, i) => fp !== card.fingerprints?.[i])) yield* save(updated);
-    return updated;
+    if (source === "answer") return card;
+    const next: Stored = {
+      ...card,
+      fingerprints,
+      unreached: [...unreached],
+      confirmAsked:
+        source !== "confirm" && (unclear || card.confirmAsked === true || card.status === "hidden"),
+      // Only an earlier version hid cards, as unclear ones, so a restored one comes back marked.
+      status: card.status !== "hidden" ? card.status : card.laterUntil ? "later" : "open",
+    };
+    if (source === "confirm") return next;
+    const tell = unclear && !card.confirmAsked;
+    if (
+      tell ||
+      next.status !== card.status ||
+      next.unreached?.join() !== (card.unreached ?? []).join() ||
+      fingerprints.some((fp, i) => fp !== card.fingerprints?.[i])
+    )
+      yield* save(
+        next,
+        tell
+          ? {
+              by: source === "time" ? "time" : "chief",
+              text: question(card, {
+                before: "The work changed. Please confirm or withdraw this question.",
+              }),
+            }
+          : undefined,
+      );
+    return next;
   });
 
   const answer = Effect.fn("ChiefCards.answer")(function* (
@@ -461,8 +510,10 @@ const make = Effect.gen(function* () {
     )
       return yield* invalid("Choose an option or write an answer.");
     if (option?.tells) yield* checkReplies(card);
-    const checked = yield* refresh(card, by);
-    if (checked.status === "hidden" || checked.status === "overtaken") return toCard(checked);
+    const checked = yield* refresh(card, by === "time" ? "time" : "answer");
+    // Nothing answers by itself while it is unclear whether the question still stands.
+    if (checked.status === "overtaken" || (by === "time" && doubted(checked)))
+      return toCard(checked);
     const at = yield* now;
     const next: Stored = {
       ...checked,
@@ -591,21 +642,25 @@ const make = Effect.gen(function* () {
     exclusive,
     Effect.ignore({ log: true }),
   );
-  for (const card of yield* list.pipe(Effect.orDie)) watching.set(card.id, card);
+  for (const card of yield* list.pipe(Effect.orDie)) {
+    watching.set(card.id, card);
+    if (card.refs.length) unchecked.add(card.id);
+  }
   yield* Effect.forkScoped(Stream.runForEach(work.changes, follow), { startImmediately: true });
   yield* retry;
+  const recheck = Effect.fn("ChiefCards.recheck")(
+    function* (id: string) {
+      yield* get(id).pipe(
+        Effect.flatMap((card) => refresh(card)),
+        Effect.ignore({ log: true }),
+      );
+      unchecked.delete(id);
+      yield* PubSub.publish(updates, toCard(yield* get(id)));
+    },
+    Effect.ignore({ log: true }),
+  );
   yield* Effect.forkScoped(
-    exclusive(
-      Effect.forEach(
-        [...watching.keys()],
-        (id) =>
-          get(id).pipe(
-            Effect.flatMap((card) => refresh(card)),
-            Effect.ignore({ log: true }),
-          ),
-        { discard: true },
-      ),
-    ),
+    exclusive(Effect.forEach([...unchecked], recheck, { concurrency: "unbounded", discard: true })),
   );
   yield* Effect.forkScoped(schedule, { startImmediately: true });
 
@@ -656,7 +711,17 @@ const make = Effect.gen(function* () {
   }, exclusive);
 
   return ChiefCards.of({
-    ask: Effect.fn("ChiefCards.ask")((input: Input<"ask">) => create(input)),
+    ask: Effect.fn("ChiefCards.ask")(function* (input: Input<"ask">) {
+      const chiefHere = directory ? yield* directory.here : null;
+      if (
+        (chiefHere?.profile?.birdsEye ?? true) &&
+        !input.refs.some((ref) => ref.kind === "thread")
+      )
+        return yield* invalid(
+          "Link the chat the person should open: add it to refs as a thread. A question about no chat belongs in your own message.",
+        );
+      return yield* create(input);
+    }),
     draft: Effect.fn("ChiefCards.draft")((input: Input<"draft">) => create(input)),
     askSetting: create,
     claimSetting: Effect.fn("ChiefCards.claimSetting")(function* (
@@ -704,7 +769,13 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(failure));
     }, exclusive),
     open: list.pipe(
-      Effect.map((cards) => cards.filter((card) => card.status !== "hidden").map(toCard)),
+      Effect.map((cards) =>
+        cards
+          .filter((card) => card.status !== "hidden")
+          .map((card) =>
+            unchecked.has(card.id) ? { ...toCard(card), checking: true } : toCard(card),
+          ),
+      ),
     ),
     changes: Stream.fromPubSub(updates),
     answer: Effect.fn("ChiefCards.answerPerson")(function* ({
@@ -754,11 +825,11 @@ const make = Effect.gen(function* () {
     }, exclusive),
     confirm: Effect.fn("ChiefCards.confirm")(function* ({ cardId }: Input<"confirm">) {
       const card = yield* get(cardId);
-      if (card.status !== "hidden")
+      if (card.status !== "hidden" && !(active(card) && doubted(card)))
         return yield* invalid("This question is not awaiting confirmation.");
       const updated = yield* refresh(card, "confirm");
       if (updated.status === "overtaken") return toCard(updated);
-      return yield* save({ ...updated, status: card.laterUntil ? "later" : "open" });
+      return yield* save(updated);
     }, exclusive),
     withdraw: Effect.fn("ChiefCards.withdraw")(function* ({ cardId, why }: Input<"withdraw">) {
       const card = yield* get(cardId);

@@ -64,7 +64,7 @@ for (const route of ["direct", "tell"] as const) {
             ...question,
             short: "Release",
             workspaceId: null,
-            refs: [],
+            refs: [{ kind: "thread", environmentId: desk, id: chief }],
             otherwise: { optionKey: "wait", at: "1970-01-01T00:01:00.000Z" },
             askAgainAt: null,
             always: null,

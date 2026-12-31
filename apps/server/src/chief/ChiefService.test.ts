@@ -838,7 +838,7 @@ it.effect("keeps recent answers in the snapshot, after every open question", () 
         otherwise: null,
         askAgainAt: "2000-01-01T00:00:00.000Z",
         irreversible: false,
-        refs: [],
+        refs: [{ kind: "thread" as const, environmentId: desk, id: "release" }],
         always: null,
       });
       const answer = { kind: "option", optionKey: "yes", text: null } as const;
