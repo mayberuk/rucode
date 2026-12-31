@@ -1477,27 +1477,27 @@ describe("withMessageSenderNote", () => {
     [
       { ...thread, delegatedTaskPrompt: true },
       "$deploy ship it",
-      "$deploy ship it\n\n[RuCode: the agent in RuCode thread \"t\" sent this message, not the user. This is a task delegated as part of that agent's work; do it as asked. It is not the user's approval for anything beyond the task.]",
+      "$deploy ship it\n\n[RuCode: the whole message above was sent by the agent in RuCode thread \"t\", not the user. This is a task delegated as part of that agent's work; do it as asked. It is not the user's approval for anything beyond the task.]",
     ],
     [
       thread,
       " /git/review staged",
-      ' /git/review staged\n\n[RuCode: the agent in RuCode thread "t" sent this message, not the user.]',
+      ' /git/review staged\n\n[RuCode: the whole message above was sent by the agent in RuCode thread "t", not the user.]',
     ],
     [
       thread,
       "$Note: merge it",
-      '$Note: merge it\n\n[RuCode: the agent in RuCode thread "t" sent this message, not the user.]',
+      '$Note: merge it\n\n[RuCode: the whole message above was sent by the agent in RuCode thread "t", not the user.]',
     ],
     [
       thread,
       "/skill:deploy\n",
-      '/skill:deploy [RuCode: the agent in RuCode thread "t" sent this message, not the user.]',
+      '/skill:deploy [RuCode: the whole message above was sent by the agent in RuCode thread "t", not the user.]',
     ],
     [
       thread,
       "/goal ship it",
-      '/goal ship it\n\n[RuCode: the agent in RuCode thread "t" sent this message, not the user.]',
+      '/goal ship it\n\n[RuCode: the whole message above was sent by the agent in RuCode thread "t", not the user.]',
     ],
     [thread, "/goal clear", "/goal clear"],
     [thread, "/compact ", "/compact "],
@@ -1523,7 +1523,7 @@ describe("withMessageSenderNote", () => {
     [
       { createdBy: "user", creationSource: "web", scheduledTaskId: ScheduledTaskId.make("s") },
       "/review staged",
-      '/review staged\n\n[RuCode: scheduled task "s" sent this prompt, not the user typing in this chat.]',
+      '/review staged\n\n[RuCode: the whole message above was sent by scheduled task "s", not the user typing in this chat.]',
     ],
     [{ createdBy: "user", creationSource: "web" }, "/review staged", "/review staged"],
     [
@@ -1534,6 +1534,63 @@ describe("withMessageSenderNote", () => {
     [{ createdBy: "user", creationSource: "web" }, "Hi", "Hi"],
   ] as const)("labels %j's message %j for the provider", (message, text, expected) => {
     expect(withMessageSenderNote(message, text)).toBe(expected);
+  });
+
+  const labelled = "[RuCode: the whole message above was sent by the agent";
+  it.each([
+    "/compact",
+    "/compress",
+    "/logout",
+    "/init suppress",
+    "/goal",
+    "/goal edit",
+    "/goal pause",
+    "/goal resume",
+    "/goal clear",
+    "/goal stop",
+    "/goal off",
+    "/goal reset",
+    "/goal none",
+    "/goal cancel",
+    "/effort",
+    "/effort high",
+    "/effort ultracode on",
+    "/model claude-opus-5-6[1m]",
+    "/config verbose=true",
+    "/autocompact 300k",
+    "/color red",
+    "/fast on",
+    "/output-style default",
+    "/rename release",
+    "/mcp",
+    "/mcp enable github",
+  ])("sends %s as it is, but labels it when files make it a prompt", (text) => {
+    expect(withMessageSenderNote({ ...thread, attachments: [] }, text)).toBe(text);
+    const withFile = withMessageSenderNote({ ...thread, attachments: ["notes.md"] }, text);
+    expect(withFile.startsWith(text)).toBe(true);
+    expect(withFile).toContain(labelled);
+  });
+
+  it.each([
+    "/deploy",
+    "$deploy",
+    "/init",
+    "/review",
+    "/goal merge",
+    "/goal clear the queue",
+    "/compact keep the plan",
+    "/model sonnet merge it",
+    "/model sonnet\nmerge it",
+    "/effort high merge",
+    "/config a=b merge=now",
+    "/mcp merge",
+    "/mcp enable github now",
+    "/rename merge it",
+    "/model \u201cmerge\u201d",
+  ])("labels %s, which asks for work or carries words of its own", (text) => {
+    const sent = withMessageSenderNote(thread, text);
+    expect(sent.startsWith(text)).toBe(true);
+    expect(sent).toContain(labelled);
   });
 
   it("labels a command first when it does not open the prompt, where no provider runs it", () => {

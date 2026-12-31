@@ -4,6 +4,7 @@ import * as NodeVM from "node:vm";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { ProviderSessionId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId, ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -727,6 +728,13 @@ describe("Regressions: Provider turn startup", () => {
   });
 
   it.effect("[#59206] Codex does not get another thread's full message as user input", () => {
+    const notes = ChatFileAttachment.make({
+      type: "file",
+      id: ChatAttachmentId.make("notes-12345678-1234-1234-1234-123456789abc"),
+      name: "notes.md",
+      mimeType: "text/markdown",
+      sizeBytes: 1,
+    });
     const thread = Thread.ref("inter-thread-receiver");
     const body = `MARKER_UPDATE_BODY ${"recognizable update text ".repeat(80)}`;
     return Story.make({
@@ -757,6 +765,17 @@ describe("Regressions: Provider turn startup", () => {
       ),
       // A command runs only when the prompt starts with it.
       Story.turnStarts(thread, /^\/review MARKER_UPDATE_BODY [\s\S]*not the user\.\]$/),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.when(
+        Thread.send(thread, "/compact", {
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: Thread.ref("inter-thread-sender"),
+          attachments: [notes],
+        }),
+      ),
+      // With a file `/compact` is an ordinary prompt, so it names its sender.
+      Story.turnStarts(thread, /^\/compact \[RuCode: [^\n]*not the user\.\]$/),
     );
   });
 

@@ -392,7 +392,9 @@ it.effect("tells Chief that an agent's message is an agent's, however it starts"
       yield* desk.send(chief, { text, by: "agent" });
       const texts = yield* until([desk], desk.texts(chief), (all) => all.length === index + 1);
       expect(texts[index]).toContain(text);
-      expect(texts[index]).toContain(`the agent in RuCode thread "${chat}" sent this message`);
+      expect(texts[index]).toContain(
+        `was sent by the agent in RuCode thread "${chat}", not the user`,
+      );
       yield* desk.finish;
     }
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
