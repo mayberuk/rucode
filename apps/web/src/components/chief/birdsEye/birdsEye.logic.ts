@@ -104,11 +104,10 @@ export function birdsEyeSections<
   const work = input.work.filter((item) => !gone(item.environmentId) && !gone(item.reportedBy));
   // Stuck work that only waits for an answer already shows under "Waits for you".
   const asked = new Set(
-    waiting.flatMap((card) =>
-      card.refs
-        .filter(({ kind }) => kind === "thread")
-        .map((ref) => scopedThreadKey(scopeThreadRef(ref.environmentId, ThreadId.make(ref.id)))),
-    ),
+    waiting.flatMap((card) => {
+      const chat = linkedChat(card);
+      return chat ? scopedThreadKey(scopeThreadRef(chat.environmentId, ThreadId.make(chat.id))) : [];
+    }),
   );
   const workLoading = !chiefLost && input.workLoading;
 

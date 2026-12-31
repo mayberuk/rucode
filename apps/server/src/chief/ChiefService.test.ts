@@ -591,7 +591,9 @@ it.effect("names the request each linked chat works on while the request is open
       );
       const names = (...expected: ReadonlyArray<string>) =>
         Stream.fromQueue(seen).pipe(
-          Stream.map(({ requests = [] }) => requests.map(({ threadId, name }) => `${threadId}: ${name}`)),
+          Stream.map(({ requests = [] }) =>
+            requests.map(({ threadId, name }) => `${threadId}: ${name}`),
+          ),
           Stream.filter((found) => found.join() === expected.join()),
           Stream.runHead,
         );
@@ -602,19 +604,63 @@ it.effect("names the request each linked chat works on while the request is open
         text: "Make search faster.",
         at: "2026-12-30T10:00:00.000Z",
       };
-      const { entryId } = yield* entries.add([message], "Faster search", [], [
-        { environmentId: desk, kind: "thread", id: "build" },
-      ]);
+      const { entryId } = yield* entries.add(
+        [message],
+        "Faster search",
+        [],
+        [{ environmentId: desk, kind: "thread", id: "build" }],
+      );
       yield* names("build: Faster search");
       const row = Option.getOrThrow(yield* store.getRecord("promise", entryId!));
       yield* store.putRecord({ ...row, body: { ...row.body, name: "Instant search" } });
       yield* names("build: Instant search");
       yield* entries.decide([message], { entryId: entryId! }, "drop");
       yield* names();
-      yield* entries.add([message], "Search again", [], [
-        { environmentId: desk, kind: "thread", id: "build" },
-      ]);
+      yield* entries.add(
+        [message],
+        "Search again",
+        [],
+        [{ environmentId: desk, kind: "thread", id: "build" }],
+      );
       yield* names("build: Search again");
+      const build = [{ environmentId: desk, kind: "thread" as const, id: "build" }];
+      const also = { ...message, messageId: MessageId.make("asked-again") };
+      const second = yield* entries.add([also], "Fix the importer", [], build);
+      yield* names();
+      const same = Option.getOrThrow(yield* store.getRecord("promise", second.entryId!));
+      yield* store.putRecord({ ...same, body: { ...same.body, name: "Search again" } });
+      yield* names("build: Search again");
+      yield* store.putRecord(same);
+      yield* names();
+      yield* entries.add(
+        [message],
+        "Tidy the help pages",
+        [],
+        [{ environmentId: desk, kind: "thread", id: "docs" }],
+      );
+      yield* names("docs: Tidy the help pages");
+      yield* chief.update({ promises: "off" });
+      yield* names();
+      yield* chief.update({ promises: "trial" });
+      yield* names("docs: Tidy the help pages");
+      yield* store.putSetting(
+        "promiseChiefs",
+        {
+          chiefs: [
+            {
+              environmentId: "environment:older",
+              label: "older",
+              createdAt: "1960-01-01T00:00:00.000Z",
+            },
+          ],
+        },
+        "2026-12-30T10:00:00.000Z",
+      );
+      yield* chief.update({ quiet: true });
+      yield* names();
+      yield* store.putSetting("promiseChiefs", { chiefs: [] }, "2026-12-30T10:00:01.000Z");
+      yield* chief.update({ quiet: false });
+      yield* names("docs: Tidy the help pages");
       yield* chief.update({ requestNames: false });
       yield* names();
     }).pipe(Effect.provide(PromiseEntries.layer.pipe(Layer.provideMerge(f.live))));

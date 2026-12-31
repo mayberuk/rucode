@@ -548,7 +548,7 @@ it("ends with the numbers of the running chats no request is linked to", () => {
   const all = listText({ ...list, unlinkedSaid: new Set() }, { lines: 12 });
   const number = all.lines.findIndex(({ text }) => text.startsWith("Alone:")) + 1;
   expect(number).toBeGreaterThan(0);
-  expect(all.text.split("\n").at(-1)).toBe(`Not linked to a request: ${number}.`);
+  expect(all.text.split("\n").at(-1)).toBe(`Not linked to an open request: ${number}.`);
   expect(
     listText({ ...list, unlinkedSaid: new Set(all.unlinked) }, { lines: 12 }).text,
   ).not.toContain("Not linked");

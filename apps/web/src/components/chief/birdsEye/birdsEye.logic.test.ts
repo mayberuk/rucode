@@ -213,4 +213,22 @@ describe("birdsEyeSections", () => {
     });
     expect(view.notMoving.lines.map(({ key }) => key)).toEqual([stuck("chat-closed").key]);
   });
+
+  it("hides only the chat a question's row shows, not every chat it refers to", () => {
+    const stuck = (id: string) =>
+      work(scopedThreadKey(scopeThreadRef(HOME, ThreadId.make(id))), "still");
+    const both = card("asked", day(1), {
+      refs: ["chat-asked", "chat-also"].map((id) => ({
+        environmentId: HOME,
+        kind: "thread" as const,
+        id,
+      })),
+    });
+    const view = birdsEyeSections({
+      ...input,
+      snapshot: { ...input.snapshot!, cards: [both] },
+      work: [stuck("chat-asked"), stuck("chat-also")],
+    });
+    expect(view.notMoving.lines.map(({ key }) => key)).toEqual([stuck("chat-also").key]);
+  });
 });

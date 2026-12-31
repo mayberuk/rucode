@@ -342,7 +342,7 @@ it.effect(
         const listed =
           "**Running now**\n1. biruk chat: working.\n2. work chat: working.\n\nRead 12:00 (biruk) and 12:00 (work).";
         expect((yield* list.list("now")).text).toBe(
-          listed + "\n\nNot linked to a request: 1, 2.",
+          listed + "\n\nNot linked to an open request: 1, 2.",
         );
         // Named once per chat, not on every reading.
         expect((yield* list.list("now")).text).toBe(listed);
@@ -768,7 +768,7 @@ it.effect("forPost twice in a row writes no row and calls no login", () =>
       expect(state.calls).toEqual(calls);
       expect((yield* list.turnText).split("\n")).toHaveLength(15);
       expect((yield* list.list("now")).text).toEqual(
-        first?.list.text + "\n\nNot linked to a request: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12.",
+        first?.list.text + "\n\nNot linked to an open request: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12.",
       );
       expect((yield* events).map((r) => r.body)).toEqual([
         { type: "cut", at: at(12, 0, 1), shown: 12, leftOut: 28 },
@@ -978,7 +978,7 @@ it.effect(
         yield* Effect.gen(function* () {
           const list = yield* List.PromiseList;
           expect((yield* list.list()).text).toBe(
-            "**Running now**\n1. biruk chat: working.\n\nRead 12:00 (biruk) and 12:00 (work).\n\nNot linked to a request: 1.",
+            "**Running now**\n1. biruk chat: working.\n\nRead 12:00 (biruk) and 12:00 (work).\n\nNot linked to an open request: 1.",
           );
           expect(
             (yield* saved).map((r) => [r.id, r.body.reading?.chats.map(({ title }) => title)]),

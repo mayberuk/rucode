@@ -253,7 +253,7 @@ function groupedText(
       ...(groups.length ? groups : ["Nothing is running or waiting."]),
       last,
       ...(unlinked.length
-        ? [`Not linked to a request: ${unlinked.map(({ line }) => line).join(", ")}.`]
+        ? [`Not linked to an open request: ${unlinked.map(({ line }) => line).join(", ")}.`]
         : []),
     ].join("\n\n");
     const refs = lines.flatMap(({ ref }, n) =>
