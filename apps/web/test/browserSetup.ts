@@ -18,6 +18,10 @@ declare module "vite-plus/test/browser" {
 // Setup runs before those imports.
 localStorage.clear();
 sessionStorage.clear();
+// GT keeps the chosen language in a cookie, so one file's German reaches the next.
+for (const cookie of document.cookie.split("; ")) {
+  document.cookie = `${cookie.split("=")[0]}=; max-age=0; path=/`;
+}
 await Promise.all(
   (await indexedDB.databases()).map(
     ({ name }) =>
