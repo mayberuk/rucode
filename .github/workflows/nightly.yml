@@ -33,7 +33,10 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/scripts/nightly.cjs plan
+          ORDER_SEED: ${{ inputs.order_seed }}
+        run: |
+          [[ $ORDER_SEED =~ ^[0-9]*$ ]] || { echo "::error::order_seed must be a number"; exit 1; }
+          node .github/scripts/nightly.cjs plan
 
   full:
     name: Full CI

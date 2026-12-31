@@ -3,7 +3,9 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
-class Visits extends Context.Service<Visits, { count: number }>()("test/Visits") {}
+class Visits extends Context.Service<Visits, { count: number }>()(
+  "t3/testUtils/layerPerTest.test/Visits",
+) {}
 
 const firstVisit = Effect.gen(function* () {
   const visits = yield* Visits;
