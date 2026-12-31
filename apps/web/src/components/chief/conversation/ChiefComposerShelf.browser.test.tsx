@@ -318,7 +318,7 @@ const MAIN_LOGIN = CLAUDE_PROVIDER.instanceId as ProviderInstanceId;
 const SPARE_LOGIN = ProviderInstanceId.make("claude_spare");
 
 /** Chief's chat pinned to "Main", with a second Claude account "Spare" owned by `spareOwner`. */
-function openPinnedChat(spareOwner: string) {
+function openPinnedChat(spareOwner: string, runs?: ReturnType<typeof threadWithHistory>["runs"]) {
   const selection = { instanceId: MAIN_LOGIN, model: "claude-opus-4-6" };
   const main = AccountKey.make("main");
   const pinned = { _tag: "pinned", accountKey: main } as const;
@@ -328,6 +328,7 @@ function openPinnedChat(spareOwner: string) {
     {
       chief: {
         ...threadWithHistory(CHIEF, 1, selection),
+        ...(runs && { runs }),
         providerThreads: [
           {
             ...longContext,
@@ -343,7 +344,7 @@ function openPinnedChat(spareOwner: string) {
         },
       },
       providers: [
-        { ...CLAUDE_PROVIDER, displayName: "Claude Main" },
+        { ...CLAUDE_PROVIDER, displayName: "Claude Main", slashCommands: [{ name: "compact" }] },
         { ...CLAUDE_PROVIDER, instanceId: SPARE_LOGIN, displayName: "Claude Spare" },
       ],
       settings: { providerInstances: { claude_spare: { driver: "claudeAgent", enabled: true } } },
@@ -358,6 +359,32 @@ function openPinnedChat(spareOwner: string) {
       ]),
     },
   );
+}
+
+/** The app reads the chat again on reconnect, with whatever changed on the server. */
+async function reload(changes: Parameters<typeof updateThreadShell>[1] = {}) {
+  // Numbers the next snapshot past the one the app already holds.
+  updateThreadShell(CHIEF, changes);
+  using connection = await dropConnection();
+  connection.restore();
+  await act(() => runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, ENVIRONMENT_ID));
+}
+
+/** The server's answer to the last `/compact`. */
+function endSummary(
+  runs: Array<ReturnType<typeof threadWithHistory>["runs"][number]>,
+  status: "completed" | "failed",
+  changes?: Parameters<typeof reload>[0],
+) {
+  const command = dispatchedCommands().findLast(({ type }) => type === "message.dispatch");
+  runs.push({
+    ...runs[0]!,
+    id: RunId.make(`compact-${status}`),
+    ordinal: runs.length + 1,
+    userMessageId: (command as { messageId: MessageId }).messageId,
+    status,
+  });
+  return reload(changes);
 }
 
 async function pickOnSpare() {
@@ -631,6 +658,37 @@ describe("Chief's message box", () => {
     );
   });
 
+  it("keeps the company question on its own chat, and a newer choice wins over it", async () => {
+    await using chat = await openPinnedChat("org:acme");
+    await pickOnSpare();
+    await button("Switch").click();
+    const agree = page.getByRole("button", { name: "Use Spare" });
+    await expect.element(agree).toBeVisible();
+
+    await chat.go(OTHER);
+    await expect.element(agree).not.toBeInTheDocument();
+    await chat.go(CHIEF);
+    await reload({ accountChoice: { _tag: "automatic" }, accountMode: { _tag: "automatic" } });
+    await agree.click();
+    await expect.element(agree).not.toBeInTheDocument();
+
+    expect(accountChoices()).toEqual([]);
+  });
+
+  it("drops a pick held for a summary when the account is chosen meanwhile", async () => {
+    const runs = [...threadWithHistory(CHIEF, 1).runs];
+    await using _chat = await openPinnedChat("personal", runs);
+    await pickOnSpare();
+    await button("Summarize first").click();
+    await vi.waitFor(() => expect(sentMessages()).toHaveLength(1));
+
+    const chosen = { _tag: "picked", accountKey: AccountKey.make("main") } as const;
+    await endSummary(runs, "completed", { accountChoice: chosen });
+
+    await expect.element(page.getByText("Summarizing, then switching")).not.toBeInTheDocument();
+    expect(accountChoices()).toEqual([]);
+  });
+
   it("puts the server's price in the question without moving it", async () => {
     let answer!: (result: { readonly usd: number }) => void;
     const reply = new Promise<{ readonly usd: number }>((resolve) => {
@@ -683,22 +741,7 @@ describe("Chief's message box", () => {
       await button("Summarize first").click();
       await vi.waitFor(() => expect(sentMessages()).toHaveLength(sent + 1));
     };
-    // The server's answer to the last `/compact`, read again on reconnect.
-    const end = async (status: "completed" | "failed") => {
-      const command = dispatchedCommands().findLast(({ type }) => type === "message.dispatch");
-      runs.push({
-        ...runs[0]!,
-        id: RunId.make(`compact-${status}`),
-        ordinal: runs.length + 1,
-        userMessageId: (command as { messageId: MessageId }).messageId,
-        status,
-      });
-      // Numbers the next snapshot past the one the app already holds.
-      updateThreadShell(CHIEF, {});
-      using connection = await dropConnection();
-      connection.restore();
-      await act(() => runAtomCommand(appAtomRegistry, environmentCatalog.retryNow, ENVIRONMENT_ID));
-    };
+    const end = (status: "completed" | "failed") => endSummary(runs, status);
 
     await summarize();
     await end("failed");

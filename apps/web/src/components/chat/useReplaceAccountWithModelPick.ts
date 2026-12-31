@@ -11,6 +11,8 @@ import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type { ComposerAccount } from "./ComposerAccountMenu";
 
+const confirmLabel = copy.dialogs.useAccount;
+
 /** A person's model pick on another account ends the chat's pin, as the account menu would. */
 export function useReplaceAccountWithModelPick(account: ComposerAccount | null) {
   const m = useMessages();
@@ -40,7 +42,7 @@ export function useReplaceAccountWithModelPick(account: ComposerAccount | null) 
         timeout: 0,
         data: { threadRef },
         actionProps: {
-          children: m(copy.dialogs.useAccount(name)),
+          children: m(confirmLabel(name)),
           onClick: () => {
             toastManager.close(id);
             const now = latest();
