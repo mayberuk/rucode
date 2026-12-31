@@ -68,7 +68,7 @@ import { listLaunches } from "./launchRecord.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import type { InitiativeParts } from "./unstartedParts.ts";
 import { PERSON_DECISION, WAIT_END_FACT } from "./wakeDigest.ts";
-import { STOPPED_FACT, WakeScheduler } from "./WakeScheduler.ts";
+import { IDLE_FACTS, STOPPED_FACT, WakeScheduler } from "./WakeScheduler.ts";
 
 interface WakeThread {
   readonly title: string;
@@ -101,6 +101,9 @@ export interface OpenThreadQuestion {
   readonly text: string;
   readonly full?: string;
 }
+
+const snoozed = (state: ThreadState | null, nowMs: number) =>
+  state?.snoozedUntil != null && Date.parse(state.snoozedUntil) > nowMs;
 
 /**
  * What the rules observe beyond the coordinator's own services. The snapshot reads the same host,
@@ -481,6 +484,10 @@ const make = Effect.gen(function* () {
 
   const fire = Effect.fn("WakeRules.fire")(function* (input: Fire) {
     const nowMs = yield* Clock.currentTimeMillis;
+    // Before the fire is recorded, so the alert can still come once the snooze ends.
+    if (IDLE_FACTS.has(input.kind) && input.threadId !== null) {
+      if (snoozed(yield* inputs.threadState(input.threadId), nowMs)) return;
+    }
     const recordId =
       input.onceKey === undefined
         ? `fire_${NodeCrypto.randomUUID()}`
@@ -1613,12 +1620,11 @@ const make = Effect.gen(function* () {
       !state.settled
         ? state.lastRunEndedAt
         : null;
-    const snoozed = state?.snoozedUntil != null && Date.parse(state.snoozedUntil) > nowMs;
     return {
       known: state !== null,
       idleSince,
       changes: budgetChanges([], [{ ...record, idleSince, watchDueAt }], nowMs).filter(
-        ({ what }) => !(snoozed && what === "nobody"),
+        ({ what }) => !(what === "nobody" && snoozed(state, nowMs)),
       ),
     };
   });

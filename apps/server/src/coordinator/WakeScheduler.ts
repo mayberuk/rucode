@@ -222,11 +222,18 @@ export const cacheWindowLayer = Layer.effect(
   }),
 );
 
-/** When the person last wrote to a thread themselves, in epoch ms; wakes and agent messages do not count. */
+/**
+ * What the person did to a thread, in epoch ms: when they last wrote to it themselves (wakes and
+ * agent messages do not count), and until when they snoozed it.
+ */
 export const PersonActivity = Context.Reference<{
   readonly lastMessageAt: (threadId: ThreadId) => Effect.Effect<number | null>;
+  readonly snoozedUntil: (threadId: ThreadId) => Effect.Effect<number | null>;
 }>("t3/coordinator/WakeScheduler/PersonActivity", {
-  defaultValue: () => ({ lastMessageAt: () => Effect.succeed(null) }),
+  defaultValue: () => ({
+    lastMessageAt: () => Effect.succeed(null),
+    snoozedUntil: () => Effect.succeed(null),
+  }),
 });
 
 export const personActivityLayer = Layer.effect(
@@ -238,6 +245,13 @@ export const personActivityLayer = Layer.effect(
         function* (threadId: ThreadId) {
           const at = (yield* projections.getThreadShell(threadId))?.latestUserAuthoredMessageAt;
           return at == null ? null : DateTime.toEpochMillis(at);
+        },
+        Effect.orElseSucceed(() => null),
+      ),
+      snoozedUntil: Effect.fn("PersonActivity.snoozedUntil")(
+        function* (threadId: ThreadId) {
+          const until = (yield* projections.getThreadShell(threadId))?.snoozedUntil;
+          return until == null ? null : DateTime.toEpochMillis(until);
         },
         Effect.orElseSucceed(() => null),
       ),
@@ -279,6 +293,8 @@ export class WakeScheduler extends Context.Service<
 
 /** A chat that stands still with nothing to wake it; its alert goes into a running turn. */
 export const STOPPED_FACT = "stopped";
+/** The alerts that only say a chat stands still, which a snooze on that chat silences. */
+export const IDLE_FACTS: ReadonlySet<string> = new Set([STOPPED_FACT, "idle", "standstill"]);
 /** How far back a question the coordinator was shown is looked for. */
 const RECENT_WAKES = 50;
 /** The batch survives a restart in one record under this id. */
@@ -409,6 +425,23 @@ const make = Effect.gen(function* () {
     const coordinator = yield* registry.coordinatorThreadId;
     if (coordinator === null || pending.length === 0 || !(yield* mayWake)) return;
     const startedMs = yield* Clock.currentTimeMillis;
+    const wanted = yield* Effect.filter(pending, (item) =>
+      IDLE_FACTS.has(item.fact.kind) && item.threadId !== null
+        ? Effect.map(activity.snoozedUntil(item.threadId), (until) => (until ?? 0) <= startedMs)
+        : Effect.succeed(true),
+    );
+    if (wanted.length < pending.length) {
+      pending = wanted;
+      // What only rides along goes on waiting for something that starts a wake.
+      if (!pending.some(startsWake)) {
+        pendingSince = pending[0]?.observedAt ?? null;
+        urgent = false;
+        urgentAt = null;
+        promisedAt = null;
+        yield* persistPending(pending, pendingSince, urgent).pipe(Effect.mapError(storeFailed));
+        return;
+      }
+    }
     const createdAt = isoOf(startedMs);
     const id = WakeId.make(`wake_${NodeCrypto.randomUUID()}`);
     const reason = urgent ? "urgent" : "cache-window";

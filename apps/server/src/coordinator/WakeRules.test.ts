@@ -1270,6 +1270,24 @@ describe("thread changes", () => {
 
   const stopped = { kind: "thread-idle", threadId: worker, since: at(-120), early: true } as const;
 
+  it.effect.each([
+    ["stopped with nothing to wake it", true],
+    ["idle", false],
+  ] as const)("says nothing about a snoozed chat being %s", ([, early]) =>
+    Effect.gen(function* () {
+      const { rig, scheduler } = yield* begin;
+      yield* Ref.set(rig.stopFacts, { ...NOTHING_WAITS, lastWords: "I wait for your word." });
+      yield* Ref.set(
+        rig.threadStates,
+        new Map([[worker, { ...quiet, lastRunEndedAt: at(-120), snoozedUntil: at(3600) }]]),
+      );
+      yield* publish(early ? stopped : { kind: "thread-idle", threadId: worker, since: at(-120) });
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+      assert.isEmpty(yield* scheduler.pending);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a chat stopped with nothing to wake it alerts at once, with its words, once", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;

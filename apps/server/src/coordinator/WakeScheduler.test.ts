@@ -541,11 +541,15 @@ describe("pacing a batch to the cache window", () => {
 
 describe("holding wakes while the person is chatting with the coordinator", () => {
   let spokeAt: number | null = null;
+  let snoozedUntil: number | null = null;
   const chattingLayer = schedulerLayer.pipe(
     Layer.provideMerge(
       Layer.mergeAll(
         infra,
-        Layer.succeed(PersonActivity, { lastMessageAt: () => Effect.sync(() => spokeAt) }),
+        Layer.succeed(PersonActivity, {
+          lastMessageAt: () => Effect.sync(() => spokeAt),
+          snoozedUntil: () => Effect.sync(() => snoozedUntil),
+        }),
       ),
     ),
   );
@@ -578,6 +582,27 @@ describe("holding wakes while the person is chatting with the coordinator", () =
         "RuCode coordinator wake: 1 items since 11:06Z (cache-window)",
         IDLE_LINE,
       ]);
+    }).pipe(Effect.provide(chattingLayer)),
+  );
+
+  it.effect("an idle alert waiting in the batch is dropped once its chat is snoozed", () =>
+    Effect.gen(function* () {
+      spokeAt = null;
+      snoozedUntil = null;
+      const { scheduler, rig } = yield* begin;
+      yield* scheduler.enqueue(deadline, false);
+      yield* scheduler.enqueue(idle, false);
+      snoozedUntil = START + 24 * 3600 * 1000;
+      yield* TestClock.adjust("40 minutes");
+      expectSent(yield* Queue.take(rig.sent), (yield* scheduler.lastWake)!.id, [
+        "RuCode coordinator wake: 1 items since 10:30Z (cache-window)",
+        DEADLINE_LINE,
+      ]);
+
+      yield* scheduler.enqueue(idle, false);
+      yield* TestClock.adjust("2 hours");
+      assert.strictEqual(yield* Queue.size(rig.sent), 0);
+      assert.deepStrictEqual(yield* scheduler.pending, []);
     }).pipe(Effect.provide(chattingLayer)),
   );
 
