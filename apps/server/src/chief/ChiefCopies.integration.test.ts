@@ -3,8 +3,11 @@ import { expect, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
+  GuestMessageId,
+  GuestShareId,
   MessageId,
   ProjectId,
+  ScheduledTaskId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
@@ -18,6 +21,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { chiefCopyRecord } from "@t3tools/shared/chief/copy";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -66,6 +70,11 @@ const log: ChatAttachment = {
   name: "sync.txt",
   mimeType: "text/plain",
   sizeBytes: 9,
+};
+const guest = {
+  threadId: chat,
+  shareId: GuestShareId.make("share"),
+  guestMessageId: GuestMessageId.make("guest-message"),
 };
 const noLink: Call = () => Effect.die("unexpected linked call");
 
@@ -201,7 +210,7 @@ const login = Effect.fn("test.login")(function* (
       input: {
         readonly text: string;
         readonly tag?: EnvironmentId;
-        readonly by?: "user" | "agent";
+        readonly by?: "user" | "agent" | "guest" | "schedule";
         readonly file?: string;
       },
     ) {
@@ -209,18 +218,44 @@ const login = Effect.fn("test.login")(function* (
       if (input.file !== undefined) yield* keepFile(log.id, new TextEncoder().encode(input.file));
       const messageId = MessageId.make(`message-${++sent}`);
       const record = input.tag && chiefCopyRecord({ environmentId: input.tag, threadId: chief });
+      const text = record
+        ? input.text.replace("@Chief", formatComposerContextReference(record))
+        : input.text;
+      if (input.by === "guest") {
+        yield* orchestrator.dispatch({
+          type: "thread.guest-share.open",
+          commandId: CommandId.make("share-open"),
+          threadId: guest.threadId,
+          shareId: guest.shareId,
+          host: "env.t3.test",
+          expiresAt: DateTime.formatIso(DateTime.add(yield* DateTime.now, { hours: 1 })),
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.guest-share.redeem",
+          commandId: CommandId.make("share-redeem"),
+          threadId: guest.threadId,
+          shareId: guest.shareId,
+          guestName: "Sam",
+        });
+        yield* orchestrator.dispatch({
+          type: "thread.guest-message.submit",
+          commandId: CommandId.make("share-submit"),
+          ...guest,
+          text,
+        });
+      }
       yield* orchestrator.dispatch({
         type: "message.dispatch",
         commandId: CommandId.make(messageId),
         threadId,
         messageId,
-        text: record
-          ? input.text.replace("@Chief", formatComposerContextReference(record))
-          : input.text,
+        text,
         ...(record ? { context: { version: 1 as const, records: [record] } } : {}),
+        ...(input.by === "guest" ? { guestMessageId: guest.guestMessageId } : {}),
+        ...(input.by === "schedule" ? { scheduledTaskId: ScheduledTaskId.make("nightly") } : {}),
         attachments,
         dispatchMode: { type: "queue_after_active" },
-        createdBy: input.by ?? "user",
+        createdBy: input.by === "agent" ? "agent" : "user",
         creationSource: input.by === "agent" ? "server" : "web",
       });
       return messageId;
@@ -323,8 +358,11 @@ it.effect("goes ahead of what agents sent while Chief is busy, and can be withdr
 it.effect("copies only what the person typed, and only once their message goes out", () =>
   Effect.gen(function* () {
     const desk = yield* login("desk", { response: "Done.", chief: true });
-    yield* desk.send(chat, { text: "Hi @Chief", tag: desk.environmentId, by: "agent" });
-    yield* until([desk], desk.texts(chat), (texts) => texts.length === 1);
+    for (const [index, by] of (["agent", "guest", "schedule"] as const).entries()) {
+      if (index > 0) yield* desk.finish;
+      yield* desk.send(chat, { text: `Hi @Chief from ${by}`, tag: desk.environmentId, by });
+      yield* until([desk], desk.texts(chat), (texts) => texts.length === index + 1);
+    }
     const waiting = yield* desk.send(chat, { text: "Later @Chief", tag: desk.environmentId });
     yield* until([desk], desk.orchestrator.getThreadProjection(chat), ({ runs }) =>
       runs.some(({ status }) => status === "queued"),

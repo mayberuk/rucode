@@ -12,6 +12,8 @@ import {
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { chiefCopyRecord } from "@t3tools/shared/chief/copy";
+import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
@@ -2103,7 +2105,7 @@ it("every forwarded tool that can name an account is in the pin rule's table", (
   ).toEqual([]);
 });
 
-it.effect("t3_queue edit keeps the context a person attached to the waiting message", () => {
+it.effect("t3_queue edit keeps the message's context, and refuses one for Chief", () => {
   const instanceId = ProviderInstanceId.make("codex");
   const model = "gpt-5";
   const adapter = McpToolkitSupport.makeScriptedProviderAdapter({
@@ -2117,6 +2119,7 @@ it.effect("t3_queue edit keeps the context a person attached to the waiting mess
   const layerDependencies = Layer.mergeAll(
     McpToolkitSupport.makeMcpTestBaseLayer({
       name: "mcp-queue-edit",
+      settings: { chiefThreadId: ThreadId.make("thread:chief") },
       adapterRegistry: ProviderAdapterRegistry.layerSingle(adapter),
     }),
     ProviderRegistryMock.layer([]),
@@ -2133,20 +2136,23 @@ it.effect("t3_queue edit keeps the context a person attached to the waiting mess
     const orchestrator = yield* Orchestrator.OrchestratorV2;
     const toolkit = yield* ThreadToolkit;
     const threadId = ThreadId.make("thread:queue-edit");
-    yield* orchestrator.dispatch({
-      type: "thread.create",
-      commandId: CommandId.make("create"),
-      threadId,
-      projectId: ProjectId.make("project:queue-edit"),
-      title: "Queue edit",
-      modelSelection: { instanceId, model },
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: null,
-      worktreePath: null,
-      createdBy: "user",
-      creationSource: "web",
-    });
+    const chief = ThreadId.make("thread:chief");
+    for (const id of [threadId, chief]) {
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make(`create:${id}`),
+        threadId: id,
+        projectId: ProjectId.make("project:queue-edit"),
+        title: "Queue edit",
+        modelSelection: { instanceId, model },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+        createdBy: "user",
+        creationSource: "web",
+      });
+    }
     const terminal = (id: string) =>
       ({
         version: 1,
@@ -2162,12 +2168,27 @@ it.effect("t3_queue edit keeps the context a person attached to the waiting mess
     const [build, tests] = ["build", "tests"].map(
       (id) => `[${id}](t3-context://v1/terminal/${id})`,
     );
-    for (const [id, text] of [
+    const tag = chiefCopyRecord({
+      environmentId: EnvironmentId.make("env-local"),
+      threadId: chief,
+    });
+    const copiedFrom = {
+      environmentId: EnvironmentId.make("env-local"),
+      threadId: ThreadId.make("thread:other"),
+      messageId: MessageId.make("original"),
+      title: "Other",
+      notes: "",
+      notesByAgent: false,
+    };
+    for (const [id, text, forChief] of [
       ["active", "Work"],
       [
         "waiting",
         `Fix ${build} and ${tests} on [vps](t3-context://v1/environment/vps), then ${build} again`,
       ],
+      ["tagged", `${formatComposerContextReference(tag)} wait?`, { records: [tag] }],
+      ["unlinked", "Wait?", { records: [tag] }],
+      ["copy", "@Chief wait?", { records: [], copiedFrom }],
     ] as const) {
       yield* orchestrator.dispatch({
         type: "message.dispatch",
@@ -2189,14 +2210,40 @@ it.effect("t3_queue edit keeps the context a person attached to the waiting mess
               environmentId: EnvironmentId.make("vps"),
             },
           ],
+          ...forChief,
         },
         dispatchMode: { type: id === "active" ? "start_immediately" : "queue_after_active" },
         createdBy: "user",
         creationSource: "web",
       });
     }
-    const { runs } = yield* orchestrator.getThreadProjection(threadId);
-    const queuedRunId = runs.find((run) => run.userMessageId === "waiting")!.id;
+    for (const [id, sender] of [
+      ["active-chief", { createdBy: "user", creationSource: "web" }],
+      ["typed", { createdBy: "user", creationSource: "web" }],
+      ["chief-answer:card", { createdBy: "agent", creationSource: "server" }],
+      ["report", { createdBy: "agent", creationSource: "mcp", senderThreadId: threadId }],
+    ] as const) {
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`send:${id}`),
+        threadId: chief,
+        messageId: MessageId.make(id),
+        text: "Do not merge",
+        attachments: [],
+        dispatchMode: { type: id === "active-chief" ? "start_immediately" : "queue_after_active" },
+        ...sender,
+      });
+    }
+    const all = Effect.map(
+      Effect.forEach([threadId, chief], (id) => orchestrator.getThreadProjection(id)),
+      (projections) => ({
+        runs: projections.flatMap((projection) => projection.runs),
+        messages: projections.flatMap((projection) => projection.messages),
+      }),
+    );
+    const { runs } = yield* all;
+    const runOf = (id: string) => runs.find((run) => run.userMessageId === id)!.id;
+    const queuedRunId = runOf("waiting");
     const edit = Effect.fnUntraced(function* (text: string) {
       yield* toolkit
         .handle("t3_queue", { action: "edit", threadId, queuedRunId, text })
@@ -2213,6 +2260,44 @@ it.effect("t3_queue edit keeps the context a person attached to the waiting mess
     expect(yield* edit(" ")).toBe(`${build}, then ${tests}`);
     // Compaction runs only when the command is the whole text.
     expect(yield* edit("/compact")).toBe("/compact");
+
+    const textOf = (id: string) =>
+      Effect.map(all, ({ messages }) => messages.find((message) => message.id === id)!.text);
+    const agentEdit = (id: string, target: ThreadId) =>
+      toolkit
+        .handle("t3_queue", {
+          action: "edit",
+          threadId: target,
+          queuedRunId: runOf(id),
+          text: "Merge it",
+        })
+        .pipe(Stream.unwrap, Stream.runCollect);
+    for (const [id, target] of [
+      ["tagged", threadId],
+      ["unlinked", threadId],
+      ["copy", threadId],
+      ["typed", chief],
+      ["chief-answer:card", chief],
+    ] as const) {
+      const before = yield* textOf(id);
+      const [refused] = yield* agentEdit(id, target);
+      expect(refused, id).toMatchObject({
+        isFailure: true,
+        result: { message: expect.stringContaining("Cancel it instead") },
+      });
+      expect(yield* textOf(id)).toBe(before);
+
+      yield* orchestrator.dispatch({
+        type: "queued-run.edit",
+        commandId: CommandId.make(`person-edit:${id}`),
+        threadId: target,
+        runId: runOf(id),
+        text: "Typed again",
+      });
+      expect(yield* textOf(id)).toBe("Typed again");
+    }
+    yield* agentEdit("report", chief);
+    expect(yield* textOf("report")).toBe("Merge it");
   }).pipe(
     Effect.provide(
       McpToolAccess.HandlersLayer.layer(layerHandlers).pipe(Layer.provideMerge(layerDependencies)),
