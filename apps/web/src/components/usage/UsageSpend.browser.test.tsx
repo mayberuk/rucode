@@ -12,7 +12,7 @@ import type {
 } from "@t3tools/contracts/usageLedger";
 import type { AccountFleet, AccountFleetAccount } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

@@ -2,7 +2,8 @@ import "~/index.css";
 
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { LiveMap, MapColumn, MapNode } from "@t3tools/client-runtime/state/live-map";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { useLayoutEffect } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

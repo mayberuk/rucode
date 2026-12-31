@@ -10,7 +10,8 @@ import {
 } from "@t3tools/contracts/settings";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { getMessages, type M, msg, part, plural, setLocale } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

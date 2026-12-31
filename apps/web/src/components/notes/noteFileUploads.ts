@@ -2,7 +2,7 @@ import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtim
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { IssueRef, IssueUpdateInput } from "@t3tools/contracts/issue";
 import * as Effect from "effect/Effect";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { create } from "zustand";
 
 import { NOTE_ACTION_DEADLINE_MS, settleWithin } from "~/components/issue/noteSelection.logic";

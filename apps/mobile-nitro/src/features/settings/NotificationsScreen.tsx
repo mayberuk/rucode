@@ -4,7 +4,8 @@ import { isAtomCommandInterrupted, runAtomCommand } from "@t3tools/client-runtim
 import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { msg } from "gt-i18n";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useRef, useState } from "react";
 import { Platform } from "nitro-ui-core";
 import { Text, View } from "nitro-ui-renderer";

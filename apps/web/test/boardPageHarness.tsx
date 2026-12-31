@@ -18,7 +18,8 @@ import {
   Outlet,
 } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { createContext } from "react";
 import { vi } from "vite-plus/test";
 import { ToastProvider } from "~/components/ui/toast";

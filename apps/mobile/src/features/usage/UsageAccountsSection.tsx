@@ -6,7 +6,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { requireNativeModule } from "expo";
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useMessages } from "gt-react-native";

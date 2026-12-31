@@ -27,7 +27,7 @@ import {
   type AccountFleetPool,
 } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { describe, expect, it } from "vite-plus/test";
 

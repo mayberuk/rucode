@@ -64,7 +64,7 @@ import {
   SshPasswordPromptError,
   SshReadinessError,
 } from "./errors.ts";
-import { HttpClientResponse } from "effect/http";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 const DEFAULT_REMOTE_PORT = 3773;
 const REMOTE_PORT_SCAN_WINDOW = 200;

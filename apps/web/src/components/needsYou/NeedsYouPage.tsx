@@ -2,7 +2,7 @@ import { useAtom } from "@effect/atom-react";
 import { Link, useLocation, useSearch } from "@tanstack/react-router";
 import { olderAfterRead, soonestFirst } from "@t3tools/client-runtime/state/question-inbox-view";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { plural, part, useGT } from "gt-react";
 import { ChevronRightIcon, CircleCheckIcon, CircleHelpIcon } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";

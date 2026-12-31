@@ -9,7 +9,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { UsageAccountReading, UsageWindowForecast } from "@t3tools/contracts/usageLedger";
 import { effectivePoolKey, mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useReducer, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

@@ -1,7 +1,7 @@
 import { createAccountPoolAtoms } from "@t3tools/client-runtime/state/accountPools";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import type { AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { accountEnvironment } from "./accounts";

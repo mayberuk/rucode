@@ -3,7 +3,7 @@ import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
 import type { CommandPaletteActionItem } from "~/components/CommandPalette.logic";

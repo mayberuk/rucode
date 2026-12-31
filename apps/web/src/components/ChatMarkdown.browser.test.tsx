@@ -30,7 +30,7 @@ import {
   readAloudSourceAt,
 } from "../speech/readAloudHighlight";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentThreadDetails } from "../state/threads";
 import { useConfirmBlockMode } from "./chat/confirmBlock/useConfirmBlockMode";

@@ -32,7 +32,9 @@ import {
 import { DraftId, useComposerDraftStore, type DraftAccount } from "../../composerDraftStore";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { RegistryContext } from "@effect/atom-react";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { accountEnvironment } from "../../state/accounts";
 import { accountPools } from "../../state/accountPools";
 import { environmentPresentations } from "../../state/presentation";

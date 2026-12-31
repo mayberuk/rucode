@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entities";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentThreadDetails } from "../../../state/threads";
 import { latestConfirmMessageId } from "./confirmBlock.logic";

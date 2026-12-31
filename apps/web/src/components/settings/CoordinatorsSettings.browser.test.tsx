@@ -13,7 +13,9 @@ import {
 } from "@t3tools/contracts/coordinator";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
-import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

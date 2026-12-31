@@ -23,7 +23,8 @@ import type { ProviderAuthInteraction, ProviderAuthState } from "@t3tools/contra
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import { T3UIKit } from "app-t3uikit";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { type ReactNode, useEffect, useSyncExternalStore } from "react";
 import { renderRoot, Text, TextInput, View, ViewController } from "nitro-ui-renderer";

@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { comingUp, openQuestions } from "@t3tools/client-runtime/state/chief/view";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import { type ComponentProps, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";

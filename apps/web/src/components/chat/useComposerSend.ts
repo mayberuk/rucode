@@ -201,7 +201,7 @@ import type { useTimelineFollow } from "./useTimelineFollow";
 import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
 import type { useWorktreeSetup } from "./useWorktreeSetup";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { freshHandoffRequestPrompt } from "@t3tools/shared/threadHandoff";
 import type { ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
 import type { ChatFileAttachment, ChatImageAttachment } from "@t3tools/contracts/chatAttachment";

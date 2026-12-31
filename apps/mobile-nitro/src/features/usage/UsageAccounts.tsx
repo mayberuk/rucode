@@ -12,7 +12,7 @@ import type { UsageAccountReading, UsageWindowForecast } from "@t3tools/contract
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import { paceRemainingPercent } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { Fragment, useState } from "react";
 import { type ColorValue, Text, View } from "nitro-ui-renderer";

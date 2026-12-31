@@ -16,7 +16,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { removeInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, useMessages } from "gt-react";
 import { useEffect, type RefObject } from "react";
 

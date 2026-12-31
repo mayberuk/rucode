@@ -19,7 +19,7 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type TimestampFormat, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

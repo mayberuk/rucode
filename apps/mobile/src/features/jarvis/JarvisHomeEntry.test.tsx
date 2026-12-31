@@ -7,7 +7,9 @@ import { EnvironmentId, IsoDateTime, ThreadId } from "@t3tools/contracts/baseSch
 import { JarvisError, type JarvisToday } from "@t3tools/contracts/jarvis";
 import type { JarvisProposalCard, PluginThreadCards } from "@t3tools/contracts/pluginCards";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

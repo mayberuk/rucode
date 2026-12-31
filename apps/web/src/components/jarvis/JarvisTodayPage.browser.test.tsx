@@ -7,7 +7,7 @@ import {
   type JarvisToday,
 } from "@t3tools/contracts/jarvis";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

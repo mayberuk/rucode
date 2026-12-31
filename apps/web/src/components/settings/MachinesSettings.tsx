@@ -18,7 +18,7 @@ import type {
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { Link } from "@tanstack/react-router";
 import * as Result from "effect/Result";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { CheckIcon, ChevronDownIcon, EyeOffIcon, LinkIcon, ServerIcon } from "lucide-react";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { useContext, useRef, useState } from "react";

@@ -3,7 +3,7 @@ import { RouterProvider } from "@tanstack/react-router";
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { NoteError, type Note } from "@t3tools/contracts/note";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ComponentProps, ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

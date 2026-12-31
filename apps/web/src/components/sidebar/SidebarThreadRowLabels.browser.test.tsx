@@ -9,7 +9,7 @@ import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest
 import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { accountPools } from "../../state/accountPools";

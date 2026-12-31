@@ -13,7 +13,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadRecap } from "@t3tools/contracts/threadRecap";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { Link } from "@tanstack/react-router";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { part, plural, useGT, useMessages } from "gt-react";
 import {
   BotIcon,

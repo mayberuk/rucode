@@ -44,7 +44,7 @@ import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages, mSource } from "gt-react";
 import { use, useEffect, useRef, useState } from "react";
 

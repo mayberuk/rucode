@@ -8,7 +8,8 @@ import {
 } from "@t3tools/contracts/issue";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

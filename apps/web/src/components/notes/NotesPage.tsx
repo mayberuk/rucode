@@ -11,7 +11,7 @@ import type { NoteTab } from "@t3tools/shared/noteList";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { useBlocker, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";

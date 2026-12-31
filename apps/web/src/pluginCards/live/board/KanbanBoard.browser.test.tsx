@@ -5,7 +5,7 @@ import type {
   PluginBoardLane,
   PluginBoardState,
 } from "@t3tools/contracts/pluginCards";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page } from "vite-plus/test/browser";
 

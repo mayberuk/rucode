@@ -9,7 +9,7 @@ import {
   type SlackPerson,
   type SlackUserId,
 } from "@t3tools/contracts/slack";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { mergeSlackMessages } from "./slackPresentation.logic";
 

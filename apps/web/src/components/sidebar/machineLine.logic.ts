@@ -6,7 +6,7 @@ import type {
 import type { HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
 import { readFact } from "@t3tools/shared/coordinator";
 import * as Option from "effect/Option";
-import type { AsyncResult } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, type Msg } from "gt-react";
 
 import { getFormattingLocale } from "../../i18n/runtime";

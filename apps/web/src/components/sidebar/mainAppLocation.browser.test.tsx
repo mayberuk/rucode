@@ -4,7 +4,9 @@ import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchem
 import type { PluginLiveDecision, PluginLiveState } from "@t3tools/contracts/pluginCards";
 import type { AnyRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

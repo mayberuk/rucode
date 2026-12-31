@@ -9,7 +9,8 @@ import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thr
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT, useMessages } from "gt-react";
 import { ArrowUpRightIcon, CircleCheckIcon, EyeIcon, MessageSquareIcon } from "lucide-react";
 

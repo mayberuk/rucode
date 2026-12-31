@@ -11,7 +11,7 @@ import {
 } from "@t3tools/contracts/pluginCards";
 import { RouterProvider } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { use } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";

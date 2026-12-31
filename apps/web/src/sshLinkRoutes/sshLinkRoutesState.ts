@@ -13,7 +13,7 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentAtomList, environmentIdsKey } from "../state/environmentAtomList";
 import { useEnvironments } from "../state/environments";

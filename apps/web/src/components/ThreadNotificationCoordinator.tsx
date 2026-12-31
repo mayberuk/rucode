@@ -76,7 +76,7 @@ import { useUiStateStore } from "../uiStateStore";
 import { environmentProjects } from "../state/projects";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { readThreadRouteRef, subscribeThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { coordinatorSnapshotAtomFamily } from "../rpc/coordinator";
 import { resolveCoordinatorThreadId } from "../threadRoutes";

@@ -4,7 +4,7 @@ import { parseThreadKey, threadKey } from "@t3tools/client-runtime/state/entitie
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { trimMessageText } from "@t3tools/shared/model";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import { ArrowDownIcon, EraserIcon, ListChecksIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";

@@ -14,7 +14,7 @@ import { replaceComposerContextReferences } from "@t3tools/shared/composerContex
 import { parseNoteCommand } from "@t3tools/shared/composerTrigger";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 /** Context whose label says it all; anything else holds content a note would drop. */
 const LABEL_ONLY_KINDS: ReadonlySet<string> = new Set([

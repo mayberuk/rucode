@@ -6,7 +6,8 @@ import type {
   DispatchInstructionKind,
   DispatchInstructionList,
 } from "@t3tools/contracts/dispatchInstruction";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import { useId, useState } from "react";
 

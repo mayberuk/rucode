@@ -29,7 +29,7 @@ import {
 } from "./run.ts";
 import { briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
-import { Tool } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
 import {
   COORDINATOR_OVERSIGHT_INSTRUCTIONS,
   COORDINATOR_ROLE_INSTRUCTIONS,

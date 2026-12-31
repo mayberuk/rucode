@@ -31,7 +31,8 @@ import type { ContextMenuItem, LocalApi } from "@t3tools/contracts/ipc";
 import type { SidebarProfile } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 import {
   type RefObject,

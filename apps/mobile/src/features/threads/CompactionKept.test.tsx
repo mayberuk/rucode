@@ -7,7 +7,7 @@ import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orches
 import type { KeptSummaryInput, KeptSummaryResult } from "@t3tools/contracts/questionInbox";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 const environmentId = EnvironmentId.make("environment-phone");

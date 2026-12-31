@@ -18,7 +18,7 @@ import {
 import { isUnfinishedChat, waitsOnChats } from "@t3tools/client-runtime/state/live-map/waiting";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { shallow } from "zustand/shallow";
 
 import {

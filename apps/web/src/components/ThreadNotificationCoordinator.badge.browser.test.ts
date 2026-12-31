@@ -19,7 +19,7 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { startThreadNotifications } from "./ThreadNotificationCoordinator";
 import { getMessages } from "gt-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { chiefRoutingAtom } from "../threadNotifications";
 
 const state = vi.hoisted(() => ({

@@ -4,7 +4,7 @@ import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { SendLaterScheduleInput, SendLaterUpdateInput } from "@t3tools/contracts/sendLater";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
-import type { Atom } from "effect/reactivity";
+import type * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { persistAttachments, resendAfterSocketLoss } from "../operations/commands.ts";

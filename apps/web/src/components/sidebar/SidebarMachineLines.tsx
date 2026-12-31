@@ -7,7 +7,8 @@ import {
   type HostResourcesSnapshot,
 } from "@t3tools/contracts/resourceTelemetry";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { part, plural, useGT } from "gt-react";
 import { CircleAlertIcon, GaugeIcon, TriangleAlertIcon } from "lucide-react";
 import { memo, use, useSyncExternalStore } from "react";

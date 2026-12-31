@@ -14,7 +14,7 @@ import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const fake = vi.hoisted(() => ({

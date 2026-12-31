@@ -10,7 +10,7 @@ import {
 import { ThreadId } from "./baseSchemas.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup, PeerLinksLinkInput } from "./rpc.ts";
-import { isStreamSchema } from "effect/rpc/RpcSchema";
+import * as RpcSchema from "effect/rpc/RpcSchema";
 import { AccountPoolSnapshot } from "./accountPools.ts";
 import { AccountReadBack, AccountRegistryEntry, AccountRegistrySnapshot } from "./accounts.ts";
 import { AccountSwitchList, AccountSwitchListInput } from "./accountSwitching.ts";

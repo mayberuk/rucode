@@ -63,7 +63,8 @@ import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools"
 import { refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
 import { signInsOutsideScope, startedThreadPool } from "@t3tools/shared/accountPools";
 import { makeWindow } from "@t3tools/shared/usageFormat";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as DateTime from "effect/DateTime";
 import { draftLaunchAccount, useComposerDraftStore, type DraftId } from "../../composerDraftStore";
 import { useDeadlinePassed } from "../../hooks/useDeadline";

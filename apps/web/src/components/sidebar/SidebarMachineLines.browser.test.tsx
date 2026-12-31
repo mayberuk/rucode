@@ -10,7 +10,8 @@ import {
 } from "@t3tools/contracts/resourceTelemetry";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { Profiler } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";

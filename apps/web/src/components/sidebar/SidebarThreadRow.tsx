@@ -161,7 +161,7 @@ import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
 import { accountWaitRow } from "@t3tools/client-runtime/state/accountNotices";
 import { threadWaitText } from "@t3tools/client-runtime/state/accountPoolText";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
 import { resolveThreadStatusPresentation, TopStatusIcon } from "./threadRunStatus";

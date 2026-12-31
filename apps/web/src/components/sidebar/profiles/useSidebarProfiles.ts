@@ -20,7 +20,8 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { SIDEBAR_PROFILE_TAG_PREFIX, type SidebarProfile } from "@t3tools/contracts/settings";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
-import { Atom, type AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { getMessages, msg } from "gt-react";
 import { useContext, useEffect } from "react";
 

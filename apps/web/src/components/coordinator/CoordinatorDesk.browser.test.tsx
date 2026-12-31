@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts/coordinator";
 import { expect, it, vi } from "vite-plus/test";
 import "~/index.css";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { render } from "../../../test/render";
 import { decideCoordinatorCall } from "../../rpc/coordinator";
 import { CoordinatorDesk } from "./CoordinatorDesk";

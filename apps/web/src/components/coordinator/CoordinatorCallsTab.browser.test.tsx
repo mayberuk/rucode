@@ -9,8 +9,8 @@ import {
   type CoordinatorSnapshot,
 } from "@t3tools/contracts/coordinator";
 import * as Cause from "effect/Cause";
-import { RpcClientError } from "effect/rpc";
-import { AsyncResult } from "effect/reactivity";
+import * as RpcClientError from "effect/rpc/RpcClientError";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

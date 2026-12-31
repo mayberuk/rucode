@@ -8,7 +8,7 @@ import {
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { useLocalStorage } from "../../hooks/useLocalStorage";
 import { coordinatorHomesAtom } from "../coordinator/useCoordinator";

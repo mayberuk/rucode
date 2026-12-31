@@ -42,7 +42,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { collectProviderUsageLimits } from "@t3tools/shared/usageLimits";
 import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { useLayoutEffect } from "react";
 import { accountPools } from "../../state/accountPools";
 import {

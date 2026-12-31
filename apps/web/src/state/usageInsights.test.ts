@@ -10,7 +10,8 @@ import type {
 } from "@t3tools/contracts/usageLedger";
 import { mergeLedgerAnswers } from "@t3tools/shared/usageInsights";
 import * as DateTime from "effect/DateTime";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";

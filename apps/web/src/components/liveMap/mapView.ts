@@ -1,7 +1,7 @@
 import type { LiveMap, MapColumn, MapLink, MapNode } from "@t3tools/client-runtime/state/live-map";
 import { foldChildren } from "@t3tools/client-runtime/state/live-map/fold";
 import * as Equal from "effect/Equal";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 export const MAP_COLUMNS: ReadonlyArray<MapColumn> = ["talk", "chief", "coordinators"];
 

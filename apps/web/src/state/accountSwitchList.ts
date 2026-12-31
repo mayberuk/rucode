@@ -8,7 +8,7 @@ import type { AccountSwitchListInput } from "@t3tools/contracts/accountSwitching
 import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useState } from "react";
 
 import { connectionAtomRuntime } from "../connection/runtime";

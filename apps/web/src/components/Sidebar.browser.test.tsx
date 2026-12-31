@@ -78,7 +78,7 @@ import type {
 } from "@t3tools/contracts/coordinator";
 import type { LocalApi } from "@t3tools/contracts/ipc";
 import type { PluginThreadCards } from "@t3tools/contracts/pluginCards";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { RegistryContext } from "@effect/atom-react";
 import { Route as needsYouRoute } from "../routes/_chat.needs-you";
 import {
