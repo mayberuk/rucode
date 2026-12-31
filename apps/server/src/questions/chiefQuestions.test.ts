@@ -497,6 +497,7 @@ const cardFor = (ref: ChiefWorkRef) => ({
   irreversible: false,
   refs: [{ kind: "thread" as const, environmentId: OWN_ENVIRONMENT, id: "asking-chat" }, ref],
   always: null,
+  touches: [],
 });
 const dispatch: DpQuestion = {
   id: "111111111111-1",

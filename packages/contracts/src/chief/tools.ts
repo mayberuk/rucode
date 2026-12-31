@@ -98,6 +98,10 @@ export const ChiefAskParameters = Schema.Struct({
   irreversible: ChiefCard.fields.irreversible,
   refs: ChiefCard.fields.refs,
   always: ChiefCard.fields.always,
+  touches: ChiefCard.fields.touches.schema.annotate({
+    description:
+      "What answering sets off: somebody gets a message, it costs money, it changes how something looks, or it starts new work. Empty when none does.",
+  }),
 });
 export const ChiefAskResult = Schema.Struct({ card: ChiefCard });
 

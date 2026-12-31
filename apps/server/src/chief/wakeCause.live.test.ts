@@ -68,6 +68,7 @@ for (const route of ["direct", "tell"] as const) {
             otherwise: { optionKey: "wait", at: "1970-01-01T00:01:00.000Z" },
             askAgainAt: null,
             always: null,
+            touches: [],
           });
           if (by === "time") yield* TestClock.adjust("1 minute");
           else yield* cards.answer({ cardId: card.id, answer });

@@ -68,6 +68,10 @@ export const ChiefCard = Schema.Struct({
   checking: Schema.optionalKey(Schema.Boolean),
   answer: Schema.NullOr(ChiefCardAnswer),
   always: Schema.NullOr(Schema.Struct({ offer: Title, remember: Text(500) })),
+  /** What answering it sets off. Older cards have none. */
+  touches: Schema.optionalKey(
+    Schema.Array(Schema.Literals(["message", "money", "looks", "new-work"])),
+  ),
   draft: Schema.NullOr(ChiefMessageDraft),
 }).check(
   Schema.makeFilter((card) => {

@@ -84,12 +84,16 @@ export interface SettingProposal {
   readonly to: string;
 }
 
+/** Only Chief's own tool has to say what a question sets off; other questions go unmarked. */
+type AskInput = Omit<typeof ChiefAskParameters.Type, "touches"> &
+  Partial<Pick<typeof ChiefAskParameters.Type, "touches">>;
+
 export class ChiefCards extends Context.Service<
   ChiefCards,
   {
-    readonly ask: Operation<typeof ChiefAskParameters.Type, ChiefCard>;
+    readonly ask: Operation<AskInput, ChiefCard>;
     readonly askSetting: (
-      input: typeof ChiefAskParameters.Type,
+      input: AskInput,
       proposal: SettingProposal,
     ) => Result<ChiefCard>;
     readonly claimSetting: (

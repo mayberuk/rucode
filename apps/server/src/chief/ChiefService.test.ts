@@ -778,6 +778,7 @@ it.effect("keeps cards, memories and reminders in the overview when wakes reach 
         laterUntil: null,
         answer: null,
         always: null,
+        touches: [],
         draft: null,
       })),
       memories: ["Keep it short", "Use staging"].map((text) => ({
@@ -841,6 +842,7 @@ it.effect("keeps recent answers in the snapshot, after every open question", () 
         irreversible: false,
         refs: [{ kind: "thread" as const, environmentId: desk, id: "release" }],
         always: null,
+        touches: [],
       });
       const answer = { kind: "option", optionKey: "yes", text: null } as const;
       const snapshot = Stream.runHead(chief.snapshot).pipe(Effect.map(Option.getOrThrow));
