@@ -88,7 +88,7 @@ export const behindProjects = Effect.fn("chief.behindProjects")(function* (
 export class BehindProjects extends Context.Service<
   BehindProjects,
   { readonly changes: Stream.Stream<ReadonlyArray<ChiefBehindProject>> }
->()("t3/chief/BehindProjects") {}
+>()("t3/chief/behindProjects") {}
 
 const same = Schema.toEquivalence(Schema.Array(ChiefBehindProject));
 

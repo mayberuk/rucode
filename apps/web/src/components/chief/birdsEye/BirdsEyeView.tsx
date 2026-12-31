@@ -38,7 +38,6 @@ import {
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS as ROW,
   THREAD_DETAILS_PANEL_TEXT_CLASS as TEXT,
 } from "../../chat/threadDetailsPanelStyles";
-import { cn } from "../../../lib/utils";
 import { PROFILE_ICONS } from "../../sidebar/profiles/profileLook";
 import { sidebarProfilesAtom } from "../../sidebar/profiles/useSidebarProfiles";
 import { Button } from "../../ui/button";

@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- Render clocks for React hooks, outside an Effect runtime.
 import { useSyncExternalStore } from "react";
 
 const MINUTE_MS = 60_000;

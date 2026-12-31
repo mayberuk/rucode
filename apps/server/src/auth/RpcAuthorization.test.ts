@@ -116,6 +116,7 @@ describe("RPC authorization scopes", () => {
         ChiefLive.layerChief.pipe(
           Layer.provide(
             Layer.mergeAll(
+              // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- without a Chief no project folder is read.
               Layer.mock(GitVcsDriver.GitVcsDriver)({}),
               ServerSecretStore.layer.pipe(
                 Layer.provide(ServerConfig.layerTest("/repo", { prefix: "t3-reader-" })),

@@ -99,6 +99,7 @@ it.effect("lists a folder only once it has missed main for more than a day, with
   ),
 );
 
+/* oxlint-disable t3code/no-mock-soup-in-tests -- real folders can neither count reads nor fail on demand; the test above reads real ones. */
 it.effect("reads the folders once for everyone, and goes on after a failed read", () => {
   let reads = 0;
   let broken = false;
@@ -142,7 +143,7 @@ it.effect("reads the folders once for everyone, and goes on after a failed read"
                 }),
             }),
             Layer.mock(CoordinatorStore.CoordinatorStore)({
-              getSetting: (() => Effect.succeed(Option.some({}))) as never,
+              getSetting: (() => Effect.succeedSome({})) as never,
             }),
             Layer.mock(GitVcsDriver.GitVcsDriver)({
               execute: () =>
@@ -234,3 +235,4 @@ it.effect("reads up-to-date folders only every 5 minutes, and none that do not c
     ),
   );
 });
+/* oxlint-enable t3code/no-mock-soup-in-tests */
