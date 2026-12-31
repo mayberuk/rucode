@@ -361,6 +361,10 @@ const layerLosingImportReplies = (
                 acceptedCrossings: [],
               },
             });
+            if (firstFailure.message.includes('"news"')) {
+              expect(input).toHaveProperty("news");
+              if (firstFailure.message.includes('"group"')) expect(input).toHaveProperty("group");
+            }
             const failure = firstFailure;
             firstFailure = undefined;
             return Effect.fail(failure);
@@ -851,6 +855,93 @@ it.live("finishes the original thread move after disconnecting during packaging"
   ).pipe(Effect.provide(layerTestHost)),
 );
 
+const movedNews = (waiting: boolean): NonNullable<Parameters<typeof addNews>[3]> => {
+  const at = "2026-10-02T12:06:00Z";
+  const subject = "example.org/acme/app#7";
+  return {
+    waiting: waiting
+      ? [
+          {
+            item: {
+              subject,
+              happeningKey: "comment-7",
+              sentence: "reviewer commented",
+              link: "https://example.org/acme/app/pull/7",
+              happenedAt: at,
+              detail: {
+                number: 7,
+                kind: "remarks",
+                outcome: "updated",
+                summary: "new comments",
+                startedAt: at,
+                headSha: null,
+              },
+            },
+            tries: 1,
+            nextTry: 0,
+            uncertain: true,
+          },
+        ]
+      : [],
+    told: [{ subject, happeningKey: "comment-1", finishedAt: 100 }],
+  };
+};
+it.live.each([
+  { group: false, waiting: false },
+  { group: true, waiting: false },
+  { group: true, waiting: true },
+])("an older importer refuses news, group $group and pending $waiting", ({ group, waiting }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const a = yield* makeEnvironment(laptop, {
+        root,
+        repo: laptopRepo,
+        captured,
+        book,
+        lostImportReplies: yield* Ref.make(0),
+        firstImportFailure: new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `Invalid parameters for tool 't3_thread_import': Unknown argument${group ? 's "group", "news"' : ' "news"'}. Accepted arguments: source.`,
+        }),
+      });
+      const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured, book });
+      yield* link(a, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+      yield* choose(a, { _tag: "automatic" });
+      if (group) {
+        const { thread } = yield* a.orchestrator.getThreadProjection(threadId);
+        yield* a.sink.write({
+          events: [
+            {
+              type: "thread.metadata-updated",
+              id: EventId.make("set-group"),
+              threadId,
+              occurredAt: thread.updatedAt,
+              payload: { ...thread, group: { id: "example", name: "Example" } },
+            },
+          ],
+        });
+      }
+      yield* addNews(a.sql, threadId, [], movedNews(waiting));
+      const start = a.handoff.start({ threadId, environmentId: box.environmentId });
+      if (waiting) {
+        expect((yield* Effect.flip(start)).message).toContain("Update RuCode on the other machine");
+        expect(yield* a.sql`SELECT 1 FROM thread_news WHERE state='waiting'`).toHaveLength(1);
+        expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(0);
+      } else {
+        const move = yield* start;
+        if (move.state !== "departed") throw new Error("Move did not land");
+        expect(
+          yield* b.sql`SELECT 1 FROM thread_news WHERE thread_id=${move.threadId}`,
+        ).toHaveLength(0);
+        expect((yield* b.orchestrator.getThreadProjection(move.threadId)).thread.group).toBeFalsy();
+      }
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
 it.live.each([
   { lost: 0, checkoutRemoved: false },
   { lost: 2, checkoutRemoved: false },
@@ -876,33 +967,7 @@ it.live.each([
         yield* link(a, b, "full-access");
         yield* seedThread(a, laptopRepo);
 
-        const at = "2026-10-02T12:06:00Z";
-        const subject = "example.org/acme/app#7";
-        yield* addNews(a.sql, threadId, [], {
-          waiting: [
-            {
-              item: {
-                subject,
-                happeningKey: "comment-7",
-                sentence: "reviewer commented",
-                link: "https://example.org/acme/app/pull/7",
-                happenedAt: at,
-                detail: {
-                  number: 7,
-                  kind: "remarks",
-                  outcome: "updated",
-                  summary: "new comments",
-                  startedAt: at,
-                  headSha: null,
-                },
-              },
-              tries: 1,
-              nextTry: 0,
-              uncertain: true,
-            },
-          ],
-          told: [{ subject, happeningKey: "comment-1", finishedAt: 100 }],
-        });
+        yield* addNews(a.sql, threadId, [], movedNews(true));
 
         // The thread's work on the laptop: an unpushed commit, then uncommitted edits.
         yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
@@ -2878,8 +2943,14 @@ it.live("a thread moved back continues as itself in the checkout it left", () =>
       const path = yield* Path.Path;
       const trip = yield* makeRoundTrip();
       const { a, b, laptopRepo } = trip;
-
+      yield* addNews(b.sql, trip.boxThreadId, [], movedNews(true));
       const back = yield* moveBack(trip);
+      expect(
+        yield* a.sql`SELECT happening_key,state FROM thread_news WHERE thread_id=${threadId} ORDER BY happening_key`,
+      ).toEqual([
+        { happening_key: "comment-1", state: "told" },
+        { happening_key: "comment-7", state: "waiting" },
+      ]);
       expect(back).toMatchObject({ state: "departed", threadId });
 
       // The laptop's own thread is live again, and its next run starts from the box's work.

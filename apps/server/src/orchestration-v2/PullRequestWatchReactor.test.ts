@@ -12,6 +12,7 @@ import {
   ProviderInstanceId,
   ProviderTurnId,
   RunAttemptId,
+  type PullRequestCheck,
   type PullRequestComment,
   type PullRequestDetail,
   PullRequestOperationError,
@@ -1767,7 +1768,8 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       yield* link(number, "agent");
       const host = {
         state: "open" as "open" | "merged",
-        checks: "success" as "success" | "failure",
+        checks: "success" as PullRequestCheck["status"],
+        jobs: [] as readonly PullRequestCheck[],
         mergeability: "mergeable" as "mergeable" | "conflicting",
         comments: [] as ReadonlyArray<PullRequestComment>,
         unreadable: false,
@@ -1783,7 +1785,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
               // A changed fingerprint makes the next sweep read, as a host's would.
               watchFingerprint: () =>
                 Effect.sync(() => ({
-                  status: `${host.state} ${host.checks} ${host.mergeability}`,
+                  status: `${host.state} ${host.checks} ${host.mergeability} ${JSON.stringify(host.jobs)}`,
                   remarks: String(host.comments.length),
                 })),
               detail: (reference) =>
@@ -1820,6 +1822,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
                         description: null,
                         url: null,
                       },
+                      ...(mine ? host.jobs : []),
                     ],
                   });
                 }),
@@ -2387,6 +2390,83 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       assert.notInclude(yield* chat.text, "past-limit");
       assert.equal(yield* chat.wakes, 11);
       assert.lengthOf(yield* chat.told, 10);
+    }),
+  );
+
+  const job = (name: string, status: PullRequestCheck["status"]) => ({
+    name,
+    status,
+    description: null,
+    url: `https://github.com/acme/app/actions/runs/${name === "build" ? 10 : 20}`,
+  });
+
+  it.effect.each(["passed", "finished"] as const)(
+    "holds a waiting %s report through a brief rerun",
+    (which) =>
+      Effect.gen(function* () {
+        const chat = yield* watchChat(which === "passed" ? 66 : 67);
+        chat.host.checks = "failure";
+        chat.host.jobs = [job("build", "pending")];
+        yield* chat.sweeps(1);
+        yield* chat.answer;
+        yield* chat.busy;
+        if (which === "passed") chat.host.checks = "success";
+        else {
+          chat.host.jobs = [job("build", "pending"), job("test", "failure")];
+          yield* chat.sweeps(1);
+        }
+        const done = [
+          job("build", "success"),
+          ...(which === "finished" ? [job("test", "failure")] : []),
+        ];
+        chat.host.jobs = done;
+        yield* chat.sweeps(1);
+        chat.host.jobs = [job("build", "pending"), ...done.slice(1)];
+        yield* chat.answer;
+        yield* chat.sweeps(1);
+        assert.equal(yield* chat.wakes, 1);
+        assert.equal((yield* chat.rows).at(-1)?.state, "waiting");
+        chat.host.jobs = done;
+        yield* chat.sweeps(1);
+        assert.equal(yield* chat.wakes, 2);
+        const text = (yield* chat.records).messages.at(-1)!.text;
+        assert.include(text, which === "passed" ? "checks passed" : "Every check has finished");
+        if (which === "finished") assert.include(text, "test");
+        yield* chat.answer;
+        yield* chat.sweeps(2);
+        assert.equal(yield* chat.wakes, 2);
+      }),
+  );
+
+  it.effect("tells a new approval for the same workflow after it finished", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(68);
+      for (const status of ["action-required", "success", "action-required"] as const) {
+        chat.host.jobs = [job("build", status)];
+        yield* chat.sweeps(1);
+        if (yield* chat.activeRun) yield* chat.answer;
+      }
+      yield* chat.sweeps(1);
+      const summaries = yield* chat.summaries;
+      assert.lengthOf(
+        summaries.filter((entry) => entry?.includes("approval")),
+        2,
+      );
+    }),
+  );
+
+  it.effect("reports a new hour of stuck checks when only one job is left", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(69);
+      for (const status of ["pending", "success"] as const) {
+        chat.host.jobs = [job("build", "pending"), job("test", status)];
+        yield* chat.sweeps(1);
+        yield* TestClock.adjust("1 hour");
+        yield* chat.sweeps(1);
+        if (yield* chat.activeRun) yield* chat.answer;
+      }
+      yield* chat.sweeps(1);
+      assert.deepEqual(yield* chat.summaries, ["#69: checks stuck", "#69: checks stuck"]);
     }),
   );
 

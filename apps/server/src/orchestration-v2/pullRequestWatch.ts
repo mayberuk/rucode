@@ -427,6 +427,17 @@ export function evaluatePullRequestWatch(
   const mergeQueueRemovalId = removal?.id ?? watch.mergeQueueRemovalId ?? null;
 
   const commentsOnly = changes.length > 0 && changes.every((change) => change.kind === "remarks");
+  const previousApprovals = watch.approvalRounds;
+  const nextRound =
+    (previousApprovals?.next ?? 0) +
+    Number(watch.awaitingApproval?.some((key) => !awaitingApproval.includes(key)) ?? false);
+  const approvalRounds = {
+    next: nextRound,
+    active: awaitingApproval.map((key) => ({
+      key,
+      round: previousApprovals?.active.find((entry) => entry.key === key)?.round ?? nextRound,
+    })),
+  };
   const progress = headMoved || (changes.length > 0 && !commentsOnly);
   const wakes = (progress ? 0 : watch.wakes) + (commentsOnly ? 1 : 0);
   return {
@@ -437,6 +448,10 @@ export function evaluatePullRequestWatch(
       failedChecks,
       ...(failedRuns !== undefined && { failedRuns }),
       checksRound,
+      quietRound:
+        (watch.quietRound ?? 0) +
+        Number(quietChecks !== undefined && quietChecks.since !== watch.quietChecks?.since),
+      approvalRounds,
       conflictRound: (watch.conflictRound ?? 0) + Number(toldConflict && !conflicting),
       rebaseRound: (watch.rebaseRound ?? 0) + Number(toldRebase && rebaseRequired === false),
       passed,
@@ -657,7 +672,7 @@ export function pullRequestWatchNews(
         kind,
         remark || kind === "merge-queue-removed" ? null : headSha,
         identity,
-        round,
+        ...(round === undefined ? [] : [startedAt, round]),
       ]),
       sentence: (remark ? lines.slice(1) : lines).join("\n").trim(),
       link: link.url,
@@ -700,8 +715,15 @@ export function pullRequestWatchNews(
           );
         break;
       case "checks-awaiting-approval":
-        for (const check of change.checks)
-          add({ ...change, checks: [check] }, approvalKey(check), approvalKey(check));
+        for (const check of change.checks) {
+          const key = approvalKey(check);
+          add(
+            { ...change, checks: [check] },
+            key,
+            key,
+            next.approvalRounds?.active.find((entry) => entry.key === key)?.round,
+          );
+        }
         break;
       case "conflicting":
         add(change, null, undefined, next.conflictRound);
@@ -720,8 +742,10 @@ export function pullRequestWatchNews(
           next.checksRound,
         );
         break;
-      case "checks-finished":
       case "checks-stuck":
+        add(change, change.pending.map(checkIdentity).toSorted(), undefined, next.quietRound);
+        break;
+      case "checks-finished":
       case "no-checks":
         add(change, detail.checks.map(checkIdentity).toSorted(), undefined, next.checksRound);
     }

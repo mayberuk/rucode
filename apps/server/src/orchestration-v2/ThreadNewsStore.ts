@@ -118,19 +118,26 @@ export function relevance(item: ThreadNewsItem, links: readonly ThreadPullReques
     case "checks-failed":
       return d.check && watch.failedRuns?.includes(d.check) ? "current" : "stale";
     case "checks-passed":
-      return watch.passed && d.round === watch.checksRound ? "current" : "stale";
+      if (d.round !== watch.checksRound) return "stale";
+      if (watch.passed) return "current";
+      return watch.passedChecks.length > 0 ? "hold" : "stale";
     case "checks-finished":
-      return !watch.checksPending && watch.failedChecks.length && d.round === watch.checksRound
+      if (d.round !== watch.checksRound || !watch.failedChecks.length) return "stale";
+      return watch.checksPending || watch.quietChecks || watch.awaitingApproval?.length
+        ? "hold"
+        : "current";
+    case "checks-awaiting-approval":
+      return watch.approvalRounds?.active.some(
+        ({ key, round }) => key === d.check && round === d.round,
+      )
         ? "current"
         : "stale";
-    case "checks-awaiting-approval":
-      return d.check && watch.awaitingApproval?.includes(d.check) ? "current" : "stale";
     case "conflicting":
       return watch.conflicting && d.round === watch.conflictRound ? "current" : "stale";
     case "needs-rebase":
       return watch.rebaseRequired && d.round === watch.rebaseRound ? "current" : "stale";
     case "checks-stuck":
-      return watch.quietChecks?.told ? "current" : "stale";
+      return watch.quietChecks?.told && watch.quietRound === d.round ? "current" : "stale";
     case "no-checks":
       return watch.checksPending || watch.passed || watch.failedChecks.length ? "stale" : "current";
     default:

@@ -81,12 +81,13 @@ export const make = Effect.gen(function* () {
       }
       rows = yield* openNews(sql, threadId);
     }
-    if (thread.busy || thread.stopped) return;
+    if (thread.busy) return;
     const ready = rows.filter((row) => row.state === "waiting" && row.nextTry <= now);
     const stale = ready.filter((row) => relevance(row.item, links) === "stale");
     if (stale.length)
       yield* sql`UPDATE thread_news SET state='dropped',finished_at=${now}
       WHERE id IN (SELECT value FROM json_each(${JSON.stringify(stale.map((row) => row.id))}))`;
+    if (thread.stopped) return;
     let batch = ready.filter((row) => relevance(row.item, links) === "current");
     if (!batch.length) return;
     while (

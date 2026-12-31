@@ -265,6 +265,8 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     left.startedAt === right.startedAt &&
     left.headSha === right.headSha &&
     left.checksRound === right.checksRound &&
+    left.quietRound === right.quietRound &&
+    left.approvalRounds?.next === right.approvalRounds?.next &&
     left.conflictRound === right.conflictRound &&
     left.rebaseRound === right.rebaseRound &&
     left.failedRuns?.join("\n") === right.failedRuns?.join("\n") &&
@@ -736,10 +738,11 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const readGroup = Effect.fn("PullRequestWatchReactor.readGroup")(function* (
     group: WatchGroup,
     fingerprint: ProviderChangeRequestWatchFingerprint | null,
+    triggered = false,
   ) {
     const now = yield* Clock.currentTimeMillis;
     const previousFailure = readFailures.get(group.key);
-    if ((previousFailure?.retryAt ?? 0) > now) {
+    if (!triggered && (previousFailure?.retryAt ?? 0) > now) {
       yield* endMergedSnapshots(group);
       return;
     }
@@ -1123,7 +1126,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
             fingerprint === "paused"
               ? endMergedSnapshots(group).pipe(Effect.asVoid)
               : reads.withPermit(
-                  readGroup(group, fingerprint).pipe(
+                  readGroup(group, fingerprint, typeof trigger === "object").pipe(
                     Effect.catchCause(
                       logFailure("pull request watch check failed", { pullRequest: group.key }),
                     ),
