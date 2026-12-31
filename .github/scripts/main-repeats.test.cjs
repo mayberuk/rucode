@@ -33,12 +33,16 @@ function treeArtifact(fields = {}) {
   return artifact("tested-tree-" + tree, { workflow_run: { id: 7 }, ...fields });
 }
 
+function noteArtifact(name, fields = {}) {
+  return artifact(name, { workflow_run: { id: 8 }, ...fields });
+}
+
 function cleanNotes(count) {
-  return Array.from({ length: count }, (_, i) => artifact("main-repeat-clean", { id: 100 + i }));
+  return Array.from({ length: count }, (_, i) => noteArtifact("main-repeat-clean", { id: 100 + i }));
 }
 
 function miss(created_at) {
-  return artifact("main-repeat-miss", { id: 200, created_at });
+  return noteArtifact("main-repeat-miss", { id: 200, created_at });
 }
 
 function workflowRun(fields = {}) {
@@ -58,6 +62,7 @@ function responses(overrides = {}) {
     [commitPath]: { tree: { sha: tree } },
     [treePath]: { artifacts: [treeArtifact()] },
     "/actions/runs/7": workflowRun(),
+    "/actions/runs/8": workflowRun({ event: "push", head_branch: "main" }),
     [artifactPath]: zip,
     [cleanPath]: { artifacts: cleanNotes(20) },
     [missPath]: { artifacts: [] },
@@ -109,7 +114,7 @@ for (const [name, clean, misses, expectedSkip] of [
   ["simultaneous miss", cleanNotes(20), [miss("2026-12-30T10:00:00Z")], []],
   [
     "expired clean note",
-    [...cleanNotes(19), artifact("main-repeat-clean", { expired: true })],
+    [...cleanNotes(19), noteArtifact("main-repeat-clean", { expired: true })],
     [],
     [],
   ],
@@ -127,6 +132,22 @@ for (const [name, clean, misses, expectedSkip] of [
   });
 }
 
+for (const [name, fields] of [
+  ["a pull request run", { event: "pull_request" }],
+  ["a branch other than main", { head_branch: "topic" }],
+  ["another workflow", { path: ".github/workflows/other.yml" }],
+  ["another repository", { head_repository: { id: 99 } }],
+]) {
+  test("plan does not count practice notes uploaded by " + name, async () => {
+    const result = await run("plan", {
+      routes: responses({
+        "/actions/runs/8": workflowRun({ event: "push", head_branch: "main", ...fields }),
+      }),
+    });
+    assert.deepEqual(result.output, ['repeats=["lint","test_web"]', "skip=[]"]);
+  });
+}
+
 test("plan counts clean notes on the next page", async () => {
   const result = await run("plan", {
     routes: responses({
@@ -139,7 +160,7 @@ test("plan counts clean notes on the next page", async () => {
         },
       ),
       [cleanPath.replace(/&page=1$/, "&page=2")]: {
-        artifacts: [artifact("main-repeat-clean", { id: 119 })],
+        artifacts: [noteArtifact("main-repeat-clean", { id: 119 })],
       },
     }),
   });
@@ -259,11 +280,11 @@ test("the plan executable exits zero and prints both empty lists when GitHub is 
 });
 
 test("plan drops even verified repeats when a note timestamp is missing", async () => {
-  const actual = await run("plan", {
-    routes: responses({
-      [cleanPath]: { artifacts: [artifact("main-repeat-clean", { created_at: undefined })] },
-    }),
+  const routes = responses({
+    [cleanPath]: { artifacts: [noteArtifact("main-repeat-clean", { created_at: undefined })] },
   });
+  delete routes["/actions/runs/8"];
+  const actual = await run("plan", { routes });
   assert.deepEqual(actual.output, ["repeats=[]", "skip=[]"]);
   assert.equal(actual.summary.length, 1);
   assert.match(actual.summary[0], /created_at/);
@@ -350,6 +371,13 @@ for (const [name, repeats, skip, needs, expected] of [
     assert.deepEqual(practiceNote(repeats, skip, needs), expected);
   });
 }
+
+test("note prints none when REPEATS and SKIP are empty strings", async () => {
+  const result = await run("note", {
+    vars: { REPEATS: "", SKIP: "", NEEDS: JSON.stringify({ rust: success }) },
+  });
+  assert.deepEqual(result.output, ["note=none"]);
+});
 
 test("note prints miss and the failed repeat from NEEDS", async () => {
   assert.deepEqual(

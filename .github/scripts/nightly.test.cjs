@@ -162,7 +162,7 @@ test("report renders failures, the last green comparison and seeded commands for
     "- [Full CI / Test Server 3](" + repo + "/actions/runs/55/job/21) (failure)",
     "  `mise exec -- vp run --filter t3 test --shard 3/8 --sequence.shuffle.tests --sequence.seed 12345`",
     "- [Full CI / Test Web 2](" + repo + "/actions/runs/55/job/22) (timed_out)",
-    "  `mise exec -- vp run --filter @t3tools/web test --shard 2/4 --sequence.shuffle --sequence.seed 12345`",
+    "  `mise exec -- vp run --filter @t3tools/web test --shard 2/2 --sequence.shuffle --sequence.seed 12345`",
     "- [Full CI / Lint](" + repo + "/actions/runs/55/job/23) (cancelled)",
   ]);
 });

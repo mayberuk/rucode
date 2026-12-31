@@ -74,13 +74,36 @@ function refusal(run, repositoryId, now) {
   if (age > MAX_RUN_AGE_MS) return "the pull request run is older than 24 hours";
 }
 
-function countCleanNotes(clean, misses) {
-  const latestMiss = misses.reduce((latest, note) => Math.max(latest, note.time), -Infinity);
-  return new Set(clean.filter((note) => note.time > latestMiss).map((note) => note.id)).size;
+async function countCleanNotes(api, repositoryId, clean, misses) {
+  // Misses invalidate clean notes at the same timestamp, so insert them first for stable sorting.
+  const notes = [...misses.map((note) => ({ ...note, miss: true })), ...clean].sort(
+    (left, right) => right.time - left.time,
+  );
+  const runTrust = new Map();
+  const cleanIds = new Set();
+
+  for (const note of notes) {
+    const runId = positiveId(note.workflowRunId, "Practice note workflow_run.id");
+    if (!runTrust.has(runId)) {
+      const response = await api("/actions/runs/" + runId);
+      const run = await response.json();
+      runTrust.set(
+        runId,
+        run?.path === TRUSTED_WORKFLOW &&
+          run.event === "push" &&
+          run.head_branch === "main" &&
+          run.head_repository?.id === repositoryId,
+      );
+    }
+    if (!runTrust.get(runId)) continue;
+    if (note.miss) break;
+    cleanIds.add(note.id);
+    if (cleanIds.size === REQUIRED_CLEAN_NOTES) break;
+  }
+  return cleanIds.size;
 }
 
-function repeatPlan(jobs, clean, misses) {
-  const cleanCount = countCleanNotes(clean, misses);
+function repeatPlan(jobs, cleanCount) {
   const skipping = cleanCount >= REQUIRED_CLEAN_NOTES;
   const reason = skipping
     ? "Main is skipping repeated jobs after " + cleanCount + " clean notes."
@@ -173,7 +196,7 @@ async function plan(api, env, now) {
       artifactRecords(api, "main-repeat-clean"),
       artifactRecords(api, "main-repeat-miss"),
     ]);
-    return repeatPlan(jobs, clean, misses);
+    return repeatPlan(jobs, await countCleanNotes(api, repositoryId, clean, misses));
   }
   return { repeats: [], skip: [], reason: "Main will run every job because " + reason + "." };
 }
@@ -204,8 +227,8 @@ async function runCommand(
     }
     case "note": {
       const { note, failed } = practiceNote(
-        parseJobs(env.REPEATS),
-        parseJobs(env.SKIP),
+        parseJobs(env.REPEATS?.trim() || "[]"),
+        parseJobs(env.SKIP?.trim() || "[]"),
         JSON.parse(env.NEEDS),
       );
       output("note=" + note);
