@@ -989,7 +989,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
       const invocation = [
         "/bin/sh",
         "-c",
-        `set -m; exec </dev/null >>'${quotedHome}/.t3/userdata/logs/boot-service.log' 2>&1 || exit 1; ( trap "" HUP; while kill -0 4242 2>/dev/null; do sleep 0.2; done; launchctl bootstrap gui/501 '${quotedHome}/Library/LaunchAgents/com.t3tools.t3code.service.plist' ) &`,
+        `set -m; exec </dev/null >>'${quotedHome}/Library/Logs/T3Code/boot-service.log' 2>&1 || exit 1; ( trap "" HUP; while kill -0 4242 2>/dev/null; do sleep 0.2; done; launchctl bootstrap gui/501 '${quotedHome}/Library/LaunchAgents/com.t3tools.t3code.service.plist' ) &`,
       ];
       yield* service.startAfterExit(4242);
       expect(commandArgv(invocations)).toEqual([invocation]);
@@ -1006,7 +1006,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
   it.effect("keeps the macOS waiter alive after ProcessRunner closes its scope", () =>
     Effect.gen(function* () {
       const { service, home, invocations, fs } = yield* makeHarness("darwin");
-      yield* fs.makeDirectory(`${home}/.t3/userdata/logs`, { recursive: true });
+      yield* fs.makeDirectory(`${home}/Library/Logs/T3Code`, { recursive: true });
       const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-fake-launchctl-" });
       const fifo = `${bin}/bootstrapped`;
       yield* fs.writeFileString(`${bin}/launchctl`, `#!/bin/sh\necho "$@" >'${fifo}'\n`, {
@@ -1053,7 +1053,7 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
   it.effect("fails to schedule the macOS start when the service log cannot be opened", () =>
     Effect.gen(function* () {
       const { service, home, invocations, fs } = yield* makeHarness("darwin");
-      expect(yield* fs.exists(`${home}/.t3/userdata/logs`)).toBe(false);
+      expect(yield* fs.exists(`${home}/Library/Logs/T3Code`)).toBe(false);
       const bin = yield* fs.makeTempDirectoryScoped({ prefix: "t3-fake-launchctl-" });
       yield* fs.writeFileString(`${bin}/launchctl`, `#!/bin/sh\necho "$@" >>'${bin}/called'\n`, {
         mode: 0o755,
