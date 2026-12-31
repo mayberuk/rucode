@@ -198,6 +198,19 @@ const migrationsAfter120: ReadonlyArray<readonly [number, string]> = [
   [177, "ProviderAutoUpdateReleases"],
   [178, "ScheduledTaskCreatedFrom"],
   [179, "ContextHandoffWindowIndex"],
+  [180, "ScopedMessageSearchThreadTriggers"],
+  [181, "RefreshEscapeSearchText"],
+  [182, "WorkflowStepMessage"],
+  [183, "DeletedThreadCleanupClaims"],
+  [184, "LatestAuthoredMessageIndex"],
+  [185, "FewerEventIndexWrites"],
+  [186, "ResumingMessageIndex"],
+  [187, "RunningNativeSubagentIndex"],
+  [188, "RefreshMultilineInlineCodeSearchText"],
+  [189, "SharedSessionSubagentIndexes"],
+  [190, "LaunchNotices"],
+  [191, "SubagentThreadIndex"],
+  [192, "RunInstanceExecutionOrder"],
 ];
 
 const FORK_TABLES = [
@@ -225,7 +238,7 @@ const FORK_TABLES = [
   "thread_owner_unjudged",
 ];
 
-const HEAD = 179;
+const HEAD = 192;
 const idsThrough = (head: number) => Array.from({ length: head }, (_, index) => index + 1);
 
 // Raw rows rather than ProjectionStore.apply, which writes this build's shape, not the old build's.
