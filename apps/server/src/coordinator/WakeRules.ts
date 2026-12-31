@@ -61,10 +61,11 @@ import {
   type BudgetRecord,
   stillRunning,
 } from "./budgetWatch.ts";
+import { waitEndKey } from "./DomainEventIngest.ts";
 import { listLaunches } from "./launchRecord.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import type { InitiativeParts } from "./unstartedParts.ts";
-import { PERSON_DECISION } from "./wakeDigest.ts";
+import { PERSON_DECISION, WAIT_END_FACT } from "./wakeDigest.ts";
 import { STOPPED_FACT, WakeScheduler } from "./WakeScheduler.ts";
 
 interface WakeThread {
@@ -196,6 +197,7 @@ const DEFAULT_EFFECTS: { readonly [Id in RuleId]: RuleEffect } = {
 const TICK = "30 seconds";
 const FAILURE_RESTORE_WINDOW_MS = 24 * 60 * 60 * 1000;
 const SUMMARY_MAX = 160;
+const WAIT_NAME_MAX = 60;
 /** A decision's folder keeps at least this much of its end, whatever else its line names. */
 const FOLDER_MIN = 40;
 /** Wire budget for the panel: the newest fires of each rule today. */
@@ -805,6 +807,27 @@ const make = Effect.gen(function* () {
           observedAt: yield* nowIso,
         });
         return yield* askAfterHold(change.threadId);
+      case "wait-end": {
+        const record = yield* recordOf(change.threadId);
+        if (record === null || !(yield* listensTo(record))) return;
+        const { wait, movedAgain } = change;
+        const what = `"${truncate(oneLine(wait.name ?? wait.taskId), WAIT_NAME_MAX)}"`;
+        const since = `waiting since ${wait.since.slice(0, 10)} ${clock(wait.since)}`;
+        const moves = wait.moved ?? 0;
+        return yield* fire({
+          ruleId: "deadline-passed",
+          threadId: change.threadId,
+          threadTitle: record.title,
+          kind: movedAgain ? "wait-moved" : WAIT_END_FACT,
+          text: movedAgain
+            ? `moved the end of its wait for ${what} a second time, ${since}`
+            : `its wait for ${what} passed its end, ${since}, end moved ${moves} ${moves === 1 ? "time" : "times"}`,
+          source: "rucode-events",
+          observedAt: yield* nowIso,
+          onceKey: `wait-end:${change.threadId}:${waitEndKey(wait, movedAgain)}`,
+          ...(movedAgain ? { urgent: true } : {}),
+        });
+      }
       case "thread-idle": {
         const record = yield* recordOf(change.threadId);
         if (record === null || !(yield* listensTo(record))) return;

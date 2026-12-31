@@ -10,6 +10,7 @@ import * as BootService from "./cloud/bootService.ts";
 import * as StorageCleanup from "./storageCleanup.ts";
 import * as PullRequestSyncReactor from "./orchestration-v2/PullRequestSyncReactor.ts";
 import * as PullRequestWatchReactor from "./orchestration-v2/PullRequestWatchReactor.ts";
+import * as WaitEndReactor from "./orchestration-v2/WaitEndReactor.ts";
 import * as DelegatedTaskQuestionReactor from "./orchestration-v2/DelegatedTaskQuestionReactor.ts";
 import * as MilestoneHub from "./milestones/MilestoneHub.ts";
 import * as OrchestrationMilestones from "./milestones/OrchestrationMilestones.ts";
@@ -1092,6 +1093,16 @@ export const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   ).pipe(
     Layer.provide(PullRequestWatchReactor.layer),
     Layer.provide(layerPullRequestService),
+    Layer.provide(ProjectionStoreV2.layer),
+  ),
+  Layer.effectDiscard(
+    Effect.gen(function* () {
+      yield* (yield* WaitEndReactor.WaitEndReactor).start();
+    }),
+  ).pipe(
+    Layer.provide(WaitEndReactor.layer),
+    Layer.provide(AdoptedBackgroundWork.layerTaskProcessFinder),
+    Layer.provide(ProcessRunner.layer),
     Layer.provide(ProjectionStoreV2.layer),
   ),
   Layer.effectDiscard(

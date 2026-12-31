@@ -44,7 +44,7 @@ import { type Answered, answeredQuestions } from "./answeredQuestions.ts";
 import { storeFailed } from "./CoordinatorGrant.ts";
 import { CoordinatorRegistry } from "./CoordinatorRegistry.ts";
 import { readCacheWindow } from "./readers/CacheWindowReader.ts";
-import { mergeWakeItems, renderDigest } from "./wakeDigest.ts";
+import { mergeWakeItems, renderDigest, startsWake } from "./wakeDigest.ts";
 
 export class WakeDeliveryError extends Schema.TaggedError<WakeDeliveryError>()(
   "WakeDeliveryError",
@@ -368,7 +368,7 @@ const make = Effect.gen(function* () {
 
   const plan = Effect.gen(function* () {
     nextAt = null;
-    if (pending.length === 0 || !(yield* mayWake)) return;
+    if (!pending.some(startsWake) || !(yield* mayWake)) return;
     const coordinator = yield* registry.coordinatorThreadId;
     if (coordinator === null) return;
     window = yield* windows.read(coordinator);
@@ -383,7 +383,7 @@ const make = Effect.gen(function* () {
     if (!urgent) {
       plannedAt = Math.min(plannedAt, promisedAt ?? Infinity);
       // Snoozed messages can ride along with another wake, but cannot trigger one themselves.
-      if (pending.every((item) => item.ruleId === "agent-message")) {
+      if (pending.filter(startsWake).every((item) => item.ruleId === "agent-message")) {
         const rule = Option.getOrNull(
           yield* store
             .getRecord("rule-state", "agent-message")
@@ -435,10 +435,10 @@ const make = Effect.gen(function* () {
     pending = remaining;
     const rulesWait = remaining.some((item) => item.message === undefined);
     pendingSince = rulesWait ? since : (remaining[0]?.observedAt ?? null);
-    urgent = urgent && rulesWait;
+    urgent = urgent && remaining.some((item) => item.message === undefined && startsWake(item));
     urgentAt = null;
     retryAt = null;
-    if (pending.length === 0) promisedAt = null;
+    if (!pending.some(startsWake)) promisedAt = null;
     // The message is out, so a failed write must not put the batch back and send it twice.
     yield* store
       .inTransaction(
@@ -472,7 +472,7 @@ const make = Effect.gen(function* () {
         if (nextAt !== null) {
           return Duration.millis(Math.max(0, nextAt - (yield* Clock.currentTimeMillis)));
         }
-        return pending.length > 0 ? NO_COORDINATOR_RECHECK : null;
+        return pending.some(startsWake) ? NO_COORDINATOR_RECHECK : null;
       }),
     );
     yield* wait === null
@@ -505,7 +505,9 @@ const make = Effect.gen(function* () {
               const outcome = yield* recordFire;
               if (outcome === "queued") return outcome;
               const items = mergeWakeItems([...pending, item]);
-              const since = pendingSince ?? (yield* nowIso);
+              // What only rides along must not make a new item look older than the person's message.
+              const joins = pending.some(startsWake) || !startsWake(item);
+              const since = (joins ? pendingSince : null) ?? (yield* nowIso);
               const immediate = urgent || outcome === "now";
               yield* persistPending(items, since, immediate);
               return { items, since, immediate, isUrgent: outcome === "now" };
@@ -558,12 +560,12 @@ const make = Effect.gen(function* () {
           yield* Effect.logInfo("Dropped answered coordinator wake items", {
             count: pending.length - kept.length,
           });
-          const stillUrgent = urgent && kept.length > 0;
+          const stillUrgent = urgent && kept.some(startsWake);
           yield* persistPending(kept, pendingSince, stillUrgent).pipe(Effect.mapError(storeFailed));
           pending = kept;
           urgent = stillUrgent;
-          if (kept.length === 0) {
-            pendingSince = null;
+          if (kept.length === 0) pendingSince = null;
+          if (!kept.some(startsWake)) {
             urgentAt = null;
             promisedAt = null;
           }

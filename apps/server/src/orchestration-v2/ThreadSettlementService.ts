@@ -274,6 +274,8 @@ export function isAutoSettlementCandidate(
   if (thread.activityRunStatus != null) return false;
   const pendingTasks = thread.pendingBackgroundTasks ?? [];
   if (backgroundWorkHoldsCompletion(pendingTasks)) return false;
+  // The work of a wait past its end still runs, and settling would end it.
+  if (pendingTasks.some((task) => task.overdue)) return false;
   // Settling ends a watch, which would silently drop a reviewer's later comments.
   if (pendingTasks.some(isPullRequestWatchTask)) return false;
   // Settling stops a command a start-over kept, which only a person should.

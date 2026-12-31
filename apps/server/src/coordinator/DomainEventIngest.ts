@@ -3,6 +3,7 @@ import type {
   CoordinatorPullRequest,
   IsoDateTime,
   OrchestrationV2AppThread,
+  OrchestrationV2ThreadWait,
   OrchestrationV2DomainEvent,
   OrchestrationV2ProviderFailureClass,
   OrchestrationV2Run,
@@ -42,6 +43,10 @@ import {
 } from "./autoOversee.ts";
 import type { RegistryChange } from "./CoordinatorRegistry.ts";
 import { writtenQuestion } from "./questionBlock.ts";
+
+/** Names one passing, or one second move, of a wait's end. */
+export const waitEndKey = (wait: OrchestrationV2ThreadWait, movedAgain: boolean) =>
+  movedAgain ? `${wait.taskId}:moved` : `${wait.taskId}:passed:${wait.toldAt}`;
 
 /** The questions the thread's own runs asked. Older child threads still store copies of their parent's. */
 export const ownQuestions = Effect.fnUntraced(function* (
@@ -279,6 +284,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
   // mistaken for one already handled.
   const seenMessages = new Set<MessageId>();
   const seenQuestions = new Set<string>();
+  const seenWaitEnds = new Set<string>();
   const idleGeneration = new Map<ThreadId, number>();
   const idleReported = new Map<ThreadId, IsoDateTime>();
   const newestEnds = new Map<ThreadId, DateTime.Utc>();
@@ -471,6 +477,18 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
     }
   });
 
+  const onWaits = Effect.fnUntraced(function* (thread: OrchestrationV2AppThread) {
+    for (const wait of thread.waits ?? []) {
+      for (const movedAgain of [false, true]) {
+        if (movedAgain ? wait.moved !== 2 : wait.toldAt === undefined) continue;
+        const id = `${thread.id}:${waitEndKey(wait, movedAgain)}`;
+        if (seenWaitEnds.has(id)) continue;
+        yield* host.emit({ kind: "wait-end", threadId: thread.id, wait, movedAgain });
+        seenWaitEnds.add(id);
+      }
+    }
+  });
+
   const askCard = Effect.fnUntraced(function* (threadId: ThreadId, requestId: RuntimeRequestId) {
     if (askedRequests.has(requestId)) return;
     yield* host.emit({ kind: "thread-needs-input", threadId, requestId });
@@ -494,6 +512,7 @@ export const runDomainEventIngest = Effect.fn("DomainEventIngest.run")(function*
       )
         yield* host.emit({ kind: "record-changed", threadId: thread.id });
       if (!host.isOverseen(thread.id)) return;
+      yield* onWaits(thread);
       if (thread.worktreePath !== null)
         yield* host.recordLaunchedWorkdir(thread.id, thread.worktreePath);
       if (
