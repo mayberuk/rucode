@@ -22,7 +22,7 @@ import * as DateTime from "effect/DateTime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { expect, it, vi } from "vite-plus/test";
+import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
@@ -176,6 +176,7 @@ vi.mock("./diffs/DiffFileTree", () => ({ DiffFileTree: () => null }));
 vi.mock("./DiffFilePathCopyButton", () => ({ DiffFilePathCopyButton: () => null }));
 
 import DiffPanel from "./DiffPanel";
+import { resetCodeViewScrollPositionsForTests } from "./diffs/useCodeViewScrollRestore";
 import { RightPanelSheet } from "./RightPanelSheet";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useDiffPanelSessionStore, useDiffPanelStore } from "~/diffPanelStore";
@@ -183,6 +184,9 @@ import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelSto
 
 const cwd = "/project-worktree";
 const errorMessage = "Could not find a common commit between 'origin/orphan' and HEAD.";
+
+// Diff tests share a scope, so one would reopen where another left off.
+beforeEach(resetCodeViewScrollPositionsForTests);
 
 function preview(): ReviewDiffPreviewResult {
   return {

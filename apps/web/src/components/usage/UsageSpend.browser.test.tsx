@@ -276,7 +276,8 @@ function setup(ledger: (query: UsageLedgerQuery) => UsageFleetView<UsageLedgerRe
   state.refreshProviders.mockReset();
   state.retryNow.mockReset();
   state.environments = [];
-  state.presentations = new Map();
+  // Cleared, not replaced: the presentations atom can outlive a test still holding this map.
+  state.presentations.clear();
   state.switches = [];
   state.switchListArgs = [];
   state.failedSwitchEnvironments = [];

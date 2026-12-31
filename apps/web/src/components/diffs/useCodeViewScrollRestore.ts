@@ -46,6 +46,10 @@ interface SavedPosition {
 // Session-only, like the panel's folds.
 const positionByScopeKey = new Map<string, SavedPosition>();
 
+export function resetCodeViewScrollPositionsForTests(): void {
+  positionByScopeKey.clear();
+}
+
 const toTopLine = (id: string, row: ViewerRow, offset: number): TopLine => ({
   id,
   lineNumber: row.lineNumber,

@@ -19,8 +19,9 @@ async function loadThemeModuleWithSystemDark(systemDark: boolean) {
   const mq = new FakeMediaQueryList(systemDark);
   window.matchMedia = ((query: string) =>
     query === mq.media ? mq : realMatchMedia.call(window, query)) as typeof window.matchMedia;
-  vi.resetModules();
   const theme = await import("./useTheme");
+  // Browser mode cannot reload a module, so its state is reset by hand.
+  theme.resetThemeStateForTests();
   return {
     mq,
     theme,

@@ -470,6 +470,17 @@ function handleStorageChange(e: StorageEvent) {
 
 let removeWindowListeners: (() => void) | null = null;
 
+export function resetThemeStateForTests(): void {
+  removeWindowListeners?.();
+  removeWindowListeners = null;
+  listeners = [];
+  lastSnapshot = null;
+  lastDesktopTheme = null;
+  lastAppliedTheme = null;
+  loggedThemeReadFailure = false;
+  applyTheme(readSnapshot());
+}
+
 function subscribe(listener: () => void): () => void {
   if (typeof window === "undefined") return () => {};
   listeners.push(listener);

@@ -2,7 +2,7 @@ import { parseDiffFromFile } from "@pierre/diffs";
 import type { CodeViewHandle } from "@pierre/diffs/react";
 import { WorkerPoolManager } from "@pierre/diffs/worker";
 import { useState, type Ref } from "react";
-import { describe, expect, it, vi } from "vite-plus/test";
+import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
@@ -15,6 +15,7 @@ vi.mock(import("../../hooks/useTheme"), async (original) => ({
 import { buildFileDiffEntries, getRenderablePatch } from "../../lib/diffRendering";
 import { getDiffHeaderClickAction, getDiffHeaderFileKey } from "./diffHeaderClick";
 import { StyledDiffCodeView } from "./StyledDiffCodeView";
+import { resetDiffWorkerPoolForTests } from "../DiffWorkerPoolProvider";
 
 /** Records each worker pool's initialization so the test can wait for highlighting. */
 function captureWorkerPools() {
@@ -30,6 +31,9 @@ function captureWorkerPools() {
   });
   return { pools, [Symbol.dispose]: () => spy.mockRestore() };
 }
+
+// The pool outlives its viewers, and a test can only watch a pool it saw start.
+beforeEach(resetDiffWorkerPoolForTests);
 
 // Exercises the production click helper against Pierre's real shadow DOM.
 function RepeatedDiffs({
