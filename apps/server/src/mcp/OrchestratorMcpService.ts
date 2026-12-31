@@ -1,10 +1,86 @@
 import { graphemePrefix } from "@t3tools/shared/graphemes";
-import { CommandId, MessageId, NodeId, TurnItemId, ThreadId, type RunId, type ProjectId, AuthSessionId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  MessageId,
+  NodeId,
+  TurnItemId,
+  ThreadId,
+  type RunId,
+  type ProjectId,
+  AuthSessionId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { isMovedThreadId, sideChatContextThreadId, idleCompactionOf, isOrchestrationV2WorkActive, latestProviderTurnForAttempt, liveQuestionRequestIds, type OrchestrationV2ForceStopThreadResult, type OrchestrationV2Run, type OrchestrationV2Subagent, type OrchestrationV2ThreadProjection, type OrchestrationV2ThreadShell, type OrchestrationV2ThreadLaunchWorkspaceStrategy, type OrchestrationV2TurnItem, type OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
-import { ORCHESTRATOR_MCP_RUNNING_TASK_NEXT, OrchestratorMcpFailure, orchestratorMcpThreadMovedTo, orchestratorMcpThreadReadOnly, type OrchestratorMcpCapabilitiesInput, type OrchestratorMcpCapabilitiesResult, type OrchestratorMcpModelOption, type OrchestratorMcpCreateThreadsInput, type OrchestratorMcpCreateThreadsResult, type OrchestratorMcpCreatedThread, type OrchestratorMcpDelegateTaskInput, type OrchestratorMcpDelegateTaskResult, type OrchestratorMcpDeleteScheduledTaskInput, type OrchestratorMcpRequestSecretInput, type OrchestratorMcpRequestSecretResult, type OrchestratorMcpDeleteScheduledTaskResult, type OrchestratorMcpListScheduledTasksResult, type OrchestratorMcpScheduledTask, type OrchestratorMcpScheduleTaskInput, type OrchestratorMcpScheduleTaskResult, type OrchestratorMcpTarget, type OrchestratorMcpTaskCancelInput, type OrchestratorMcpTaskCancelResult, type OrchestratorMcpUpdateScheduledTaskInput, type OrchestratorMcpListScheduledTasksInput, type OrchestratorMcpThreadDetail, type OrchestratorMcpThreadForceStopInput, type OrchestratorMcpThreadInterruptInput, type OrchestratorMcpThreadInterruptResult, type OrchestratorMcpThreadListInput, type OrchestratorMcpThreadListItem, type OrchestratorMcpThreadListResult, type OrchestratorMcpThreadListRow, type OrchestratorMcpThreadReadInput, type OrchestratorMcpThreadReadItem, type OrchestratorMcpThreadReadPage, type OrchestratorMcpThreadReadResult, type OrchestratorMcpThreadRun, type OrchestratorMcpThreadSendInput, type OrchestratorMcpThreadSendResult, type OrchestratorMcpThreadTimelineItem, type OrchestratorMcpThreadWaitInput, type OrchestratorMcpThreadWaitResult, orchestratorMcpQueueSendNext, type OrchestratorMcpProviderCapability, type OrchestratorMcpCreateThreadRequest, orchestratorMcpModelRequired } from "@t3tools/contracts/orchestratorMcp";
-import { ProviderDriverKind, type OrchestratorMcpTaskRole, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
+  isMovedThreadId,
+  sideChatContextThreadId,
+  idleCompactionOf,
+  isOrchestrationV2WorkActive,
+  latestProviderTurnForAttempt,
+  liveQuestionRequestIds,
+  type OrchestrationV2ForceStopThreadResult,
+  type OrchestrationV2Run,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadLaunchWorkspaceStrategy,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2AppThread,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+  OrchestratorMcpFailure,
+  orchestratorMcpThreadMovedTo,
+  orchestratorMcpThreadReadOnly,
+  type OrchestratorMcpCapabilitiesInput,
+  type OrchestratorMcpCapabilitiesResult,
+  type OrchestratorMcpModelOption,
+  type OrchestratorMcpCreateThreadsInput,
+  type OrchestratorMcpCreateThreadsResult,
+  type OrchestratorMcpCreatedThread,
+  type OrchestratorMcpDelegateTaskInput,
+  type OrchestratorMcpDelegateTaskResult,
+  type OrchestratorMcpDeleteScheduledTaskInput,
+  type OrchestratorMcpRequestSecretInput,
+  type OrchestratorMcpRequestSecretResult,
+  type OrchestratorMcpDeleteScheduledTaskResult,
+  type OrchestratorMcpListScheduledTasksResult,
+  type OrchestratorMcpScheduledTask,
+  type OrchestratorMcpScheduleTaskInput,
+  type OrchestratorMcpScheduleTaskResult,
+  type OrchestratorMcpTarget,
+  type OrchestratorMcpTaskCancelInput,
+  type OrchestratorMcpTaskCancelResult,
+  type OrchestratorMcpUpdateScheduledTaskInput,
+  type OrchestratorMcpListScheduledTasksInput,
+  type OrchestratorMcpThreadDetail,
+  type OrchestratorMcpThreadForceStopInput,
+  type OrchestratorMcpThreadInterruptInput,
+  type OrchestratorMcpThreadInterruptResult,
+  type OrchestratorMcpThreadListInput,
+  type OrchestratorMcpThreadListItem,
+  type OrchestratorMcpThreadListResult,
+  type OrchestratorMcpThreadListRow,
+  type OrchestratorMcpThreadReadInput,
+  type OrchestratorMcpThreadReadItem,
+  type OrchestratorMcpThreadReadPage,
+  type OrchestratorMcpThreadReadResult,
+  type OrchestratorMcpThreadRun,
+  type OrchestratorMcpThreadSendInput,
+  type OrchestratorMcpThreadSendResult,
+  type OrchestratorMcpThreadTimelineItem,
+  type OrchestratorMcpThreadWaitInput,
+  type OrchestratorMcpThreadWaitResult,
+  orchestratorMcpQueueSendNext,
+  type OrchestratorMcpProviderCapability,
+  type OrchestratorMcpCreateThreadRequest,
+  orchestratorMcpModelRequired,
+} from "@t3tools/contracts/orchestratorMcp";
+import {
+  ProviderDriverKind,
+  type OrchestratorMcpTaskRole,
+  ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
 import {
   type ProviderInteractionMode,
   type RuntimeMode,
@@ -22,7 +98,11 @@ import {
   type ServerProvider,
   type ServerProviderModel,
 } from "@t3tools/contracts/server";
-import { resolveProjectProviderInstanceEnabled, type ServerSettings as ServerSettingsValues, type ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
+import {
+  resolveProjectProviderInstanceEnabled,
+  type ServerSettings as ServerSettingsValues,
+  type ServerSettings as ServerSettingsValue,
+} from "@t3tools/contracts/settings";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import {
   getProviderOptionCurrentValue,
@@ -98,7 +178,15 @@ import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { callerThread, clientModeCeiling, type McpInvocationScope, type McpThreadInvocationScope, requireThreadScope, threadLinkFor, isChief } from "./McpInvocationContext.ts";
+import {
+  callerThread,
+  clientModeCeiling,
+  type McpInvocationScope,
+  type McpThreadInvocationScope,
+  requireThreadScope,
+  threadLinkFor,
+  isChief,
+} from "./McpInvocationContext.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import * as SpawnGroup from "./spawnGroup.ts";
 import * as Metrics from "../observability/Metrics.ts";
@@ -112,7 +200,21 @@ import {
   taskPrompt,
   withoutAgentModePicks,
 } from "./delegatedTaskModes.ts";
-import { assertSendableThread, DEFAULT_WAIT_TIMEOUT_MS, MAX_WAIT_TIMEOUT_MS, assertTargetWithinLimits, isLiveCallerShell, launchCommandId, readableDelegatedTaskId, targetRequired, threadNotFound, validateThreadWaitTimeoutMs, dispatchFailure, refuseUnnamedModel, unavailable } from "./threadAccess.ts";
+import {
+  assertSendableThread,
+  DEFAULT_WAIT_TIMEOUT_MS,
+  MAX_WAIT_TIMEOUT_MS,
+  assertTargetWithinLimits,
+  isLiveCallerShell,
+  launchCommandId,
+  readableDelegatedTaskId,
+  targetRequired,
+  threadNotFound,
+  validateThreadWaitTimeoutMs,
+  dispatchFailure,
+  refuseUnnamedModel,
+  unavailable,
+} from "./threadAccess.ts";
 import { WITHHELD, withoutWebhookUrlToken } from "../scheduledTasks/webhookUrlToken.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
@@ -123,7 +225,13 @@ import type { PoolBookPool } from "@t3tools/contracts/accountPools";
 import type { ThreadPoolChoice } from "@t3tools/contracts/accountSwitching";
 import type { AccountKey } from "@t3tools/contracts/accounts";
 import { poolResolver, primaryPools } from "@t3tools/shared/accountPoolBook";
-import { crossingAccepted, crossesOwner, poolCandidates, resolveThreadPool, type AccountBlock } from "@t3tools/shared/accountPools";
+import {
+  crossingAccepted,
+  crossesOwner,
+  poolCandidates,
+  resolveThreadPool,
+  type AccountBlock,
+} from "@t3tools/shared/accountPools";
 import { limitedUntilFor } from "@t3tools/shared/usageInsights";
 import { AgentMessageGate, type Send } from "../coordinator/AgentMessageGate.ts";
 import { composeAgentMessage } from "./agentReport.ts";
@@ -133,9 +241,22 @@ import { usualCostAtStart } from "../coordinator/usualCost.ts";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 import { makeLaunchCheck } from "../coordinator/StopSwitch.ts";
 import { ThreadRoleSlot, type RoleThread } from "../coordinator/ThreadRole.ts";
-import { BUNDLED_CLAUDE_MODEL_CATALOG, resolveClaudeModelSlug } from "../provider/ClaudeModelCatalog.ts";
-import { type CheckedAccountRequest, checkAccountRequest, instanceAccountKey, personMustChooseAccount } from "../accounts/switching/accountRequest.ts";
-import { ACCOUNT_ASK_PREFIX, AccountAskSlot, noteRefusedAccount, PersonAccountGrant } from "../accounts/ask/accountGrant.ts";
+import {
+  BUNDLED_CLAUDE_MODEL_CATALOG,
+  resolveClaudeModelSlug,
+} from "../provider/ClaudeModelCatalog.ts";
+import {
+  type CheckedAccountRequest,
+  checkAccountRequest,
+  instanceAccountKey,
+  personMustChooseAccount,
+} from "../accounts/switching/accountRequest.ts";
+import {
+  ACCOUNT_ASK_PREFIX,
+  AccountAskSlot,
+  noteRefusedAccount,
+  PersonAccountGrant,
+} from "../accounts/ask/accountGrant.ts";
 import * as AccountTurnPlanner from "../accounts/switching/AccountTurnPlanner.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import { PERSON_CLI_BROWSER } from "./personCliBrowser.ts";
@@ -146,8 +267,6 @@ import { maskedProviderMessage } from "./toolkits/environment/providerMessage.ts
 import { taskUsage } from "./toolkits/orchestrator/taskUsage.ts";
 import { threadOutlinePage, threadReadHint } from "./toolkits/orchestrator/threadOutline.ts";
 import { threadReadShows, threadReadView } from "./toolkits/orchestrator/threadReadView.ts";
-
-
 
 const DEFAULT_SECRET_REQUEST_TIMEOUT_MS = 10 * 60 * 1_000;
 const MAX_SECRET_REQUEST_TIMEOUT_MS = 60 * 60 * 1_000;
@@ -444,7 +563,6 @@ function advertisedModelsHint(models: ReadonlyArray<ServerProviderModel>, reques
   }.`;
 }
 
-<<<<<<< ours
 /** Accounts of one driver usually list the same models; only the first repeats them. */
 function shareModelLists(
   providers: ReadonlyArray<OrchestratorMcpProviderCapability>,
@@ -466,8 +584,8 @@ function shareModelLists(
       omittedModels: provider.models.length + (provider.omittedModels ?? 0),
     };
   });
-||||||| base
-=======
+}
+
 const STANDARD_SERVICE_TIER = { id: "serviceTier", value: "default" } as const;
 
 function defaultsToFastTier(descriptor: ProviderOptionDescriptor): boolean {
@@ -530,7 +648,6 @@ function withoutUnrequestedFastTier(
   return descriptors?.some(defaultsToFastTier)
     ? [...(options ?? []), STANDARD_SERVICE_TIER]
     : options;
->>>>>>> theirs
 }
 
 /** Option ids and allowed values are all a delegating agent needs; labels are UI copy. */
@@ -1552,11 +1669,15 @@ function agentReadItem(
  */
 export function threadReadPageFor(
   scope: Pick<McpInvocationScope, "thread">,
-  input: Pick<OrchestratorMcpThreadReadInput, "itemId" | "afterPosition" | "beforePosition">,
+  input: Pick<
+    OrchestratorMcpThreadReadInput,
+    "itemId" | "afterPosition" | "beforePosition" | "include"
+  >,
   read: OrchestratorMcpThreadReadPage,
 ): OrchestratorMcpThreadReadPage {
   if (scope.thread === undefined) return read;
   const { threadId, title, link, itemCount = 0 } = read.thread;
+  const askedForThread = input.include?.some((field) => field === "thread" || field === "all");
   const laterPage =
     input.itemId !== undefined ||
     (input.beforePosition === undefined
@@ -1564,7 +1685,10 @@ export function threadReadPageFor(
       : input.beforePosition < itemCount);
   return {
     ...read,
-    thread: laterPage ? { threadId, title, ...(link === undefined ? {} : { link }) } : read.thread,
+    thread:
+      laterPage && !askedForThread
+        ? { threadId, title, ...(link === undefined ? {} : { link }) }
+        : read.thread,
     items: read.items.map((item) => agentReadItem(threadId, item)),
   };
 }
@@ -2351,7 +2475,6 @@ const make = Effect.gen(function* () {
   const gitDriver = yield* GitVcsDriver.GitVcsDriver;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const remoteDelegation = yield* RemoteDelegation.RemoteDelegation;
-<<<<<<< ours
   const usageService = yield* Effect.serviceOption(UsageService.UsageService);
   const priceTaskTurn = Option.map(
     usageService,
@@ -2361,10 +2484,7 @@ const make = Effect.gen(function* () {
           Effect.orElseSucceed(() => ({ costUsd: 0, costSource: "unpriced" as const })),
         ),
   );
-||||||| base
-=======
   const sql = yield* SqlClient.SqlClient;
->>>>>>> theirs
 
   const requireProject = (projectId: ProjectId) =>
     projects.getById(projectId).pipe(
@@ -2555,12 +2675,11 @@ const make = Effect.gen(function* () {
       "The calling provider no longer owns an active thread run.",
     );
     const activeRun = ThreadManagementService.latestActiveRun(parent);
-<<<<<<< ours
     const check = () => {
       if (parent.thread.archivedAt === null && activeRun === undefined) {
         // Decide from this one fresh snapshot: a run may have started since `parent` was read.
         return threadManagement.getThreadShell(parent.thread.id).pipe(
-          Effect.mapError(threadManagementFailure),
+          Effect.mapError(threadRecordFailure("caller")),
           Effect.flatMap((shell) =>
             isLiveCallerShell(shell, scope.thread?.providerInstanceId)
               ? Effect.void
@@ -2576,41 +2695,6 @@ const make = Effect.gen(function* () {
     };
     // A person's Allow replays a request after the asking turn may have ended.
     return Effect.flatMap(PersonAccountGrant, (grant) => (grant ? Effect.void : check()));
-||||||| base
-    if (parent.thread.archivedAt === null && activeRun === undefined) {
-      // Decide from this one fresh snapshot: a run may have started since `parent` was read.
-      return threadManagement.getThreadShell(parent.thread.id).pipe(
-        Effect.mapError(threadManagementFailure),
-        Effect.flatMap((shell) =>
-          isLiveCallerShell(shell, scope.thread?.providerInstanceId)
-            ? Effect.void
-            : Effect.fail(notActive),
-        ),
-      );
-    }
-    return parent.thread.archivedAt !== null ||
-      activeRun === undefined ||
-      activeRun.providerInstanceId !== scope.thread?.providerInstanceId
-      ? Effect.fail(notActive)
-      : Effect.void;
-=======
-    if (parent.thread.archivedAt === null && activeRun === undefined) {
-      // Decide from this one fresh snapshot: a run may have started since `parent` was read.
-      return threadManagement.getThreadShell(parent.thread.id).pipe(
-        Effect.mapError(threadRecordFailure("caller")),
-        Effect.flatMap((shell) =>
-          isLiveCallerShell(shell, scope.thread?.providerInstanceId)
-            ? Effect.void
-            : Effect.fail(notActive),
-        ),
-      );
-    }
-    return parent.thread.archivedAt !== null ||
-      activeRun === undefined ||
-      activeRun.providerInstanceId !== scope.thread?.providerInstanceId
-      ? Effect.fail(notActive)
-      : Effect.void;
->>>>>>> theirs
   };
 
   // A background subagent keeps calling tools after the run that started it settles. Its
@@ -3044,24 +3128,14 @@ const make = Effect.gen(function* () {
     const optionCatalogModel =
       requestedModel === undefined
         ? undefined
-<<<<<<< ours
         : modelCatalogSwitchedByOptions(provider, model, requestedSelections);
     const modelPickedByWork = workChoice !== undefined && workChoice.modelFromPerson === undefined;
-    if (requestedModel !== undefined && optionCatalogModel === undefined) {
-      yield* requireAdvertisedModel(provider, model, !modelPickedByWork);
-||||||| base
-        : modelCatalogSwitchedByOptions(provider, model, input.target?.options);
-    if (requestedModel !== undefined && optionCatalogModel === undefined) {
-      yield* requireAdvertisedModel(provider, model);
-=======
-        : modelCatalogSwitchedByOptions(provider, model, input.target?.options);
     if (
       requestedModel !== undefined &&
       optionCatalogModel === undefined &&
       input.skipAdvertisedModelCheck !== true
     ) {
-      yield* requireAdvertisedModel(provider, model);
->>>>>>> theirs
+      yield* requireAdvertisedModel(provider, model, !modelPickedByWork);
     }
     const advertised = advertisedModel(provider, model);
     const descriptors = (advertised ?? optionCatalogModel)?.capabilities?.optionDescriptors;
@@ -3087,47 +3161,23 @@ const make = Effect.gen(function* () {
       });
     }
 
-<<<<<<< ours
-    const inheritsOptions =
-      instanceId === inheritedSelection.instanceId &&
-      (advertised?.slug ?? model) ===
-        (advertisedModel(provider, inheritedSelection.model)?.slug ?? inheritedSelection.model);
-    const inheritedOptions = inheritsOptions
-      ? withLegacyUltracodeEffort(descriptors, inheritedSelection.options)
-      : undefined;
-    let options =
-      launchWork !== undefined
-        ? claudeLaunchOptions(inheritedOptions, descriptors)
-        : knownOptions(inheritedOptions, descriptors);
-||||||| base
-    const inheritsOptions =
-      instanceId === inheritedSelection.instanceId &&
-      (advertised?.slug ?? model) ===
-        (advertisedModel(provider, inheritedSelection.model)?.slug ?? inheritedSelection.model);
-    let options = inheritsOptions
-      ? knownOptions(
-          withLegacyUltracodeEffort(descriptors, inheritedSelection.options),
-          descriptors,
-        )
-      : undefined;
-=======
-    let options: ReadonlyArray<ProviderOptionSelection> | undefined;
+    let inheritedOptions: ReadonlyArray<ProviderOptionSelection> | undefined;
     if (selectsModel(inheritedSelection, provider, model)) {
-      options = knownOptions(
-        withLegacyUltracodeEffort(descriptors, inheritedSelection.options),
-        descriptors,
-      );
+      inheritedOptions = withLegacyUltracodeEffort(descriptors, inheritedSelection.options);
     } else if (input.skipProjectEnablementFilter !== true) {
       const settings = yield* serverSettings.getSettings.pipe(
         Effect.mapError(() => failure("orchestration_error", "Unable to read server settings.")),
       );
-      options = savedModelOptions(
+      inheritedOptions = savedModelOptions(
         resolveProjectSettings(settings, input.parent.thread.projectId).settings,
         provider,
         model,
       );
     }
->>>>>>> theirs
+    let options =
+      launchWork !== undefined
+        ? claudeLaunchOptions(inheritedOptions, descriptors)
+        : knownOptions(inheritedOptions, descriptors);
     if (requestedOptions !== undefined || antigravityTarget !== undefined) {
       const selections = new Map(
         (requestedOptions?.length === 0 ? [] : (options ?? [])).map((selection) => [
@@ -3286,32 +3336,6 @@ const make = Effect.gen(function* () {
         },
       )
       .pipe(Effect.mapError(threadManagementFailure));
-<<<<<<< ours
-    const childRun = delegatedTaskRun(childControls, task);
-    const followupRuns =
-      childRun?.delegatedTaskId === task.id ? delegatedTaskRuns(childControls, task.id) : undefined;
-    const usageRuns =
-      followupRuns ??
-      childControls.runs.filter(
-        (run) => run.delegatedTaskId === undefined || run.delegatedTaskId === task.id,
-      );
-    const progress = delegatedTaskProgress(childControls, {
-      unsettled: task.result === null && task.cancelledRunId === undefined,
-    });
-    const taskResultRun =
-      followupRuns === undefined ? progress.resultRun : delegatedTaskResultRun(followupRuns);
-    const resultTransfer = taskResultTransfer(scope.thread.threadId, childControls, task) ?? null;
-    const settledRunId = task.result === null ? undefined : resultTransfer?.sourcePoint.runId;
-||||||| base
-    const childRun = delegatedTaskRun(childControls, task);
-    const progress = delegatedTaskProgress(childControls, {
-      unsettled: task.result === null && task.cancelledRunId === undefined,
-    });
-    const followupRuns =
-      childRun?.delegatedTaskId === task.id ? delegatedTaskRuns(childControls, task.id) : undefined;
-    const taskResultRun =
-      followupRuns === undefined ? progress.resultRun : delegatedTaskResultRun(followupRuns);
-=======
     const { limitedRunIds, subagents } = yield* threadManagement
       .delegatedWaitState(task.childThreadId, records)
       .pipe(Effect.mapError(threadManagementFailure));
@@ -3321,7 +3345,13 @@ const make = Effect.gen(function* () {
       task,
       limitedRunIds,
     );
->>>>>>> theirs
+    const usageRuns =
+      followupRuns ??
+      childControls.runs.filter(
+        (run) => run.delegatedTaskId === undefined || run.delegatedTaskId === task.id,
+      );
+    const resultTransfer = taskResultTransfer(scope.thread.threadId, childControls, task) ?? null;
+    const settledRunId = task.result === null ? undefined : resultTransfer?.sourcePoint.runId;
     const taskWorkState =
       followupRuns === undefined
         ? progress.state
@@ -4452,7 +4482,6 @@ const make = Effect.gen(function* () {
               enabledForCaller(provider) ? provider : { ...provider, enabled: false },
               orchestrationCapableInstanceIds.has(provider.instanceId),
             );
-<<<<<<< ours
             const isFavorite = (model: ServerProviderModel) =>
               (settings.favorites ?? []).some(
                 (favorite) =>
@@ -4477,12 +4506,31 @@ const make = Effect.gen(function* () {
               displayName: provider.displayName ?? null,
               models: shown.map((model) => {
                 const options = model.capabilities?.optionDescriptors ?? [];
+                // The tier a child gets when its target names none, as resolveTarget picks it.
+                const childOptions =
+                  inherited !== undefined && selectsModel(inherited, provider, model.slug)
+                    ? inherited.options
+                    : isAgentCaller(scope)
+                      ? withoutUnrequestedFastTier(
+                          savedModelOptions(callerSettings, provider, model.slug),
+                          options,
+                        )
+                      : undefined;
+                const serviceTier = childOptions?.find(
+                  ({ id }) => id === STANDARD_SERVICE_TIER.id,
+                )?.value;
                 return {
                   id: model.slug,
                   ...(model.name.toLowerCase() === model.slug.toLowerCase()
                     ? {}
                     : { label: model.name }),
-                  ...(options.length === 0 ? {} : { options: options.map(capabilityModelOption) }),
+                  ...(options.length === 0
+                    ? {}
+                    : {
+                        options: options.map((option) =>
+                          capabilityModelOption(option, serviceTier),
+                        ),
+                      }),
                   ...(isFavorite(model) ? { favorite: true as const } : {}),
                 };
               }),
@@ -4502,94 +4550,6 @@ const make = Effect.gen(function* () {
           }),
         ),
         ...(delegateProfiles.length === 0 ? {} : { delegateProfiles }),
-||||||| base
-          const { listed, omitted } = listCapabilityModels({
-            provider,
-            preferences: settings.providerModelPreferences?.[provider.instanceId],
-            searchTerms,
-            isPinned: (model) =>
-              model.isCustom ||
-              (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
-              isFavorite(model),
-          });
-          return {
-            providerInstanceId: provider.instanceId,
-            driverKind: provider.driver,
-            displayName: provider.displayName ?? null,
-            models: listed.map((model) => {
-              const options = model.capabilities?.optionDescriptors ?? [];
-              return {
-                id: model.slug,
-                ...(model.name.toLowerCase() === model.slug.toLowerCase()
-                  ? {}
-                  : { label: model.name }),
-                ...(options.length === 0 ? {} : { options: options.map(capabilityModelOption) }),
-                ...(isFavorite(model) ? { favorite: true as const } : {}),
-              };
-            }),
-            ...(omitted === 0 ? {} : { omittedModels: omitted }),
-            ...(provider.supportedRuntimeModes === undefined ||
-            provider.supportedRuntimeModes.length === 0
-              ? {}
-              : { runtimeModes: [...provider.supportedRuntimeModes] }),
-            canRunChildTask: constraints.length === 0,
-            canRunCrossProviderChildTask: constraints.length === 0,
-            constraints: [...constraints],
-          };
-        }),
-=======
-          const { listed, omitted } = listCapabilityModels({
-            provider,
-            preferences: settings.providerModelPreferences?.[provider.instanceId],
-            searchTerms,
-            isPinned: (model) =>
-              model.isCustom ||
-              (inherited?.instanceId === provider.instanceId && inherited.model === model.slug) ||
-              isFavorite(model),
-          });
-          return {
-            providerInstanceId: provider.instanceId,
-            driverKind: provider.driver,
-            displayName: provider.displayName ?? null,
-            models: listed.map((model) => {
-              const options = model.capabilities?.optionDescriptors ?? [];
-              // The tier a child gets when its target names none, as resolveTarget picks it.
-              const childOptions =
-                inherited !== undefined && selectsModel(inherited, provider, model.slug)
-                  ? inherited.options
-                  : isAgentCaller(scope)
-                    ? withoutUnrequestedFastTier(
-                        savedModelOptions(callerSettings, provider, model.slug),
-                        options,
-                      )
-                    : undefined;
-              const serviceTier = childOptions?.find(
-                ({ id }) => id === STANDARD_SERVICE_TIER.id,
-              )?.value;
-              return {
-                id: model.slug,
-                ...(model.name.toLowerCase() === model.slug.toLowerCase()
-                  ? {}
-                  : { label: model.name }),
-                ...(options.length === 0
-                  ? {}
-                  : {
-                      options: options.map((option) => capabilityModelOption(option, serviceTier)),
-                    }),
-                ...(isFavorite(model) ? { favorite: true as const } : {}),
-              };
-            }),
-            ...(omitted === 0 ? {} : { omittedModels: omitted }),
-            ...(provider.supportedRuntimeModes === undefined ||
-            provider.supportedRuntimeModes.length === 0
-              ? {}
-              : { runtimeModes: [...provider.supportedRuntimeModes] }),
-            canRunChildTask: constraints.length === 0,
-            canRunCrossProviderChildTask: constraints.length === 0,
-            constraints: [...constraints],
-          };
-        }),
->>>>>>> theirs
         features: {
           appOwnedSubagents: true,
           asyncPolling: true,
@@ -4620,14 +4580,8 @@ const make = Effect.gen(function* () {
         });
         const reply = yield* input.mode === "wait"
           ? awaitTask(scope, taskId, taskId, input.timeoutMs)
-<<<<<<< ours
-          : readTask(scope, taskId, false, true);
-        return { ...reply, ...(accountNotice !== undefined && { accountNotice }) };
-||||||| base
-          : readTask(scope, taskId, false, true);
-=======
           : readTask(scope, taskId, "delegate_task");
->>>>>>> theirs
+        return { ...reply, ...(accountNotice !== undefined && { accountNotice }) };
       }
       const { scope, parent } = yield* loadThreadCaller(callerScope, "delegate_task");
       if (
@@ -4666,7 +4620,6 @@ const make = Effect.gen(function* () {
         operation: "delegate-task",
       });
       const isRetryOfAcceptedDelegation = yield* threadManagement.hasReceipt(commandId);
-<<<<<<< ours
       const committedThread = isRetryOfAcceptedDelegation
         ? yield* threadManagement
             .getThreadShell(IdAllocator.derive.delegatedTaskThread({ commandId }))
@@ -4689,6 +4642,7 @@ const make = Effect.gen(function* () {
               cwd: yield* parentWorkspaceCwd(parent),
               skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
               skipAgentModeRefusal: isRetryOfAcceptedDelegation,
+              skipAdvertisedModelCheck: isRetryOfAcceptedDelegation,
             })
           : { modelSelection: committedThread.modelSelection, supportedRuntimeModes: undefined };
       const account = isRetryOfAcceptedDelegation
@@ -4706,26 +4660,6 @@ const make = Effect.gen(function* () {
               projectPools: yield* projectAccountPools(parent.thread.projectId),
             },
           );
-||||||| base
-      const target = yield* resolveTargetRechecking({
-        parent,
-        target: input.target,
-        providers,
-        cwd: yield* parentWorkspaceCwd(parent),
-        skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
-        skipAgentModeRefusal: isRetryOfAcceptedDelegation,
-      });
-=======
-      const target = yield* resolveTargetRechecking({
-        parent,
-        target: input.target,
-        providers,
-        cwd: yield* parentWorkspaceCwd(parent),
-        skipProjectEnablementFilter: isRetryOfAcceptedDelegation,
-        skipAgentModeRefusal: isRetryOfAcceptedDelegation,
-        skipAdvertisedModelCheck: isRetryOfAcceptedDelegation,
-      });
->>>>>>> theirs
       const runtimeMode = yield* resolveRuntimeMode(
         parent.thread.runtimeMode,
         input.runtimeMode,
@@ -4902,14 +4836,8 @@ const make = Effect.gen(function* () {
           }
           const reply = yield* input.mode === "wait"
             ? awaitTask(scope, taskId, key, input.timeoutMs, restore)
-<<<<<<< ours
-            : restore(readTask(scope, taskId, false, true));
-          return { ...reply, ...(accountNotice && { accountNotice }) };
-||||||| base
-            : restore(readTask(scope, taskId, false, true));
-=======
             : restore(readTask(scope, taskId, "delegate_task"));
->>>>>>> theirs
+          return { ...reply, ...(accountNotice && { accountNotice }) };
         }),
       );
     }),
@@ -5202,7 +5130,7 @@ const make = Effect.gen(function* () {
           | (ProfiledTarget & { readonly isRetry: boolean })
         > = [];
         for (const [index, request] of input.threads.entries()) {
-          const isRetry = yield* threadManagement.hasReceipt(createCommandId(index));
+          const isRetry = yield* threadManagement.hasAcceptedReceipt(createCommandId(index));
           if (!isRetry && refusal !== null) return yield* failure("invalid_request", refusal);
           const committedThread = isRetry
             ? yield* threadManagement
@@ -5243,7 +5171,6 @@ const make = Effect.gen(function* () {
           input.threads,
           (request, index) =>
             Effect.gen(function* () {
-<<<<<<< ours
               const commandId = createCommandId(index);
               const threadId = createThreadId(index);
               const launch = launches[index]!;
@@ -5259,61 +5186,6 @@ const make = Effect.gen(function* () {
                       skipProjectEnablementFilter: launch.isRetry,
                       skipAgentModeRefusal: launch.isRetry,
                     });
-||||||| base
-              const commandId = stableCommandId({
-                scope,
-                requestKey: key,
-                operation: "create-thread",
-                index,
-              });
-              const threadId = stableThreadId({
-                scope,
-                requestKey: key,
-                index,
-              });
-              const isRetryOfAcceptedCreation = yield* threadManagement.hasReceipt(commandId);
-              const committedThread = isRetryOfAcceptedCreation
-                ? yield* threadManagement
-                    .getThreadShell(threadId)
-                    .pipe(Effect.mapError(threadManagementFailure))
-                : null;
-              const target = yield* resolveTargetRechecking({
-                parent,
-                target:
-                  committedThread === null
-                    ? request.target
-                    : {
-                        ...request.target,
-                        providerInstanceId: committedThread.modelSelection.instanceId,
-                      },
-                providers,
-                cwd,
-                skipProjectEnablementFilter: isRetryOfAcceptedCreation,
-                skipAgentModeRefusal: isRetryOfAcceptedCreation,
-              });
-=======
-              const commandId = stableCommandId({
-                scope,
-                requestKey: key,
-                operation: "create-thread",
-                index,
-              });
-              const threadId = stableThreadId({
-                scope,
-                requestKey: key,
-                index,
-              });
-              const isRetryOfAcceptedCreation =
-                yield* threadManagement.hasAcceptedReceipt(commandId);
-              const target = isRetryOfAcceptedCreation
-                ? undefined
-                : yield* resolveTargetRechecking({
-                    parent,
-                    target: request.target,
-                    providers,
-                    cwd,
-                  });
->>>>>>> theirs
               const runtimeMode = yield* resolveRuntimeMode(
                 parent.thread.runtimeMode,
                 request.runtimeMode,
@@ -5323,12 +5195,7 @@ const make = Effect.gen(function* () {
                 parent.thread.interactionMode,
                 request.interactionMode,
               );
-              if (target !== undefined) {
-                yield* assertTargetEnabledForProject(parent, commandId, target);
-              }
-              const modelSelection =
-                target?.modelSelection ??
-                (yield* loadThreadRecords(threadId, [])).thread.modelSelection;
+              yield* assertTargetEnabledForProject(parent, commandId, target);
               const title = threadTitle({
                 parentTitle: parent.thread.title,
                 prompt: request.prompt,
@@ -5348,7 +5215,6 @@ const make = Effect.gen(function* () {
                       text: launchMessageForWork(request.prompt, target.launchWork),
                       attachments: [],
                     };
-<<<<<<< ours
               const account = launch.isRetry
                 ? {}
                 : yield* resolveAccountChoice(
@@ -5367,17 +5233,10 @@ const make = Effect.gen(function* () {
                   Effect.mapError((error) => failure("orchestration_error", error.detail)),
                 );
               }
-              const created = yield* threadManagement
-                .dispatch({
-||||||| base
-              const created = yield* threadManagement
-                .dispatch({
-=======
               const created = yield* SpawnGroup.besideLinkedLaunches(
                 threadManagement,
                 scope.thread.threadId,
                 threadManagement.dispatch({
->>>>>>> theirs
                   type: "thread.create",
                   ...account,
                   createdBy: "agent",
@@ -5387,7 +5246,7 @@ const make = Effect.gen(function* () {
                   projectId: parent.thread.projectId,
                   title,
                   ...(request.title?.trim() ? { titleRenamed: true } : {}),
-                  modelSelection,
+                  modelSelection: target.modelSelection,
                   runtimeMode,
                   interactionMode,
                   branch: parent.thread.branch,
@@ -5400,25 +5259,6 @@ const make = Effect.gen(function* () {
                     : { linkOrigin: parent.thread.linkOrigin }),
                   launchedFrom: { threadId: scope.thread.threadId },
                   ...(initialMessage === undefined ? {} : { initialMessage }),
-<<<<<<< ours
-                })
-                .pipe(
-                  Effect.mapError((error) =>
-                    error._tag === "LaunchFenceHeldError"
-                      ? dispatchFailure(error)
-                      : failure(
-                          "orchestration_error",
-                          `Unable to create thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                        ),
-||||||| base
-                })
-                .pipe(
-                  Effect.mapError((error) =>
-                    failure(
-                      "orchestration_error",
-                      `Unable to create thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
-                    ),
-=======
                 }),
                 (result) =>
                   result.storedEvents
@@ -5426,11 +5266,12 @@ const make = Effect.gen(function* () {
                     .find((event) => event.type === "thread.created")?.payload.group,
               ).pipe(
                 Effect.mapError((error) =>
-                  failure(
-                    "orchestration_error",
-                    `Unable to create thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
->>>>>>> theirs
-                  ),
+                  error._tag === "LaunchFenceHeldError"
+                    ? dispatchFailure(error)
+                    : failure(
+                        "orchestration_error",
+                        `Unable to create thread ${index + 1}: ${userFacingDispatchErrorMessage(error) ?? errorMessage(error)}`,
+                      ),
                 ),
               );
               // A replayed creation that carried no prompt has no run yet.
@@ -5438,23 +5279,14 @@ const make = Effect.gen(function* () {
                 initialMessage !== undefined &&
                 !created.storedEvents.some(({ event }) => event.type === "run.created")
               ) {
-<<<<<<< ours
-                const promptCommand = stableCommandId({
-                  scope,
-                  requestKey: key,
-                  operation: "dispatch-thread",
-                  index,
-                });
-                if (refusal !== null && !(yield* threadManagement.hasReceipt(promptCommand)))
-                  return yield* failure("invalid_request", refusal);
-||||||| base
-=======
                 const dispatchCommandId = stableCommandId({
                   scope,
                   requestKey: key,
                   operation: "dispatch-thread",
                   index,
                 });
+                if (refusal !== null && !(yield* threadManagement.hasReceipt(dispatchCommandId)))
+                  return yield* failure("invalid_request", refusal);
                 // A receipt can appear after target resolution. Start only the committed selection.
                 const resolvedModelSelection = (yield* loadThreadRecords(threadId, [])).thread
                   .modelSelection;
@@ -5477,7 +5309,6 @@ const make = Effect.gen(function* () {
                     dispatchTarget,
                   );
                 }
->>>>>>> theirs
                 const currentParent = (yield* loadThreadRecords(scope.thread.threadId, [])).thread;
                 const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
                 yield* threadManagement
@@ -5486,18 +5317,7 @@ const make = Effect.gen(function* () {
                     type: "message.dispatch",
                     createdBy: "agent",
                     creationSource: "mcp",
-<<<<<<< ours
-                    commandId: promptCommand,
-||||||| base
-                    commandId: stableCommandId({
-                      scope,
-                      requestKey: key,
-                      operation: "dispatch-thread",
-                      index,
-                    }),
-=======
                     commandId: dispatchCommandId,
->>>>>>> theirs
                     threadId,
                     modelSelection: resolvedModelSelection,
                     dispatchMode: { type: "start_immediately" },
@@ -5535,6 +5355,7 @@ const make = Effect.gen(function* () {
               }
               const projection = yield* loadThreadRecords(threadId, ["runs"]);
               const run = projection.runs.at(-1);
+              const resolvedModelSelection = projection.thread.modelSelection;
               if (request.driverBudgetUsd !== undefined)
                 yield* recordSpendingLimit(
                   scope.thread.threadId,
@@ -5564,7 +5385,6 @@ const make = Effect.gen(function* () {
                     ),
                   ),
                 );
-<<<<<<< ours
               const accountNotice =
                 launch.isRetry || created.replayed
                   ? undefined
@@ -5573,15 +5393,6 @@ const make = Effect.gen(function* () {
                       account.choice?.accountKey,
                       run ?? projection.thread,
                     );
-              // A retry leaves the thread's group to the user. One that raced the first call
-              // only shows as a replay.
-              if (!launch.isRetry && !created.replayed)
-                yield* SpawnGroup.groupSpawnedThread(
-                  scope,
-                  threadManagement,
-                  scope.thread.threadId,
-                  (group) => SpawnGroup.joinSpawnGroup(threadManagement, threadId, group),
-                );
               const usualCost = yield* usualCostAtStart(threadId, request.driverBudgetUsd);
               const modelFromProfile = request.target?.model === undefined;
               let workChoice = modelFromProfile ? undefined : target.launchWork;
@@ -5604,18 +5415,6 @@ const make = Effect.gen(function* () {
                   if (choice.model === resolvedModelSelection.model) workChoice = choice;
                 }
               }
-||||||| base
-              // A retry leaves the thread's group to the user. One that raced the first call
-              // only shows as a replay.
-              if (!isRetryOfAcceptedCreation && !created.replayed)
-                yield* SpawnGroup.groupSpawnedThread(
-                  scope,
-                  threadManagement,
-                  scope.thread.threadId,
-                  (group) => SpawnGroup.joinSpawnGroup(threadManagement, threadId, group),
-                );
-=======
->>>>>>> theirs
               return {
                 threadId,
                 link: formatThreadLink(
@@ -5627,19 +5426,11 @@ const make = Effect.gen(function* () {
                 title: projection.thread.title,
                 createdBy: projection.thread.createdBy,
                 creationSource: projection.thread.creationSource,
-<<<<<<< ours
                 providerInstanceId: resolvedModelSelection.instanceId,
                 model: resolvedModelSelection.model,
                 ...(accountNotice && { accountNotice }),
                 ...(usualCost === undefined ? {} : { usualCost }),
                 ...launchWorkResult(resolvedModelSelection.model, workChoice),
-||||||| base
-                providerInstanceId: resolvedModelSelection.instanceId,
-                model: resolvedModelSelection.model,
-=======
-                providerInstanceId: projection.thread.modelSelection.instanceId,
-                model: projection.thread.modelSelection.model,
->>>>>>> theirs
               } satisfies OrchestratorMcpCreatedThread;
             }),
           { concurrency: 1 },
@@ -5951,7 +5742,6 @@ const make = Effect.gen(function* () {
         firstPage,
         threadReadShows(scope, input, "thread") ? yield* loadSessionIds(shell.id) : undefined,
       );
-<<<<<<< ours
       const recentRuns = recentRunsOf(firstPage);
       const hintFor = (hasEarlier: boolean) =>
         threadReadHint({
@@ -5963,27 +5753,8 @@ const make = Effect.gen(function* () {
           afterPosition: input.itemId === undefined ? input.afterPosition : undefined,
           totalItems: timeline.totalItems,
         });
-||||||| base
-      const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
-      const recentRuns =
-        effectiveRunLimit === 0
-          ? []
-          : target.runs
-              .toSorted((left, right) => right.ordinal - left.ordinal)
-              .slice(0, effectiveRunLimit)
-              .map((run) => threadRun(target, run));
-=======
-      const effectiveRunLimit = input.runLimit ?? (firstPage ? DEFAULT_THREAD_RUN_LIMIT : 0);
-      const recentRuns =
-        effectiveRunLimit === 0
-          ? []
-          : target.runs
-              .toSorted((left, right) => right.ordinal - left.ordinal)
-              .slice(0, effectiveRunLimit)
-              .map((run) => threadRun(target, run));
       const pageFor = (read: OrchestratorMcpThreadReadResult) =>
         threadReadPageFor(scope, input, read);
->>>>>>> theirs
       const { items, start } = timelineItemsWithinBudget(
         {
           thread,
@@ -6061,35 +5832,21 @@ const make = Effect.gen(function* () {
       const earlierPosition =
         timeline.hasEarlier || start > 0 ? (items[0]?.position ?? null) : null;
       if (!readPastEnd) observe?.(view === "messages" ? "agentMessages" : "agentActivity", page);
-<<<<<<< ours
       const note = [
         items.some((item) => item.textTruncated) ? THREAD_READ_TRUNCATED_NOTE : undefined,
         hintFor(earlierPosition !== null),
       ]
         .filter(Boolean)
         .join(" ");
-      return {
-||||||| base
-      return {
-=======
       return pageFor({
->>>>>>> theirs
         thread,
         recentRuns,
         items,
         nextPosition: visible.items.length > 0 ? (items.at(-1)?.position ?? null) : null,
         hasMore: timeline.hasMore || (!newestFirst && items.length < timeline.items.length),
         ...(earlierPosition === null ? {} : { earlierPosition }),
-<<<<<<< ours
         ...(note === "" ? {} : { note }),
-      } satisfies OrchestratorMcpThreadReadResult;
-||||||| base
-        ...(items.some((item) => item.textTruncated) ? { note: THREAD_READ_TRUNCATED_NOTE } : {}),
-      } satisfies OrchestratorMcpThreadReadResult;
-=======
-        ...(items.some((item) => item.textTruncated) ? { note: THREAD_READ_TRUNCATED_NOTE } : {}),
       });
->>>>>>> theirs
     }),
     sendToThread: Effect.fn("OrchestratorMcpService.sendToThread")(function* (scope, request) {
       // No instruction tells an agent its own thread id, and a wrong guess restarts another thread.

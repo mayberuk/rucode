@@ -698,7 +698,6 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("beta workflow durable runs automation steps schedule webhook folder")],
   },
   {
-<<<<<<< ours
     id: "thread-facts-beta",
     title: msg("Thread facts"),
     to: "/settings/labs",
@@ -708,15 +707,6 @@ const SETTINGS_ROWS = [
     ],
   },
   {
-    id: "workflow-skipped-runs",
-    title: msg("Skipped runs kept"),
-    to: "/settings/labs",
-    // Shown only while workflows are on, so search lands on the switch that turns them on.
-    targetId: "workflows-beta",
-    scope: "environment-defaults",
-    searchTerms: [msg("workflow history retention delete old skipped runs webhook")],
-  },
-  {
     id: "review-ask-beta",
     title: msg("Ask for review"),
     to: "/settings/labs",
@@ -724,18 +714,6 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("beta slack reviewer merge request pipeline passed approval reviewdesk")],
   },
   {
-||||||| base
-    id: "workflow-skipped-runs",
-    title: msg("Skipped runs kept"),
-    to: "/settings/labs",
-    // Shown only while workflows are on, so search lands on the switch that turns them on.
-    targetId: "workflows-beta",
-    scope: "environment-defaults",
-    searchTerms: [msg("workflow history retention delete old skipped runs webhook")],
-  },
-  {
-=======
->>>>>>> theirs
     id: "background-compaction-beta",
     title: msg("Background compaction"),
     to: "/settings/labs",
@@ -745,7 +723,6 @@ const SETTINGS_ROWS = [
     ],
   },
   {
-<<<<<<< ours
     id: "reviewdesk-whose-turn",
     title: msg("Whose turn from reviewdesk"),
     to: "/settings/labs",
@@ -753,41 +730,6 @@ const SETTINGS_ROWS = [
     searchTerms: [msg("beta reviewdesk merge request review queue your turn waiting")],
   },
   {
-    id: "mcp-gateway-beta",
-    title: msg("MCP gateway"),
-    to: "/settings/labs",
-    scope: "environment-defaults",
-    searchTerms: [msg("beta mcp server gateway sign in oauth token claude codex connector proxy")],
-  },
-  {
-    id: "simlock-hosts",
-    title: msg("Simlock device hosts (alpha)"),
-    to: "/settings/labs",
-    scope: "environment-defaults",
-    searchTerms: [
-      msg("beta alpha simlock callstack simulator emulator ios android pool lease gateway"),
-    ],
-  },
-  {
-||||||| base
-    id: "mcp-gateway-beta",
-    title: msg("MCP gateway"),
-    to: "/settings/labs",
-    scope: "environment-defaults",
-    searchTerms: [msg("beta mcp server gateway sign in oauth token claude codex connector proxy")],
-  },
-  {
-    id: "simlock-hosts",
-    title: msg("Simlock device hosts (alpha)"),
-    to: "/settings/labs",
-    scope: "environment-defaults",
-    searchTerms: [
-      msg("beta alpha simlock callstack simulator emulator ios android pool lease gateway"),
-    ],
-  },
-  {
-=======
->>>>>>> theirs
     id: "worktree-fast-checkout",
     title: msg("Fast worktree checkout"),
     to: "/settings/worktrees",

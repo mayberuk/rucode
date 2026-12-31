@@ -11,7 +11,13 @@ import {
   managedPolicyDeniedMessage,
   managedRuntimeModeDenial,
 } from "@t3tools/contracts/managedPolicy";
-import { ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE, type OrchestrationV2Run, OrchestrationV2ThreadReference, isDeliveredProviderTurn, latestProviderTurnForAttempt } from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
+  type OrchestrationV2Run,
+  OrchestrationV2ThreadReference,
+  isDeliveredProviderTurn,
+  latestProviderTurnForAttempt,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   ScheduledTask,
   ScheduledTaskError,
@@ -112,8 +118,14 @@ import { routineSpan } from "@t3tools/shared/observability";
 import type * as Scope from "effect/Scope";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { encodeWatcherCheckItems, encodeWatcherWakeKeys, readWatcherCheckOutput, WATCHER_CHECK_OUTPUT_BYTES, WATCHER_CHECK_TIMEOUT, WATCHER_FINDINGS_PREFIX } from "./watcherCheck.ts";
-
+import {
+  encodeWatcherCheckItems,
+  encodeWatcherWakeKeys,
+  readWatcherCheckOutput,
+  WATCHER_CHECK_OUTPUT_BYTES,
+  WATCHER_CHECK_TIMEOUT,
+  WATCHER_FINDINGS_PREFIX,
+} from "./watcherCheck.ts";
 
 export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
 
@@ -1857,37 +1869,10 @@ export const layer = Layer.effect(
         ) {
           return { task: active, threadId: null, dispatchFailed: false };
         }
-<<<<<<< ours
         if (trigger === "scheduled" && (yield* launchFence.read) !== null) {
           fenceWasHeld = true;
           return { task: active, threadId: null, dispatchFailed: false };
         }
-        const registration =
-          trigger === "webhook" ? undefined : (yield* Ref.get(runHandlers)).get(active.id);
-        let missedAt: DateTime.DateTime | null = null;
-        if (input.trigger === "scheduled" && Option.isSome(parsedNextRunAt)) {
-          const checkedAt = input.polledAt;
-          const dueAt = parsedNextRunAt.value;
-          // Time spent behind the fence does not count toward the missed-run grace.
-          const graceFrom = DateTime.max(dueAt, lastFenceRelease ?? dueAt);
-          if (isMissedFixedTimeRun(active.schedule, graceFrom, checkedAt)) {
-            const slot = currentFixedTimeSlot(active.schedule, checkedAt);
-            if (slot === null) {
-              missedAt = checkedAt;
-            } else if (DateTime.toEpochMillis(slot) > DateTime.toEpochMillis(startedAt)) {
-              return { task: active, threadId: null, dispatchFailed: false };
-            }
-          }
-        }
-        if (missedAt !== null && registration === undefined) {
-          yield* rescheduleMissedRun(
-            active,
-            missedAt,
-            "missed",
-            "Missed a scheduled run because the server was not running at that time.",
-          );
-||||||| base
-=======
         // A used one-time task is due again only to prepare its failed run's workspace once
         // more, never to launch or send: the run already holds the prompt. Decided from the
         // row as read, so losing the claim below (the thread's own Retry won) launches nothing.
@@ -1958,7 +1943,32 @@ export const layer = Layer.effect(
             );
           }
           yield* notifyChanged;
->>>>>>> theirs
+          return { task: active, threadId: null, dispatchFailed: false };
+        }
+        const registration =
+          trigger === "webhook" ? undefined : (yield* Ref.get(runHandlers)).get(active.id);
+        let missedAt: DateTime.DateTime | null = null;
+        if (input.trigger === "scheduled" && Option.isSome(parsedNextRunAt)) {
+          const checkedAt = input.polledAt;
+          const dueAt = parsedNextRunAt.value;
+          // Time spent behind the fence does not count toward the missed-run grace.
+          const graceFrom = DateTime.max(dueAt, lastFenceRelease ?? dueAt);
+          if (isMissedFixedTimeRun(active.schedule, graceFrom, checkedAt)) {
+            const slot = currentFixedTimeSlot(active.schedule, checkedAt);
+            if (slot === null) {
+              missedAt = checkedAt;
+            } else if (DateTime.toEpochMillis(slot) > DateTime.toEpochMillis(startedAt)) {
+              return { task: active, threadId: null, dispatchFailed: false };
+            }
+          }
+        }
+        if (missedAt !== null && registration === undefined) {
+          yield* rescheduleMissedRun(
+            active,
+            missedAt,
+            "missed",
+            "Missed a scheduled run because the server was not running at that time.",
+          );
           return { task: active, threadId: null, dispatchFailed: false };
         }
         // A thread that stays busy would otherwise collect one copy of the

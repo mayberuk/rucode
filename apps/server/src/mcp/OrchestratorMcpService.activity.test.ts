@@ -46,7 +46,6 @@ import type * as McpInvocationContext from "./McpInvocationContext.ts";
 import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 
-
 type SecretRequestRecord = Extract<
   OrchestrationV2ServerCommand,
   { readonly type: "secret_request.record" }
@@ -823,14 +822,8 @@ it.layer(layerBase)("OrchestratorMcpService activity", (it) => {
           ...read,
           textOffset: page.nextTextOffset!,
         });
-<<<<<<< ours
-        expect(rest.items[0]?.textTruncated).toBe(false);
-        expect(rest.items[0]?.text).toMatch(/です。冬も追加してください。$/);
-||||||| base
-        expect(rest.items[0]?.textTruncated).toBe(false);
-=======
         expect(rest.items[0]?.textTruncated).toBeUndefined();
->>>>>>> theirs
+        expect(rest.items[0]?.text).toMatch(/です。冬も追加してください。$/);
         expect([page.text, rest.items[0]?.text].join("")).toBe(
           expandAssistantCitationsForProvider(reply),
         );

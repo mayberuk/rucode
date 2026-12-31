@@ -23,15 +23,6 @@ import * as Scope from "effect/Scope";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
-<<<<<<< ours
-import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { AuthSessionId, EnvironmentId, type RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-||||||| base
-import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effect/ai";
-import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
-import { AuthSessionId, type RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-=======
 import * as AiError from "effect/ai/AiError";
 import * as McpProtocol from "effect/ai/McpProtocol";
 import * as McpSchema from "effect/ai/McpSchema";
@@ -44,11 +35,11 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import {
   AuthSessionId,
+  EnvironmentId,
   ThreadId,
   type ProjectId,
   type RunId,
 } from "@t3tools/contracts/baseSchemas";
->>>>>>> theirs
 import { DeviceToolError } from "@t3tools/contracts/device";
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrationV2";
@@ -445,7 +436,6 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
   const pullRequests = yield* Effect.serviceOption(PullRequestService.PullRequestService);
   const projections = yield* Effect.serviceOption(ProjectionStore.ProjectionStoreV2);
   const sessions = yield* Effect.serviceOption(SessionStore.SessionStore);
-<<<<<<< ours
   const chief = yield* Effect.serviceOption(ChiefService);
   const coordinator = yield* Effect.serviceOption(CoordinatorService.CoordinatorService);
   const coordinatorRoleOf = (
@@ -501,8 +491,7 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
     const parent = thread?.lineage.parentThreadId;
     if (parent == null) return false;
     return (yield* coordinatesOrIsOverseen(parent)) || (yield* remotelyOverseen(parent));
-||||||| base
-=======
+  });
   const environment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
   // The descriptor reads files, and every forwarded call passes here.
   const environmentLabel = yield* Effect.cachedWithTTL(
@@ -523,7 +512,6 @@ const makeMcpAuthMiddleware = Effect.gen(function* () {
       ...invocation,
       client: { ...client, senderThread: { ...client.senderThread, receiverLabel } },
     };
->>>>>>> theirs
   });
   // Auth runs once per request, so a response that streams on ends when the outside client's
   // session is revoked or expires. `events/stream` ends itself first with

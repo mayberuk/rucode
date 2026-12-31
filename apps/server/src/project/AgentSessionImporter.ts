@@ -6,7 +6,13 @@ import {
   type AgentSessionImportInput,
   type AgentSessionImportResult,
 } from "@t3tools/contracts/agentSessions";
-import { EventId, ProjectId, ThreadId, TurnItemId, type ProviderThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  EventId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+  type ProviderThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL, DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
 import type {
   OrchestrationV2AppThread,
@@ -14,7 +20,12 @@ import type {
   OrchestrationV2ProviderThread,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { DEFAULT_PROVIDER_INTERACTION_MODE, DEFAULT_RUNTIME_MODE, isRuntimeModeAbove, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import {
+  DEFAULT_PROVIDER_INTERACTION_MODE,
+  DEFAULT_RUNTIME_MODE,
+  isRuntimeModeAbove,
+  type RuntimeMode,
+} from "@t3tools/contracts/providerPolicy";
 import { normalizeProjectPathForComparison } from "@t3tools/shared/path";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
@@ -36,7 +47,6 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as AgentSessionScanner from "./AgentSessionScanner.ts";
 import * as ProjectService from "./ProjectService.ts";
 import { externalMessageId } from "../orchestration-v2/ExternalHistory.ts";
-
 
 const IMPORT_EVENT_PREFIX = "agent-session-import:v2";
 // Keeps each IN (?) query below SQLite's 32,766 bound-parameter limit.
@@ -178,6 +188,7 @@ export function importedThreadRows(input: {
   readonly worktree: { readonly path: string; readonly branch: string | null } | null;
   readonly providerThreadId: ProviderThreadId;
   readonly nativeThreadId: string;
+  readonly contextUsage?: OrchestrationV2ProviderThread["contextUsage"];
   readonly createdAt: DateTime.Utc;
   readonly updatedAt: DateTime.Utc;
   readonly settled: boolean;
@@ -238,6 +249,7 @@ export function importedThreadRows(input: {
       lastRunOrdinal: null,
       handoffIds: [],
       forkedFrom: null,
+      ...(input.contextUsage === undefined ? {} : { contextUsage: input.contextUsage }),
       pendingBackgroundTasks: [],
       createdAt,
       updatedAt,
@@ -503,17 +515,11 @@ const make = Effect.gen(function* () {
                 return "imported" as const;
               }),
             );
-<<<<<<< ours
             if (current === "live-sync") {
               importedThreadIds.add(threadId);
-              return null;
+              return "existing" as const;
             }
-            if (current !== true) return current;
-||||||| base
-            if (current !== true) return current;
-=======
             if (current !== "imported") return current;
->>>>>>> theirs
             importedThreadIds.add(threadId);
             return "existing" as const;
           }
@@ -532,48 +538,12 @@ const make = Effect.gen(function* () {
             title: thread.title,
             providerInstanceId: thread.providerInstanceId,
             driver,
-<<<<<<< ours
             model,
             runtimeMode,
             worktree: outcome.worktree,
             providerThreadId,
             nativeThreadId,
-||||||| base
-            providerInstanceId: thread.providerInstanceId,
-            providerSessionId: null,
-            appThreadId: threadId,
-            ownerNodeId: null,
-            nativeThreadRef: {
-              driver,
-              nativeId: nativeThreadId,
-              strength: "strong",
-            },
-            nativeConversationHeadRef: null,
-            status: "idle",
-            firstRunOrdinal: null,
-            lastRunOrdinal: null,
-            handoffIds: [],
-            forkedFrom: null,
-            pendingBackgroundTasks: [],
-=======
-            providerInstanceId: thread.providerInstanceId,
-            providerSessionId: null,
-            appThreadId: threadId,
-            ownerNodeId: null,
-            nativeThreadRef: {
-              driver,
-              nativeId: nativeThreadId,
-              strength: "strong",
-            },
-            nativeConversationHeadRef: null,
-            status: "idle",
-            firstRunOrdinal: null,
-            lastRunOrdinal: null,
-            handoffIds: [],
-            forkedFrom: null,
             contextUsage: importedContextUsage(thread),
-            pendingBackgroundTasks: [],
->>>>>>> theirs
             createdAt,
             updatedAt,
             settled: true,

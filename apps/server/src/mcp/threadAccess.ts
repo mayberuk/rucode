@@ -1,4 +1,8 @@
-import type { ProjectionRecordField, ProjectionRecordFilter, ProjectionNativeSessionThreads } from "../orchestration-v2/ProjectionStore.ts";
+import type {
+  ProjectionRecordField,
+  ProjectionRecordFilter,
+  ProjectionNativeSessionThreads,
+} from "../orchestration-v2/ProjectionStore.ts";
 import { CommandId, EnvironmentId, ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   isProviderNativeSubagentThread,
@@ -34,7 +38,6 @@ import { fencingLinkOrigin } from "./linkOrigin.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
-
 
 const delegatedTaskPrefix = "thread:delegated-task:";
 
@@ -155,7 +158,13 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
       message: `\`${threadId}\` is a thread link, not a thread id. Pass \`${suggested}\` instead.`,
     });
   }
-<<<<<<< ours
+  if (failure && suggested !== null) {
+    failure.missingThread = threadId.startsWith(attachedThreadContextPrefix)
+      ? "context_id"
+      : threadId.startsWith(delegatedTaskPrefix)
+        ? "delegated_encoding"
+        : "missing_prefix";
+  }
   if (suggested === null) {
     const session = yield* threads
       .findThreadsByNativeSession(threadId, SESSION_THREADS_NAMED)
@@ -166,15 +175,6 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
         message: sessionThreadsMessage(scope, threadId, session),
       });
     }
-||||||| base
-=======
-  if (failure && suggested !== null) {
-    failure.missingThread = threadId.startsWith(attachedThreadContextPrefix)
-      ? "context_id"
-      : threadId.startsWith(delegatedTaskPrefix)
-        ? "delegated_encoding"
-        : "missing_prefix";
->>>>>>> theirs
   }
   const mcpHint = suggested === null ? "" : ` Did you mean \`${suggested}\`?`;
   const caller =

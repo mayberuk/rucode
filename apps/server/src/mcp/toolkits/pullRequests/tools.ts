@@ -52,7 +52,6 @@ import * as PullRequestService from "../../../pullRequest/PullRequestService.ts"
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
 
-
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
   ThreadManagementService.ThreadManagementService,
@@ -863,13 +862,7 @@ const UpdateNames = Schema.Array(TrimmedNonEmptyString).check(
 
 const CreatePullRequestTool = Tool.make("pull_request_create", {
   description:
-<<<<<<< ours
-    "Push this thread's branch, or `head` from another worktree; open and link its PR, or return the open one.",
-||||||| base
-    "Push this thread's branch, or `head` when you work in another worktree, then open its PR and link it, or return its open PR.",
-=======
-    "Push this thread's branch, or `head`, then open and link its PR or return its open PR. First check `head` out in a worktree.",
->>>>>>> theirs
+    "Push this thread's branch, or `head` checked out in another worktree; open and link its PR, or return the open one.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     head: Schema.optional(TrimmedNonEmptyString),

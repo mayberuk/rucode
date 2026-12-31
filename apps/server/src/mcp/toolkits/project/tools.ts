@@ -1,8 +1,33 @@
 import { McpAttachmentInput } from "../attachment/input.ts";
-import { GitRefName, NonBlankString, NonNegativeInt, TrimmedNonEmptyString, ThreadId, RunId, ProjectId, IsoDateTime } from "@t3tools/contracts/baseSchemas";
+import {
+  GitRefName,
+  NonBlankString,
+  NonNegativeInt,
+  TrimmedNonEmptyString,
+  ThreadId,
+  RunId,
+  ProjectId,
+  IsoDateTime,
+} from "@t3tools/contracts/baseSchemas";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { OrchestrationV2DelegatedFrom, OrchestrationV2WorkflowOrigin, OrchestrationV2RunStatus, OrchestrationV2HandedOffFrom } from "@t3tools/contracts/orchestrationV2";
-import { clampedPositiveInt, OrchestratorMcpClientRequestId, OrchestratorMcpEnvironmentTarget, OrchestratorMcpFailure, OrchestratorMcpModelSelection, OrchestratorMcpThreadImportInput, OrchestratorMcpThreadImportResult, orchestratorMcpAccountFields, orchestratorMcpLaunchWorkFields, OrchestratorMcpModelFromPerson } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestrationV2DelegatedFrom,
+  OrchestrationV2WorkflowOrigin,
+  OrchestrationV2RunStatus,
+  OrchestrationV2HandedOffFrom,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  clampedPositiveInt,
+  OrchestratorMcpClientRequestId,
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+  OrchestratorMcpModelSelection,
+  OrchestratorMcpThreadImportInput,
+  OrchestratorMcpThreadImportResult,
+  orchestratorMcpAccountFields,
+  orchestratorMcpLaunchWorkFields,
+  OrchestratorMcpModelFromPerson,
+} from "@t3tools/contracts/orchestratorMcp";
 import {
   PROJECT_TRACKED_FOLDERS_MAX,
   Project,
@@ -286,7 +311,6 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
     modelSelection: ModelSelection,
     runId: Schema.NullOr(RunId),
     status: Schema.NullOr(OrchestrationV2RunStatus),
-<<<<<<< ours
     accountNotice: Schema.optional(Schema.String),
     modelReason: Schema.optional(Schema.String),
     modelFromPerson: Schema.optional(OrchestratorMcpModelFromPerson),
@@ -304,10 +328,7 @@ const ThreadLaunchTool = Tool.make("t3_thread_launch", {
         notDoneReason: Schema.NullOr(Schema.String),
       }),
     ),
-||||||| base
-=======
     next: Schema.optional(Schema.String),
->>>>>>> theirs
   }),
   dependencies: [
     ...shared.dependencies,

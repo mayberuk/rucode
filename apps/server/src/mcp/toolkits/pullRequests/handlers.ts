@@ -106,13 +106,15 @@ import { INLINE_PATCH_MAX_CHARS, patchFileName, patchFiles, savePatch } from "./
 import { shortenStatusComment } from "./shortenStatusComment.ts";
 import type { GrantRequest } from "@t3tools/contracts/coordinator";
 import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
-import { parseGitHubRepositorySelector, resolveGitHubRepository } from "@t3tools/source-control-github/server/driver";
+import {
+  parseGitHubRepositorySelector,
+  resolveGitHubRepository,
+} from "@t3tools/source-control-github/server/driver";
 import { normalizeGitRemoteUrl } from "@t3tools/shared/git";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { CoordinatorService } from "../../../coordinator/CoordinatorService.ts";
 import * as RepositoryIdentityResolver from "../../../project/RepositoryIdentityResolver.ts";
 import * as SourceControlProviderRegistry from "../../../sourceControl/SourceControlProviderRegistry.ts";
-
 
 const ReadCursor = Schema.Union([
   Schema.Struct({ diff: TrimmedNonEmptyString }),
@@ -2130,19 +2132,13 @@ const make = Effect.gen(function* () {
     pull_request_merge: McpToolAccess.writesWithCapability((input) =>
       Effect.gen(function* () {
         const { thread, target, ref } = yield* locate(input);
-<<<<<<< ours
         yield* requireGrant(thread.id, {
           action: "merge",
           repository: `${target.host}/${target.repository}`.toLowerCase(),
           pullRequest: target.number,
         });
         // A host whose plain merge lands the layers below takes no stack scope.
-||||||| base
-        const { target, ref } = yield* locate(input);
-        // A host whose plain merge lands the layers below takes no stack scope.
-=======
         const landsStack = yield* pullRequests.mergeLandsStack(ref);
->>>>>>> theirs
         const stack =
           input.stack === true && !landsStack ? yield* stackMergeScope(ref, input) : undefined;
         // Some hosts merge lower layers implicitly and remove them from the stack as they land.

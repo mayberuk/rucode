@@ -1,12 +1,53 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { CommandId, ContextTransferId, EnvironmentId, EventId, MessageId, NodeId, ScheduledTaskId, ProjectId, ProviderSessionId, ProviderThreadId, ProviderTurnId, RunId, RuntimeRequestId, ThreadId, RunAttemptId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  ContextTransferId,
+  EnvironmentId,
+  EventId,
+  MessageId,
+  NodeId,
+  ScheduledTaskId,
+  ProjectId,
+  ProviderSessionId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunId,
+  RuntimeRequestId,
+  ThreadId,
+  RunAttemptId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import { GitCommandError } from "@t3tools/contracts/git";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { isLiveSubagentShell, type OrchestrationV2ContextTransfer, type OrchestrationV2ConversationMessage, type OrchestrationV2ExecutionNode, type OrchestrationV2Run, type OrchestrationV2RuntimeRequest, type OrchestrationV2Subagent, type OrchestrationV2ThreadShell, type OrchestrationV2ThreadShellSnapshot, type OrchestrationV2ServerCommand, type OrchestrationV2StoredEvent, type OrchestrationV2ThreadProjection, type OrchestrationV2ProviderCapabilities, type OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
-import { ORCHESTRATOR_MCP_RUNNING_TASK_NEXT, OrchestratorMcpTarget, type OrchestratorMcpCapabilitiesResult, type OrchestratorMcpThreadListResult, type OrchestratorMcpCreateThreadsInput, OrchestratorMcpCreateThreadsResult, type OrchestratorMcpFailure, OrchestratorMcpThreadSendResult } from "@t3tools/contracts/orchestratorMcp";
+import {
+  isLiveSubagentShell,
+  type OrchestrationV2ContextTransfer,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2ExecutionNode,
+  type OrchestrationV2Run,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadShellSnapshot,
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2StoredEvent,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ProviderCapabilities,
+  type OrchestrationV2ProjectedTurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
+  OrchestratorMcpTarget,
+  type OrchestratorMcpCapabilitiesResult,
+  type OrchestratorMcpThreadListResult,
+  type OrchestratorMcpCreateThreadsInput,
+  OrchestratorMcpCreateThreadsResult,
+  type OrchestratorMcpFailure,
+  OrchestratorMcpThreadSendResult,
+} from "@t3tools/contracts/orchestratorMcp";
 import type { Project } from "@t3tools/contracts/project";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ScheduledTask, ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
@@ -97,14 +138,18 @@ import { CoordinatorService } from "../coordinator/CoordinatorService.ts";
 import { DispatchFeedIngest } from "../coordinator/DispatchFeedIngest.ts";
 import { StandingOrders } from "../coordinator/StandingOrders.ts";
 import { WakeInputs, WakeRules, layer as rulesLayer } from "../coordinator/WakeRules.ts";
-import { CacheWindowSource, WakeDelivery, WakeScheduler, layer as schedulerLayer } from "../coordinator/WakeScheduler.ts";
+import {
+  CacheWindowSource,
+  WakeDelivery,
+  WakeScheduler,
+  layer as schedulerLayer,
+} from "../coordinator/WakeScheduler.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
 import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
-
 
 const sharedModelIds = (
   result: OrchestratorMcpCapabilitiesResult,
@@ -4275,15 +4320,11 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         const altInstanceId = ProviderInstanceId.make("codex-alt");
         const driver = ProviderDriverKind.make("codex");
         const cwd = yield* checkpointWorkspace("mcp-create-retry");
-<<<<<<< ours
         const slot = { current: unavailable };
-||||||| base
-=======
         const providers = [
           providerSnapshot({ instanceId: codexInstanceId, driver, model: "gpt-5.4" }),
           providerSnapshot({ instanceId: altInstanceId, driver, model: "gpt-5.5" }),
         ];
->>>>>>> theirs
         const layerTest = layerIsolatedMcpEnvironment({
           name: "mcp-create-retry",
           runtimePolicyOverride: { cwd },
@@ -8672,7 +8713,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
     }).pipe(Effect.provide(service)),
   );
 
-<<<<<<< ours
   it.effect("names the threads a listed thread was handed off from and to", () =>
     Effect.gen(function* () {
       const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
@@ -8695,8 +8735,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
       assert.deepStrictEqual(links["thread:a-snoozed"], [undefined, undefined, undefined]);
     }).pipe(Effect.provide(service)),
   );
-||||||| base
-=======
+
   it.effect("never holds every thread's shell at once to fill a page of finished threads", () => {
     const projectId = ProjectId.make("project:many-finished");
     const threadCount = 1_200;
@@ -8801,7 +8840,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService thread list", (it) => {
       assert.equal((yield* read).total, 0);
     }).pipe(Effect.provide(service));
   });
->>>>>>> theirs
 
   it.effect("keeps a page within the result budget and resumes at the thread left out", () => {
     // One page by `limit`, so only the size cap can split it.

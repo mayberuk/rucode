@@ -1,5 +1,14 @@
 import { expect, it } from "@effect/vitest";
-import { CommandId, EnvironmentId, MessageId, ProjectId, RunId, ThreadId, AuthSessionId, EventId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  RunId,
+  ThreadId,
+  AuthSessionId,
+  EventId,
+} from "@t3tools/contracts/baseSchemas";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
@@ -16,19 +25,34 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { layer as layerHandlers, normalizeAnswerKeys, queueEntry } from "./handlers.ts";
 import { ThreadToolkit } from "./tools.ts";
 import { DEFAULT_KEEP, type AccountPoolBook } from "@t3tools/contracts/accountPools";
-import { DEFAULT_ACCOUNT_SWITCHING_SETTINGS, threadAccountChoice, type ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
+import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  threadAccountChoice,
+  type ThreadAccountMode,
+} from "@t3tools/contracts/accountSwitching";
 import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import type { AuthClientSession } from "@t3tools/contracts/auth";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { OrchestratorMcpCreateThreadsResult, OrchestratorMcpDelegateTaskResult, OrchestratorMcpThreadFreshHandoffResult } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpCreateThreadsResult,
+  OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpThreadFreshHandoffResult,
+} from "@t3tools/contracts/orchestratorMcp";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import * as FileSystem from "effect/FileSystem";
 import { McpSchema, McpServer, Tool } from "effect/ai";
-import { makeMcpTestBaseLayer, makeScriptedProviderAdapter } from "../../../../testkit/McpToolkitSupport.ts";
-import { AccountTurnPlanner, AccountTurnPlannerSlot, layerWithServices as accountPlannerLayer } from "../../../accounts/switching/AccountTurnPlanner.ts";
+import {
+  makeMcpTestBaseLayer,
+  makeScriptedProviderAdapter,
+} from "../../../../testkit/McpToolkitSupport.ts";
+import {
+  AccountTurnPlanner,
+  AccountTurnPlannerSlot,
+  layerWithServices as accountPlannerLayer,
+} from "../../../accounts/switching/AccountTurnPlanner.ts";
 import { AccountSwitchingState } from "../../../accounts/switching/AccountSwitchingState.ts";
 import { ClaudePoolMemory } from "../../../accounts/pools/ClaudePoolMemory.ts";
 import * as ProviderAdapters from "../../../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -51,9 +75,6 @@ import * as RemoteDelegation from "../../../peer/RemoteDelegation.ts";
 import * as LauncherTidying from "../../../coordinator/LauncherTidying.ts";
 import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as DocumentText from "../../../provider/DocumentText.ts";
-
-
-
 
 it("queueEntry cuts queued text at a whole grapheme", () => {
   const runId = RunId.make("run-1");
@@ -93,7 +114,6 @@ it("normalizeAnswerKeys unwraps a quoted key only when it uniquely matches a que
   }
 });
 
-<<<<<<< ours
 const environmentId = EnvironmentId.make("test-machine");
 const threadId = ThreadId.make("test-thread");
 const poolId = AccountPoolKey.make("pool:personal");
@@ -2079,8 +2099,8 @@ it("every forwarded tool that can name an account is in the pin rule's table", (
   expect(
     naming.filter((name) => !inTable.includes(name) && !(name in pinCheckedElsewhere)),
   ).toEqual([]);
-||||||| base
-=======
+});
+
 it.effect("t3_queue edit keeps the context a person attached to the waiting message", () => {
   const instanceId = ProviderInstanceId.make("codex");
   const model = "gpt-5";
@@ -2196,5 +2216,4 @@ it.effect("t3_queue edit keeps the context a person attached to the waiting mess
       McpToolAccess.HandlersLayer.layer(layerHandlers).pipe(Layer.provideMerge(layerDependencies)),
     ),
   );
->>>>>>> theirs
 });

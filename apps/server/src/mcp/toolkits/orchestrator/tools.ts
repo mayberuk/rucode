@@ -3,7 +3,48 @@ import {
   OrchestrationV2StopWorkflowInput,
   OrchestrationV2ForceStopThreadResult,
 } from "@t3tools/contracts/orchestrationV2";
-import { OrchestratorMcpCapabilitiesInput, OrchestratorMcpCapabilitiesResult, OrchestratorMcpEnvironmentLinkInput, OrchestratorMcpEnvironmentLinkResult, OrchestratorMcpEnvironmentLinksResult, OrchestratorMcpEnvironmentUnlinkInput, OrchestratorMcpEnvironmentUnlinkResult, OrchestratorMcpThreadHandoffInput, OrchestratorMcpThreadHandoffResult, OrchestratorMcpCreateThreadsInput, OrchestratorMcpCreateThreadsResult, OrchestratorMcpDelegateTaskInput, OrchestratorMcpDelegateTaskResult, OrchestratorMcpDeleteScheduledTaskInput, OrchestratorMcpDeleteScheduledTaskResult, OrchestratorMcpEnvironmentTarget, OrchestratorMcpRequestSecretInput, OrchestratorMcpRequestSecretResult, OrchestratorMcpFailure, OrchestratorMcpListScheduledTasksInput, OrchestratorMcpListScheduledTasksResult, OrchestratorMcpSaveScheduledTaskInput, OrchestratorMcpScheduleTaskResult, OrchestratorMcpTaskCancelInput, OrchestratorMcpTaskCancelResult, OrchestratorMcpTaskStatusInput, OrchestratorMcpThreadForceStopInput, OrchestratorMcpThreadInterruptInput, OrchestratorMcpThreadInterruptResult, OrchestratorMcpThreadListInput, OrchestratorMcpThreadListResult, OrchestratorMcpThreadReadInput, OrchestratorMcpThreadReadPage, OrchestratorMcpThreadSendInput, OrchestratorMcpThreadSendResult, OrchestratorMcpThreadWaitInput, OrchestratorMcpThreadWaitResult, OrchestratorMcpThreadFreshHandoffInput, OrchestratorMcpThreadFreshHandoffResult, OrchestratorMcpThreadReadView } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpCapabilitiesInput,
+  OrchestratorMcpCapabilitiesResult,
+  OrchestratorMcpEnvironmentLinkInput,
+  OrchestratorMcpEnvironmentLinkResult,
+  OrchestratorMcpEnvironmentLinksResult,
+  OrchestratorMcpEnvironmentUnlinkInput,
+  OrchestratorMcpEnvironmentUnlinkResult,
+  OrchestratorMcpThreadHandoffInput,
+  OrchestratorMcpThreadHandoffResult,
+  OrchestratorMcpCreateThreadsInput,
+  OrchestratorMcpCreateThreadsResult,
+  OrchestratorMcpDelegateTaskInput,
+  OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpDeleteScheduledTaskInput,
+  OrchestratorMcpDeleteScheduledTaskResult,
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpRequestSecretInput,
+  OrchestratorMcpRequestSecretResult,
+  OrchestratorMcpFailure,
+  OrchestratorMcpListScheduledTasksInput,
+  OrchestratorMcpListScheduledTasksResult,
+  OrchestratorMcpSaveScheduledTaskInput,
+  OrchestratorMcpScheduleTaskResult,
+  OrchestratorMcpTaskCancelInput,
+  OrchestratorMcpTaskCancelResult,
+  OrchestratorMcpTaskStatusInput,
+  OrchestratorMcpThreadForceStopInput,
+  OrchestratorMcpThreadInterruptInput,
+  OrchestratorMcpThreadInterruptResult,
+  OrchestratorMcpThreadListInput,
+  OrchestratorMcpThreadListResult,
+  OrchestratorMcpThreadReadInput,
+  OrchestratorMcpThreadReadPage,
+  OrchestratorMcpThreadSendInput,
+  OrchestratorMcpThreadSendResult,
+  OrchestratorMcpThreadWaitInput,
+  OrchestratorMcpThreadWaitResult,
+  OrchestratorMcpThreadFreshHandoffInput,
+  OrchestratorMcpThreadFreshHandoffResult,
+  OrchestratorMcpThreadReadView,
+} from "@t3tools/contracts/orchestratorMcp";
 import {
   ThreadMetadataMcpUpdateInput,
   ThreadMetadataMcpUpdateResult,
@@ -29,7 +70,6 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../../../config.ts";
 import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
-
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -155,7 +195,7 @@ const BackgroundWaitTool = Tool.make("t3_background_wait", {
 
 const ScheduleTaskTool = Tool.make("schedule_task", {
   description:
-    "Schedule only if asked; to watch, wait here. Needs `prompt`, object `schedule`. Waits if busy; `sendMode=auto` steers. `scheduledTaskId` updates given fields; `enabled=false` pauses. Report next run/`webhookUrl` (new; else Settings). Webhook prompt: {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}} (untrusted).",
+    "Schedule only if asked, or for a later check or reminder; to await running work, wait here. Needs `prompt`, object `schedule`. Waits if busy; `sendMode=auto` steers. `scheduledTaskId` updates given fields; `enabled=false` pauses. Report next run/`webhookUrl` (new; else Settings). Webhook prompt: {{body.path}}, {{headers.name}}, {{query.name}}, {{body}}, {{request}} (untrusted).",
   parameters: OrchestratorMcpSaveScheduledTaskInput,
   success: OrchestratorMcpScheduleTaskResult,
   failure: OrchestratorMcpFailure,
@@ -254,13 +294,7 @@ const ThreadReadTool = Tool.make("t3_thread_read", {
   description:
     "Read a thread by id or provider session id. View `messages` (default), `activity` (all items) or `outline` (requests and answers). Newest first; older: `beforePosition=earlierPosition`; from the start: `afterPosition=-1`, then `nextPosition`. New messages: `afterPosition` = the second-to-last position you saw. Cut-off text: `itemId`, `textOffset=nextTextOffset`. Reading a child's final result marks it delivered. Cite its `link` verbatim.",
   parameters: OrchestratorMcpThreadReadInput,
-<<<<<<< ours
   success: OrchestratorMcpThreadReadView,
-||||||| base
-  success: OrchestratorMcpThreadReadResult,
-=======
-  success: OrchestratorMcpThreadReadPage,
->>>>>>> theirs
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies,
@@ -290,13 +324,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
 
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
-<<<<<<< ours
-    "Message a thread with modes within yours; if `readOnly`, its parent. Coordinator sends are batched, except `steer` by a coordinator, or Chief for the person's request. `auto` starts idle threads, steers running turns, or queues. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt first. A finished child gets a new task (`taskId`). `threadId:'self'`: your own. Cite its `link` verbatim.",
-||||||| base
-    "Message a thread whose modes are within yours; if `readOnly`, message its parent. `mode:'auto'` starts an idle thread, steers a running turn, or queues. `queue`: new turn. `steer`: read between tool calls. `restart`: interrupt, restart. A send to a finished child thread starts a new task; returns its `taskId`. In your reply, name it as its `link` verbatim.",
-=======
-    "Message a thread whose modes are within yours; if `readOnly`, message its parent. `auto` (default) starts an idle thread, steers a running turn, or queues. `queue`: later work, after its turn. `steer`: read between tool calls. `restart`: interrupt, restart. A send to a finished child thread starts a new task; returns its `taskId`. In your reply, name it as its `link` verbatim.",
->>>>>>> theirs
+    "Message a thread with modes within yours; if `readOnly`, its parent. Coordinator sends are batched, except `steer` by a coordinator, or Chief for the person's request. `auto` (default) starts idle threads, steers running turns, or queues. `queue`: later work, after its turn. `steer`: read between tool calls. `restart`: interrupt first. A finished child gets a new task (`taskId`). `threadId:'self'`: your own. Cite its `link` verbatim.",
   parameters: OrchestratorMcpThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,

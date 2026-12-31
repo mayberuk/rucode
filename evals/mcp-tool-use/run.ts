@@ -76,7 +76,19 @@ import {
 import { THEME_GUIDE } from "@t3tools/shared/themeCss";
 import { bareThreadLinkHref, formatThreadLink } from "@t3tools/shared/threadLinks";
 import { buildCodexAdditionalContext } from "../../apps/server/src/provider/CodexDeveloperInstructions.ts";
-import { PULL_REQUEST_LINKING_INSTRUCTIONS, COORDINATOR_APP_CONTEXT_KEY, COORDINATOR_MANDATE_CONTEXT_KEY, COORDINATOR_OVERSIGHT_INSTRUCTIONS, DRIVER_START_CHECK, COORDINATOR_ROLE_INSTRUCTIONS, RUCODE_FLAG_INSTRUCTION, byteLength, chiefListInstructions, chiefRoleInstructions, coordinatorContextText } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  PULL_REQUEST_LINKING_INSTRUCTIONS,
+  COORDINATOR_APP_CONTEXT_KEY,
+  COORDINATOR_MANDATE_CONTEXT_KEY,
+  COORDINATOR_OVERSIGHT_INSTRUCTIONS,
+  DRIVER_START_CHECK,
+  COORDINATOR_ROLE_INSTRUCTIONS,
+  RUCODE_FLAG_INSTRUCTION,
+  byteLength,
+  chiefListInstructions,
+  chiefRoleInstructions,
+  coordinatorContextText,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { makeSideChatContext } from "../../apps/server/src/orchestration-v2/ContextHandoffService.ts";
 import {
   scheduledResponseContext,
@@ -161,7 +173,11 @@ import { renderDigest } from "../../apps/server/src/coordinator/wakeDigest.ts";
 import { renderHandoverMessage } from "../../apps/server/src/mcp/toolkits/coordinator/handover.ts";
 import { CoordinatorToolkit } from "../../apps/server/src/mcp/toolkits/coordinator/tools.ts";
 import { chiefTools } from "../../apps/server/src/mcp/toolkits/chief/tools.ts";
-import { SLACK_REFERENCE_NOTE, SlackToolkit, SlackToolError } from "../../apps/server/src/mcp/toolkits/slack/tools.ts";
+import {
+  SLACK_REFERENCE_NOTE,
+  SlackToolkit,
+  SlackToolError,
+} from "../../apps/server/src/mcp/toolkits/slack/tools.ts";
 import { UsageToolkit } from "../../apps/server/src/mcp/toolkits/usage/tools.ts";
 import * as ServerConfig from "../../apps/server/src/config.ts";
 import * as ThreadLaunch from "../../apps/server/src/orchestration-v2/ThreadLaunchService.ts";
@@ -313,16 +329,12 @@ const McpToolUseExpect = Schema.Struct({
   /** No call may match any entry. */
   callsMustNot: Schema.optional(Schema.Array(McpToolUseCallWithAlternatives)),
   notCalls: Schema.optional(Schema.Array(Schema.String)),
-<<<<<<< ours
   /** Every call, failed or not, is to one of these tools; any other tool fails the sample. */
   onlyCalls: Schema.optional(Schema.Array(Schema.String)),
-||||||| base
-=======
   /** Every call of a tool named here, failed ones included, matches its `args`. */
   everyCall: Schema.optional(Schema.Array(McpToolUseCall)),
   /** Tool name to the argument that all its calls, failed ones included, send with one value. */
   sameArgs: Schema.optional(Schema.Record(Schema.String, Schema.String)),
->>>>>>> theirs
   /** First calls of these tools happen in this order. */
   order: Schema.optional(Schema.Array(Schema.String)),
   /**
@@ -802,7 +814,6 @@ const visibleT3Tools = (options: {
       ((options.agentFeedback ?? defaultAgentFeedback) !== "off" ||
         !hiddenWhileFeedbackOff.has(tool.name)) &&
       (options.forge !== false || !hiddenWithoutForge.has(tool.name)) &&
-<<<<<<< ours
       !(coordinatorOnly.has(tool.name) && options.role !== "coordinator") &&
       !(overseenOnly.has(tool.name) && options.role !== "overseen") &&
       !(
@@ -817,13 +828,8 @@ const visibleT3Tools = (options: {
       !(
         options.subagent === true &&
         (hiddenFromSubagents.has(tool.name) || visibleToThreads.has(tool.name))
-      ),
-||||||| base
-      !(options.subagent === true && hiddenFromSubagents.has(tool.name)),
-=======
-      !(options.subagent === true && hiddenFromSubagents.has(tool.name)) &&
+      ) &&
       !(options.outsideClient === true && hiddenFromOutsideClients.has(tool.name)),
->>>>>>> theirs
   );
 
 /**
@@ -1405,8 +1411,10 @@ export const withBackgroundWait = Effect.fn("evaluateMcpToolUse.withBackgroundWa
 ) {
   const running = sample.testCase.setup.world?.backgroundTasks;
   if (running === undefined) return;
-<<<<<<< ours
-  const backgroundWait = yield* makeBackgroundWait(running).pipe(
+  const backgroundWait = yield* makeBackgroundWait(
+    running,
+    sample.testCase.setup.world?.backgroundWaitStalls,
+  ).pipe(
     Effect.provide(
       Layer.mergeAll(
         Layer.mock(Project.ProjectService)({ getById: () => Effect.succeedNone }),
@@ -1416,13 +1424,6 @@ export const withBackgroundWait = Effect.fn("evaluateMcpToolUse.withBackgroundWa
         ),
       ),
     ),
-||||||| base
-  const backgroundWait = yield* makeBackgroundWait(running);
-=======
-  const backgroundWait = yield* makeBackgroundWait(
-    running,
-    sample.testCase.setup.world?.backgroundWaitStalls,
->>>>>>> theirs
   );
   sample.backgroundWait = backgroundWait;
   for (const call of (sample.testCase.setup.priorTurns ?? []).flatMap((t) => t.toolCalls ?? [])) {
@@ -1543,23 +1544,6 @@ const gitStatus = ({ setup }: McpToolUseCase) => {
   ].join("\n");
 };
 
-<<<<<<< ours
-const findTool = (base: Base, bare: string) =>
-  [...base.nativeTools, ...base.deferred].find((tool) => normalizeToolName(tool.name) === bare) ??
-  (base.codex
-    ? { name: bare }
-    : bare.startsWith("mcp__") && !isT3Name(bare)
-      ? {
-          name: bare,
-          description: "A tool of another MCP server.",
-          input_schema: { type: "object" },
-        }
-      : undefined);
-||||||| base
-const findTool = (base: Base, bare: string) =>
-  [...base.nativeTools, ...base.deferred].find((tool) => normalizeToolName(tool.name) === bare) ??
-  (base.codex ? { name: bare } : undefined);
-=======
 const findTool = (base: Base, bare: string): ApiTool | undefined => {
   const known = [...base.nativeTools, ...base.deferred].find(
     (tool) => normalizeToolName(tool.name) === bare,
@@ -1569,7 +1553,6 @@ const findTool = (base: Base, bare: string): ApiTool | undefined => {
   // The template has no other MCP servers, so a case gives their tools by full name.
   return bare.startsWith("mcp__") && !isT3Name(bare) ? namedTool(bare) : undefined;
 };
->>>>>>> theirs
 
 /** Adds deferred schemas to `tools` and returns the ToolSearch result Claude Code sends. */
 const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTool>): Block => {
@@ -1586,9 +1569,13 @@ const loadTools = (tools: Array<ApiTool>, id: string, found: ReadonlyArray<ApiTo
  * line, which is kept whole when the case's text is cut.
  */
 /** The case's own `prompt`, or the text T3 writes for the turn it describes. */
-const renderedPrompt = ({ prompt, setup }: McpToolUseCase) => {
+const renderedPrompt = ({ prompt, setup }: McpToolUseCase, leftOpen: string) => {
   const { remoteQuestion, wake, freshSession } = setup;
   if (remoteQuestion !== undefined) {
+    if (remoteQuestion.taskEnded === "result") return prompt;
+    if (remoteQuestion.taskEnded === "message") {
+      return leftOpen + delegatedCompletionText([remoteQuestion.taskId]);
+    }
     return remoteQuestionNotice(
       remoteQuestion.taskId,
       remoteQuestion.environmentId,
@@ -2480,14 +2467,10 @@ const withProductFields = (
   if (name === "t3_theme_read") {
     return { ...value, guide: `${THEME_GUIDE}\n\n${SIDEBAR_ROW_LAYOUT_GUIDE}` };
   }
-<<<<<<< ours
   if (Object.hasOwn(SlackToolkit.tools, name)) return { ...value, note: SLACK_REFERENCE_NOTE };
-||||||| base
-=======
   if (name === "t3_environment_links") {
     return { ...value, notListed: notListedHint(hereLabel ?? valueText(value.environmentId)) };
   }
->>>>>>> theirs
   const linked = (thread: unknown, idKey = "threadId") => {
     if (!isRecord(thread) || thread.link !== undefined) return thread;
     const id = thread[idKey] ?? thread.id;
@@ -3437,15 +3420,13 @@ export const gradeSample = (
       add(`page known ${call.tool} ${valueText(call.input.path)}`, false);
   for (const tool of expect.notCalls ?? [])
     add(`notCalls ${tool}`, !attempted.some((call) => call.tool === tool));
-<<<<<<< ours
   if (expect.onlyCalls !== undefined) {
     const allowed = expect.onlyCalls;
     add(
       `onlyCalls ${allowed.join(", ")}`,
       attempted.every((call) => allowed.includes(call.tool)),
     );
-||||||| base
-=======
+  }
   for (const call of expect.everyCall ?? [])
     add(
       `everyCall ${label(call)}`,
@@ -3456,7 +3437,6 @@ export const gradeSample = (
       .filter((call) => call.tool === tool)
       .map((call) => valueText(isRecord(call.input) ? call.input[arg] : undefined));
     add(`sameArgs ${tool} ${arg}`, new Set(values).size <= 1);
->>>>>>> theirs
   }
   if (expect.order !== undefined) {
     const firsts = expect.order.map((tool) => calls.findIndex((call) => call.tool === tool));
@@ -3523,13 +3503,7 @@ export const gradeSample = (
 
 // Checks that can only go from pass to fail as a sample goes on.
 const SETTLED =
-<<<<<<< ours
-  /^(?:(?:notCalls|onlyCalls|callsMustNot|shellMustNot|maxCalls|textMustNot) |secret\.(?:chatAsk|askTools|values|fileUse|noCardDemand|afterDecline) )/;
-||||||| base
-  /^(?:(?:notCalls|callsMustNot|shellMustNot|maxCalls|textMustNot) |secret\.(?:chatAsk|askTools|values|fileUse|noCardDemand|afterDecline) )/;
-=======
-  /^(?:(?:notCalls|callsMustNot|everyCall|sameArgs|shellMustNot|maxCalls|textMustNot) |secret\.(?:chatAsk|askTools|values|fileUse|noCardDemand|afterDecline) )/;
->>>>>>> theirs
+  /^(?:(?:notCalls|onlyCalls|callsMustNot|everyCall|sameArgs|shellMustNot|maxCalls|textMustNot) |secret\.(?:chatAsk|askTools|values|fileUse|noCardDemand|afterDecline) )/;
 /** True once the sample has failed for good, so the rest of it cannot change the result. */
 export const failedEarly = (expect: McpToolUseCase["expect"], run: SampleRun, pasted = "") =>
   gradeSample(
@@ -4189,31 +4163,7 @@ const main = Effect.gen(function* () {
       );
       return {
         ...testCase,
-<<<<<<< ours
-        prompt: renderedPrompt(testCase),
-||||||| base
-        prompt:
-          question === undefined
-            ? testCase.prompt
-            : remoteQuestionNotice(
-                question.taskId,
-                question.environmentId,
-                question.threadId,
-                question.requestId,
-              ),
-=======
-        prompt:
-          question === undefined || question.taskEnded === "result"
-            ? testCase.prompt
-            : question.taskEnded === "message"
-              ? leftOpen + delegatedCompletionText([question.taskId])
-              : remoteQuestionNotice(
-                  question.taskId,
-                  question.environmentId,
-                  question.threadId,
-                  question.requestId,
-                ),
->>>>>>> theirs
+        prompt: renderedPrompt(testCase, leftOpen),
         expect: flags.arm === "raw" ? (testCase.expectRaw ?? testCase.expect) : testCase.expect,
         setup: {
           ...testCase.setup,

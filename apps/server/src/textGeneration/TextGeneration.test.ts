@@ -34,7 +34,6 @@ import * as TextGenerators from "./TextGenerators.ts";
 import { TextGenerationError } from "@t3tools/contracts/git";
 import type { HandoffSummaryGenerationInput } from "@t3tools/provider-core/server/textGeneration";
 
-
 const makeStaticSnapshot = (snapshot: ServerProvider): ManagedServerProvider => ({
   resolveMaintenance: () =>
     Effect.succeed({ provider: snapshot.driver, packageName: null, update: null }),
@@ -393,7 +392,6 @@ it.effect.each(["openrouter", "opencode"] as const)(
     }),
 );
 
-<<<<<<< ours
 it.effect("counts provider selection toward the three-minute plan check limit", () =>
   Effect.gen(function* () {
     const instanceId = ProviderInstanceId.make("acme-provider");
@@ -587,8 +585,8 @@ it.effect.each(
         expect(calls).toEqual([]);
       }
     }),
-||||||| base
-=======
+);
+
 it.effect("a provider update does not hold a branch name past its timeout", () =>
   Effect.gen(function* () {
     const instanceId = ProviderInstanceId.make("codex");
@@ -662,5 +660,4 @@ it.effect("a provider update does not hold a branch name past its timeout", () =
     yield* Fiber.interrupt(update);
     expect((yield* generate).branch).toContain("named");
   }),
->>>>>>> theirs
 );

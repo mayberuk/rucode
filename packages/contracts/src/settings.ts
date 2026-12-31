@@ -1,6 +1,14 @@
 import { ReadAloudPreference, ReadAloudSettings } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
-import { AuthOrchestrationOperateScope, AuthAccessWriteScope, AuthSettingsWriteScope, AuthProvidersManageScope, type AuthEnvironmentScope, AuthFilesystemReadScope, AuthFilesystemWriteScope } from "./auth.ts";
+import {
+  AuthOrchestrationOperateScope,
+  AuthAccessWriteScope,
+  AuthSettingsWriteScope,
+  AuthProvidersManageScope,
+  type AuthEnvironmentScope,
+  AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
+} from "./auth.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Duration from "effect/Duration";
@@ -76,7 +84,12 @@ import {
   McpServerProjectOverrides,
   McpServers,
 } from "./agentTools.ts";
-import { AccountSwitchingSettings, AccountOwnerCheckSettings, DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS, DEFAULT_ACCOUNT_SWITCHING_SETTINGS } from "./accountSwitching.ts";
+import {
+  AccountSwitchingSettings,
+  AccountOwnerCheckSettings,
+  DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+} from "./accountSwitching.ts";
 import { AccountPoolKey, AccountProvider } from "./accounts.ts";
 import { SLACK_DEFAULT_COMMAND } from "./slack.ts";
 
@@ -697,17 +710,9 @@ const ClientSettingsStruct = Schema.Struct({
   ),
   // When `sidebarRowLayout` last changed here or by an agent; only newer agent sets apply.
   sidebarRowLayoutSetAt: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-<<<<<<< ours
   sidebarWorkingShelfEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
-  sidebarThreadGroupTint: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-||||||| base
-  sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  sidebarThreadGroupTint: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-=======
-  sidebarWorkingShelfEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
->>>>>>> theirs
   sidebarProjectGroupingMode: SidebarProjectGroupingMode.pipe(
     Schema.withDecodingDefault(Effect.succeed(DEFAULT_SIDEBAR_PROJECT_GROUPING_MODE)),
   ),
@@ -1032,24 +1037,11 @@ export const ClaudeSettings = makeProviderSettingsSchema(
       Schema.withDecodingDefault(Effect.succeed("")),
       Schema.annotateKey({
         title: "Auto-compact after",
-<<<<<<< ours
         description:
           "Your own chats compact at 400,000 tokens unless you set a higher threshold, up to 1,000,000. Agent-run chats use the threshold for their role. You can still turn off auto-compaction.",
-||||||| base
-        description:
-          "Compact after 100,000 to 1,000,000 tokens. Leave empty to use Claude's default.",
-=======
-        description: "From 100,000 to 1,000,000 tokens.",
->>>>>>> theirs
         providerSettingsForm: {
-<<<<<<< ours
           placeholder: "e.g. 500000",
-||||||| base
-          placeholder: "e.g. 300000",
-=======
-          placeholder: "e.g. 300000",
           short: true,
->>>>>>> theirs
           clearWhenEmpty: "omit",
         },
       }),
@@ -1698,14 +1690,8 @@ export const ServerSettings = Schema.Struct({
   ),
 
   worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-<<<<<<< ours
   notesDirectory: Schema.optionalKey(TrimmedNonEmptyString),
-  /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
-||||||| base
-  /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
-=======
   /** Prepare new worktrees while typing or, on macOS, clone them from a cached checkout. */
->>>>>>> theirs
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   /** Labs: deletes tool calls and reasoning of idle threads, and tool output from before a compaction. */
   deleteOldToolCalls: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -1867,19 +1853,11 @@ export const ServerSettings = Schema.Struct({
   backgroundCompactionEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
-<<<<<<< ours
   /** Labs switch for the reviewdesk whose-turn card. */
   reviewdeskQueueCardEnabled: Schema.Boolean.pipe(
     Schema.withDecodingDefault(Effect.succeed(false)),
   ),
-  /** Labs: T3 handles HTTP sign-in and starts known Claude command servers on demand. */
-  mcpGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-||||||| base
-  /** Labs: T3 handles HTTP sign-in and starts known Claude command servers on demand. */
-  mcpGatewayEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-=======
   /** RuCode's command servers that start with every session; the others start on first use. */
->>>>>>> theirs
   eagerMcpServers: Schema.Array(Schema.String).pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   /** MCP servers whose sign-in notice the user turned off; new threads no longer show it. */
   dismissedMcpSignIns: Schema.Array(Schema.String).pipe(
@@ -3026,7 +3004,6 @@ export const ClientSettingsPatch = Schema.Struct({
   sidebarRowLayout: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
   sidebarRowLayoutSetAt: Schema.optionalKey(Schema.String),
   sidebarWorkingShelfEnabled: Schema.optionalKey(Schema.Boolean),
-  sidebarThreadGroupTint: Schema.optionalKey(Schema.Boolean),
   sidebarProjectGroupingMode: Schema.optionalKey(SidebarProjectGroupingMode),
   sidebarProjectGroupingOverrides: Schema.optionalKey(
     Schema.Record(TrimmedNonEmptyString, SidebarProjectGroupingMode),

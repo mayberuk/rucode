@@ -46,7 +46,6 @@ import { isJarvisThread } from "@t3tools/contracts/jarvis";
 import type { CheckedAccountRequest } from "../accounts/switching/accountRequest.ts";
 import { PersonAccountGrant } from "../accounts/ask/accountGrant.ts";
 
-
 /** Private constructors only enforce types; the token also blocks runtime construction. */
 const builtHere: unique symbol = Symbol("t3/mcp/McpToolAccess/builtHere");
 
@@ -281,7 +280,9 @@ export const assertMayWriteThread = Effect.fn("McpToolAccess.assertMayWriteThrea
   threadId: ThreadId,
 ) {
   if (threadId === caller.scope.thread?.threadId) return;
-  const target = yield* caller.threads.getThreadShell(threadId).pipe(Effect.mapError(unavailable));
+  const target = yield* caller.threads
+    .getThreadShell(threadId)
+    .pipe(Effect.mapError(() => ToolFailures.atStage(unavailable(), "target")));
   if (target === null || target.deletedAt !== null) return;
   yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
   yield* assertSameLink(caller, target);
@@ -296,27 +297,7 @@ export const writesThreads = <P, A, E, R>(
       Effect.gen(function* () {
         const caller = yield* writingCaller;
         for (const threadId of threads(params)) {
-<<<<<<< ours
           if (threadId !== undefined) yield* assertMayWriteThread(caller, threadId);
-||||||| base
-          if (threadId === undefined || threadId === caller.scope.thread?.threadId) continue;
-          const target = yield* caller.threads
-            .getThreadShell(threadId)
-            .pipe(Effect.mapError(unavailable));
-          if (target !== null && target.deletedAt === null) {
-            yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
-            yield* assertSameLink(caller, target);
-          }
-=======
-          if (threadId === undefined || threadId === caller.scope.thread?.threadId) continue;
-          const target = yield* caller.threads
-            .getThreadShell(threadId)
-            .pipe(Effect.mapError(() => ToolFailures.atStage(unavailable(), "target")));
-          if (target !== null && target.deletedAt === null) {
-            yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
-            yield* assertSameLink(caller, target);
-          }
->>>>>>> theirs
         }
         // Modes can rise after this check; the orchestrator rechecks under lock and records refusal before handlers wrap errors.
         const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);

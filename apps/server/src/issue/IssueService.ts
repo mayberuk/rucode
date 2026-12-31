@@ -11,11 +11,54 @@ import * as Hash from "effect/Hash";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
-import { IssueOperationError, IssueTrackerKind, IssueUnavailableError, issueTrackerBindingScopes, type IssueTrackerAccountId, type IssueCandidates, type IssueCandidatesInput, type IssueCommentInput, type IssueCommentsPage, type IssueCommentsPageInput, type IssueCreateInput, type IssueCreateResult, type IssueDetail, type IssueDetailInput, type IssueError, type IssueListEntry, type IssueListInput, type IssueListProjectError, type IssueListResult, type IssueReactionInput, type IssueRef, type IssueScopeRef, type IssueSetStateInput, type IssueSummariesInput, type IssueSummary, type IssueTemplateList, type IssueTrackerSummary, type IssueTrackerProjectBinding, type IssueUpdateInput, type IssueSnapshotAttachment, type IssueSnapshotInput, type IssueSnapshotResult, type IssueSnapshotSkippedFile } from "@t3tools/contracts/issue";
+import {
+  IssueOperationError,
+  IssueTrackerKind,
+  IssueUnavailableError,
+  issueTrackerBindingScopes,
+  type IssueTrackerAccountId,
+  type IssueCandidates,
+  type IssueCandidatesInput,
+  type IssueCommentInput,
+  type IssueCommentsPage,
+  type IssueCommentsPageInput,
+  type IssueCreateInput,
+  type IssueCreateResult,
+  type IssueDetail,
+  type IssueDetailInput,
+  type IssueError,
+  type IssueListEntry,
+  type IssueListInput,
+  type IssueListProjectError,
+  type IssueListResult,
+  type IssueReactionInput,
+  type IssueRef,
+  type IssueScopeRef,
+  type IssueSetStateInput,
+  type IssueSummariesInput,
+  type IssueSummary,
+  type IssueTemplateList,
+  type IssueTrackerSummary,
+  type IssueTrackerProjectBinding,
+  type IssueUpdateInput,
+  type IssueSnapshotAttachment,
+  type IssueSnapshotInput,
+  type IssueSnapshotResult,
+  type IssueSnapshotSkippedFile,
+} from "@t3tools/contracts/issue";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
-import { IssueTrackerError, isStandaloneIssueTracker, type IssueInvolvementFilter, type IssueTrackerApi, type StandaloneIssueTrackerApi, type TrackerIssueDetail, type TrackerIssueLink, type TrackerAttachmentFile } from "@t3tools/source-control-core/server/IssueTracker";
+import {
+  IssueTrackerError,
+  isStandaloneIssueTracker,
+  type IssueInvolvementFilter,
+  type IssueTrackerApi,
+  type StandaloneIssueTrackerApi,
+  type TrackerIssueDetail,
+  type TrackerIssueLink,
+  type TrackerAttachmentFile,
+} from "@t3tools/source-control-core/server/IssueTracker";
 import { asIssueTrackerAccount } from "@t3tools/source-control-core/server/IssueTrackerHost";
 import { parseUrl } from "@t3tools/shared/url";
 import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
@@ -31,12 +74,28 @@ import * as IssueTrackerRegistry from "./IssueTrackerRegistry.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Mime from "effect/http/Mime";
 import * as Path from "effect/Path";
-import { isProviderSendTurnSupportedImageMimeType, PROVIDER_SEND_TURN_MAX_FILE_BYTES, PROVIDER_SEND_TURN_MAX_IMAGE_BYTES, PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES } from "@t3tools/contracts/chatAttachment";
-import { isGeneratedNoteKey, NOTES_HOST, NOTES_SCOPE, NOTES_TRACKER_KIND } from "@t3tools/issue-tracker-notes/server/driver";
-import { attachmentFileExtension, createPendingAttachmentId, parseAttachmentUuid, parseThreadSegmentFromAttachmentId, PENDING_ATTACHMENT_THREAD_SEGMENT, resolveAttachmentPathById } from "../attachmentStore.ts";
+import {
+  isProviderSendTurnSupportedImageMimeType,
+  PROVIDER_SEND_TURN_MAX_FILE_BYTES,
+  PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
+  PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES,
+} from "@t3tools/contracts/chatAttachment";
+import {
+  isGeneratedNoteKey,
+  NOTES_HOST,
+  NOTES_SCOPE,
+  NOTES_TRACKER_KIND,
+} from "@t3tools/issue-tracker-notes/server/driver";
+import {
+  attachmentFileExtension,
+  createPendingAttachmentId,
+  parseAttachmentUuid,
+  parseThreadSegmentFromAttachmentId,
+  PENDING_ATTACHMENT_THREAD_SEGMENT,
+  resolveAttachmentPathById,
+} from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import { inferImageExtension, SAFE_IMAGE_FILE_EXTENSIONS } from "../imageMime.ts";
-
 
 const DEFAULT_LIST_LIMIT = 50;
 const SCOPE_CONCURRENCY = 4;
@@ -271,17 +330,11 @@ export class IssueService extends Context.Service<
     readonly summaries: (
       input: IssueSummariesInput,
     ) => Effect.Effect<ReadonlyArray<IssueSummary>, IssueError>;
-<<<<<<< ours
     readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
-    readonly attachmentFile: (ref: IssueRef, name: string) => Effect.Effect<string, IssueError>;
-||||||| base
-    readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
-=======
     /** A `brief` detail may lack reactions, events and permissions, for a faster answer. */
     readonly detail: (
       input: IssueDetailInput & { readonly brief?: boolean },
     ) => Effect.Effect<IssueDetail, IssueError>;
->>>>>>> theirs
     readonly linkMetadata: (input: IssueRef) => Effect.Effect<TrackerIssueLink, IssueError>;
     readonly comments: (
       input: IssueCommentsPageInput,
@@ -375,7 +428,15 @@ const make = Effect.gen(function* () {
   const notesBinding: ReadonlyArray<ProjectTrackerBinding> =
     (yield* registry.get(NOTES_KIND)) === null
       ? []
-      : [{ tracker: NOTES_KIND, host: NOTES_HOST, scope: NOTES_SCOPE, accountId: null }];
+      : [
+          {
+            tracker: NOTES_KIND,
+            host: NOTES_HOST,
+            requestHost: NOTES_HOST,
+            scope: NOTES_SCOPE,
+            accountId: null,
+          },
+        ];
 
   /**
    * Where a project's issues live: its bound standalone tracker, its git host's, or both, then
@@ -816,20 +877,33 @@ const make = Effect.gen(function* () {
         input.refresh === true ? invalidateDetail(project, input.key) : Effect.void,
       ),
       Effect.flatMap((project) => {
-<<<<<<< ours
+        const read = (brief: boolean) =>
+          new DetailRead(
+            detailCacheKey(project, input.key, brief),
+            project.api
+              .getIssue({
+                cwd: project.project.workspaceRoot,
+                host: project.requestHost,
+                scope: project.scope,
+                key: input.key,
+                brief,
+              })
+              .pipe(Effect.mapError(toIssueError("detail"))),
+          );
+        const whole = read(false);
+        // A whole detail already here serves a brief one too.
+        const cached = (
+          input.brief === true ? Cache.has(details, whole) : Effect.succeed(true)
+        ).pipe(Effect.flatMap((useWhole) => Cache.get(details, useWhole ? whole : read(true))));
         const target = {
           cwd: project.project.workspaceRoot,
-          host: project.host,
+          host: project.requestHost,
           scope: project.scope,
           key: input.key,
         };
-        const read = project.api.getIssue(target).pipe(Effect.mapError(toIssueError("detail")));
         // A note is edited outside the app and a save writes the whole body back, so a cached read
         // would overwrite that edit with older text.
-        const issue =
-          project.tracker === NOTES_KIND
-            ? read
-            : Cache.get(details, new DetailRead(detailCacheKey(project, input.key), read));
+        const issue = project.tracker === NOTES_KIND ? whole.lookup : cached;
         return issue.pipe(
           Effect.zipWith(listFiles(project, target), (found, attachments) => ({
             ...toDetail(project, found),
@@ -849,52 +923,13 @@ const make = Effect.gen(function* () {
     }
     const target = {
       cwd: project.project.workspaceRoot,
-      host: project.host,
+      host: project.requestHost,
       scope: project.scope,
       key: ref.key,
     };
     yield* project.api.getIssue(target).pipe(Effect.mapError(toIssueError("attachmentFile")));
     return yield* attachmentPath({ ...target, name }).pipe(
       Effect.mapError(toIssueError("attachmentFile")),
-||||||| base
-      Effect.flatMap((project) =>
-        Cache.get(
-          details,
-          new DetailRead(
-            detailCacheKey(project, input.key),
-            project.api
-              .getIssue({
-                cwd: project.project.workspaceRoot,
-                host: project.host,
-                scope: project.scope,
-                key: input.key,
-              })
-              .pipe(Effect.mapError(toIssueError("detail"))),
-          ),
-        ).pipe(Effect.map((issue) => toDetail(project, issue))),
-      ),
-=======
-        const read = (brief: boolean) =>
-          new DetailRead(
-            detailCacheKey(project, input.key, brief),
-            project.api
-              .getIssue({
-                cwd: project.project.workspaceRoot,
-                host: project.requestHost,
-                scope: project.scope,
-                key: input.key,
-                brief,
-              })
-              .pipe(Effect.mapError(toIssueError("detail"))),
-          );
-        const whole = read(false);
-        // A whole detail already here serves a brief one too.
-        return (input.brief === true ? Cache.has(details, whole) : Effect.succeed(true)).pipe(
-          Effect.flatMap((useWhole) => Cache.get(details, useWhole ? whole : read(true))),
-          Effect.map((issue) => toDetail(project, issue)),
-        );
-      }),
->>>>>>> theirs
     );
   });
 
@@ -1003,7 +1038,6 @@ const make = Effect.gen(function* () {
 
   const create: IssueService["Service"]["create"] = (input) =>
     requireWritable(input, "create").pipe(
-<<<<<<< ours
       Effect.flatMap((project) => {
         if (project.api.create === undefined || !project.api.capabilities.create) {
           return Effect.fail(unsupported("create", "filing issues"));
@@ -1017,7 +1051,7 @@ const make = Effect.gen(function* () {
           Effect.flatMap((attachments) =>
             createInTracker({
               cwd: project.project.workspaceRoot,
-              host: project.host,
+              host: project.requestHost,
               scope: project.scope,
               title: input.title,
               body: input.body,
@@ -1029,39 +1063,6 @@ const make = Effect.gen(function* () {
           ),
         );
       }),
-||||||| base
-      Effect.flatMap((project) =>
-        project.api.create === undefined || !project.api.capabilities.create
-          ? Effect.fail(unsupported("create", "filing issues"))
-          : project.api
-              .create({
-                cwd: project.project.workspaceRoot,
-                host: project.host,
-                scope: project.scope,
-                title: input.title,
-                body: input.body,
-                labels: input.labels,
-                assignees: input.assignees,
-              })
-              .pipe(Effect.mapError(toIssueError("create"))),
-      ),
-=======
-      Effect.flatMap((project) =>
-        project.api.create === undefined || !project.api.capabilities.create
-          ? Effect.fail(unsupported("create", "filing issues"))
-          : project.api
-              .create({
-                cwd: project.project.workspaceRoot,
-                host: project.requestHost,
-                scope: project.scope,
-                title: input.title,
-                body: input.body,
-                labels: input.labels,
-                assignees: input.assignees,
-              })
-              .pipe(Effect.mapError(toIssueError("create"))),
-      ),
->>>>>>> theirs
     );
 
   const snapshot: IssueService["Service"]["snapshot"] = Effect.fn("IssueService.snapshot")(
@@ -1073,7 +1074,7 @@ const make = Effect.gen(function* () {
       }
       const target = {
         cwd: project.project.workspaceRoot,
-        host: project.host,
+        host: project.requestHost,
         scope: project.scope,
         key: input.key,
       };
@@ -1168,7 +1169,6 @@ const make = Effect.gen(function* () {
       }),
     );
 
-<<<<<<< ours
   const update: IssueService["Service"]["update"] = Effect.fn("IssueService.update")(
     function* (input) {
       const project = yield* requireWritable(input, "update");
@@ -1212,7 +1212,7 @@ const make = Effect.gen(function* () {
       yield* project.api
         .update({
           cwd: project.project.workspaceRoot,
-          host: project.host,
+          host: project.requestHost,
           scope: project.scope,
           key: input.key,
           title: input.title,
@@ -1228,77 +1228,6 @@ const make = Effect.gen(function* () {
         );
     },
   );
-||||||| base
-  const update: IssueService["Service"]["update"] = (input) =>
-    requireWritable(input, "update").pipe(
-      Effect.flatMap((project) => {
-        const { capabilities } = project.api;
-        const wantsWords = input.title !== undefined || input.body !== undefined;
-        if (!wantsWords && input.labels === undefined && input.assignees === undefined) {
-          return Effect.fail(
-            new IssueOperationError({ operation: "update", detail: "Nothing to change." }),
-          );
-        }
-        if (project.api.update === undefined) return Effect.fail(unsupported("update", "edits"));
-        if (wantsWords && !capabilities.edit)
-          return Effect.fail(unsupported("update", "editing the title or body"));
-        if (input.labels !== undefined && !capabilities.labels)
-          return Effect.fail(unsupported("update", "labels"));
-        if (input.assignees !== undefined && !capabilities.assignees)
-          return Effect.fail(unsupported("update", "assignees"));
-        return project.api
-          .update({
-            cwd: project.project.workspaceRoot,
-            host: project.host,
-            scope: project.scope,
-            key: input.key,
-            title: input.title,
-            body: input.body,
-            labels: input.labels,
-            assignees: input.assignees,
-          })
-          .pipe(
-            Effect.mapError(toIssueError("update")),
-            Effect.ensuring(invalidateDetail(project, input.key)),
-          );
-      }),
-    );
-=======
-  const update: IssueService["Service"]["update"] = (input) =>
-    requireWritable(input, "update").pipe(
-      Effect.flatMap((project) => {
-        const { capabilities } = project.api;
-        const wantsWords = input.title !== undefined || input.body !== undefined;
-        if (!wantsWords && input.labels === undefined && input.assignees === undefined) {
-          return Effect.fail(
-            new IssueOperationError({ operation: "update", detail: "Nothing to change." }),
-          );
-        }
-        if (project.api.update === undefined) return Effect.fail(unsupported("update", "edits"));
-        if (wantsWords && !capabilities.edit)
-          return Effect.fail(unsupported("update", "editing the title or body"));
-        if (input.labels !== undefined && !capabilities.labels)
-          return Effect.fail(unsupported("update", "labels"));
-        if (input.assignees !== undefined && !capabilities.assignees)
-          return Effect.fail(unsupported("update", "assignees"));
-        return project.api
-          .update({
-            cwd: project.project.workspaceRoot,
-            host: project.requestHost,
-            scope: project.scope,
-            key: input.key,
-            title: input.title,
-            body: input.body,
-            labels: input.labels,
-            assignees: input.assignees,
-          })
-          .pipe(
-            Effect.mapError(toIssueError("update")),
-            Effect.ensuring(invalidateDetail(project, input.key)),
-          );
-      }),
-    );
->>>>>>> theirs
 
   const setState: IssueService["Service"]["setState"] = (input) =>
     requireWritable(input, "setState").pipe(

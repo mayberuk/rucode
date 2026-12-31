@@ -19,7 +19,13 @@ import {
   OrchestrationV2RunStatus,
   ThreadGroup,
 } from "@t3tools/contracts/orchestrationV2";
-import { OrchestratorMcpEnvironmentTarget, OrchestratorMcpFailure, OrchestratorMcpModelSelection, clampedPositiveInt, orchestratorMcpAccountFields } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+  OrchestratorMcpModelSelection,
+  clampedPositiveInt,
+  orchestratorMcpAccountFields,
+} from "@t3tools/contracts/orchestratorMcp";
 import {
   RuntimeMode,
   ProviderInteractionMode,
@@ -43,16 +49,9 @@ import * as ThreadManagementService from "../../../orchestration-v2/ThreadManage
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ServerSettings from "../../../serverSettings.ts";
 
-
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
-<<<<<<< ours
-    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread, `snoozedUntil` to never wake. Settling this thread applies at turn end. A failed turn or queued message leaves it active. `move_to_workspace` moves it to sidebar workspace `workspaceId`, an id in `t3_environment_read`'s `sidebarProfiles`. `dismiss_question` clears its possible question.",
-||||||| base
-    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread, `snoozedUntil` to never wake. Settling this thread applies at turn end. A failed turn or queued message leaves it active.",
-=======
-    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread, `snoozedUntil` to never wake. This thread settles or archives at turn end; a failed turn or queued message cancels it.",
->>>>>>> theirs
+    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread, `snoozedUntil` to never wake. This thread settles or archives at turn end; a failed turn or queued message cancels it. `move_to_workspace` moves it to sidebar workspace `workspaceId`, an id in `t3_environment_read`'s `sidebarProfiles`. `dismiss_question` clears its possible question.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),

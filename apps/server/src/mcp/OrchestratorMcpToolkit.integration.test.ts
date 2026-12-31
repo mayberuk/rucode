@@ -2,10 +2,24 @@ import * as NodeURL from "node:url";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { CommandId, EnvironmentId, MessageId, ProjectId, ThreadId, EventId, ProviderThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  EventId,
+  ProviderThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { isProviderNativeSubagentThread } from "@t3tools/contracts/orchestrationV2";
-import { OrchestratorMcpDelegateTaskResult, OrchestratorMcpThreadInterruptResult, OrchestratorMcpThreadSendResult, OrchestratorMcpThreadReadPage, OrchestratorMcpCreateThreadsResult, OrchestratorMcpThreadReadView } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpThreadInterruptResult,
+  OrchestratorMcpThreadSendResult,
+  OrchestratorMcpCreateThreadsResult,
+  OrchestratorMcpThreadReadView,
+} from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -69,7 +83,6 @@ import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRec
 import { ClaudeProviderCapabilities } from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
 import { freshHandoff } from "./threadFreshHandoff.ts";
 
-
 /** A task delegated here always has a local child thread. */
 const localChild = (childThreadId: ThreadId | null): ThreadId => {
   if (childThreadId === null) throw new Error("expected a local delegated child");
@@ -89,13 +102,7 @@ const delegatedResult = "Delegated API boundary inspected.";
 const cancellationPrompt = "Remain active until the parent cancels this delegated task.";
 const queuedFollowupPrompt = "Complete the queued follow-up and return the final result.";
 const queuedFollowupResult = "Queued delegated follow-up completed.";
-<<<<<<< ours
 const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadView);
-||||||| base
-const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadResult);
-=======
-const decodeThreadRead = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadPage);
->>>>>>> theirs
 const longFollowupResult = "Long delegated follow-up line. ".repeat(1_500);
 
 const decodeDelegateTaskResult = Schema.decodeUnknownEffect(OrchestratorMcpDelegateTaskResult);
@@ -252,13 +259,7 @@ describe("orchestrator MCP toolkit", () => {
       const layerAdapterRegistry = CodexOrchestratorReplayHarness.makeProviderAdapterRegistryLayer(
         transcript,
       ).pipe(Layer.provide(McpProviderSessions.layer));
-<<<<<<< ours
-      const layerTest = Layer.merge(
-||||||| base
-      const layerTest = McpHttpServer.layerOrchestratorToolkit.pipe(
-=======
       const layerTest = Layer.mergeAll(
->>>>>>> theirs
         McpHttpServer.layerOrchestratorToolkit,
         McpHttpServer.layerThreadToolkit,
       ).pipe(
@@ -893,7 +894,6 @@ describe("orchestrator MCP toolkit", () => {
             .map(({ threadId }) => threadId),
         ).toEqual([delegated.childThreadId]);
 
-<<<<<<< ours
         const forkCall = yield* invoke("t3_thread_transfer", {
           action: "fork",
           threadId: delegated.childThreadId,
@@ -910,15 +910,12 @@ describe("orchestrator MCP toolkit", () => {
             SELECT cause_thread_id FROM thread_owner_causes WHERE thread_id = ${targetThreadId}
           `,
         ).toEqual([{ cause_thread_id: parentThreadId }]);
-||||||| base
-=======
         // Archiving detaches the provider session, so it must not land under the caller's own turn.
         const beforeSelfArchive = yield* orchestrator.getThreadProjection(parentThreadId);
         expect(beforeSelfArchive.runs.map((run) => run.status)).toContain("running");
         yield* invoke("t3_thread_organize", { action: "archive" });
         const afterSelfArchive = yield* orchestrator.getThreadProjection(parentThreadId);
         expect(afterSelfArchive.thread.archivedAt).toBeNull();
->>>>>>> theirs
       }).pipe(Effect.provide(layerTest));
     }),
   );

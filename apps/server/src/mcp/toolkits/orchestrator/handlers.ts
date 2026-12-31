@@ -16,7 +16,6 @@ import { freshHandoff } from "../../threadFreshHandoff.ts";
 import { composeAgentMessage } from "../../agentReport.ts";
 import { threadReadView } from "./threadReadView.ts";
 
-
 // A linked machine with Thread groups on answers with groups; this machine's setting still decides.
 const withoutGroup = <T extends { readonly group?: unknown }>({ group: _, ...thread }: T) => thread;
 
@@ -94,17 +93,10 @@ const handlers = {
               code:
                 cause.reason === "unmatched" && cause.unmatchedKind !== "foreground_subagent"
                   ? "task_not_found"
-<<<<<<< ours
-                  : cause.reason === "unsupported" ||
-                      cause.reason === "user_action_unsupported" ||
-                      cause.reason === "end_time_needed"
-||||||| base
-                  : cause.reason === "unsupported" || cause.reason === "user_action_unsupported"
-=======
                   : cause.reason === "unmatched" ||
                       cause.reason === "unsupported" ||
-                      cause.reason === "user_action_unsupported"
->>>>>>> theirs
+                      cause.reason === "user_action_unsupported" ||
+                      cause.reason === "end_time_needed"
                     ? "invalid_request"
                     : "orchestration_error",
               message: cause.message,
@@ -229,24 +221,14 @@ const handlers = {
       }),
     ),
     (input, _environmentId, read) =>
-<<<<<<< ours
       Effect.gen(function* () {
         const scope = yield* McpInvocationContext.McpInvocationContext;
+        const page = OrchestratorMcpService.threadReadPageFor(scope, input, read);
         return threadReadView(
           scope,
           input,
-          (yield* groupsHidden) ? { ...read, thread: withoutGroup(read.thread) } : read,
+          scope.threadGroups === true ? page : { ...page, thread: withoutGroup(page.thread) },
         );
-||||||| base
-    (_input, _environmentId, read) =>
-      Effect.map(groupsHidden, (hidden) =>
-        hidden ? { ...read, thread: withoutGroup(read.thread) } : read,
-      ),
-=======
-      Effect.map(McpInvocationContext.McpInvocationContext, (scope) => {
-        const page = OrchestratorMcpService.threadReadPageFor(scope, input, read);
-        return scope.threadGroups === true ? page : { ...page, thread: withoutGroup(page.thread) };
->>>>>>> theirs
       }),
   ),
   t3_thread_update: McpToolAccess.writesThreads(

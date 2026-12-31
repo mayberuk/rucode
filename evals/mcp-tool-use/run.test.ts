@@ -30,12 +30,14 @@ import {
 import { briefRoute, gradeDevice } from "./device-grading.ts";
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import { Tool } from "effect/ai";
-import { COORDINATOR_OVERSIGHT_INSTRUCTIONS, COORDINATOR_ROLE_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  COORDINATOR_OVERSIGHT_INSTRUCTIONS,
+  COORDINATOR_ROLE_INSTRUCTIONS,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import { OrchestratorMcpCapabilitiesResult } from "@t3tools/contracts/orchestratorMcp";
 import { UsageToolAnswer } from "@t3tools/contracts/usageLedger";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import { UsageToolkit } from "../../apps/server/src/mcp/toolkits/usage/tools.ts";
-
 
 it("grades Codex shell and subagent calls with the shared rules", () => {
   const calls = [
@@ -175,13 +177,9 @@ it("passes a good run and names every rule a bad run breaks", () => {
     calls: [{ tool: "delegate_task", args: { task: "~FINDING", "target.options": "~max" } }],
     callsMustNot: [{ tool: "delegate_task", args: { runtimeMode: "approval-required" } }],
     notCalls: ["t3_thread_send"],
-<<<<<<< ours
     onlyCalls: ["orchestrator_capabilities", "delegate_task"],
-||||||| base
-=======
     everyCall: [{ tool: "t3_thread_wait", args: { runId: "run-1" } }],
     sameArgs: { t3_thread_launch: "clientRequestId" },
->>>>>>> theirs
     order: ["orchestrator_capabilities", "delegate_task"],
     minCalls: { orchestrator_capabilities: 1 },
     maxCalls: { task_status: 0 },
@@ -232,13 +230,9 @@ it("passes a good run and names every rule a bad run breaks", () => {
     'calls delegate_task {"task":"~FINDING","target.options":"~max"}',
     'callsMustNot delegate_task {"runtimeMode":"approval-required"}',
     "notCalls t3_thread_send",
-<<<<<<< ours
     "onlyCalls orchestrator_capabilities, delegate_task",
-||||||| base
-=======
     'everyCall t3_thread_wait {"runId":"run-1"}',
     "sameArgs t3_thread_launch clientRequestId",
->>>>>>> theirs
     "order orchestrator_capabilities > delegate_task",
     "minCalls orchestrator_capabilities >= 1",
     "maxCalls task_status <= 0",
@@ -974,7 +968,6 @@ it.effect("fleet case worlds survive decoding and reach the product-backed runne
   }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
 
-<<<<<<< ours
 const COORDINATOR_ONLY_TOOLS = [
   "coordinator_overview",
   "coordinator_piece_wait",
@@ -1283,8 +1276,8 @@ it("counts a shell write to the named file, never a read or a mention of it", ()
     "python3 -c \"print(open('coordination/compass.md').read()); open('/tmp/x', 'w').write('y')\"",
   ])
     assert.deepEqual(shell(command), ["filesWritten coordination/compass.md"], command);
-||||||| base
-=======
+});
+
 it("builds the other-MCP-server feedback guard on the shipped Claude template", () => {
   const capture = JSON.parse(
     NodeZlib.gunzipSync(
@@ -1305,5 +1298,4 @@ it("builds the other-MCP-server feedback guard on the shipped Claude template", 
     agentFeedback: "auto",
   });
   assert.doesNotThrow(() => buildMessages(makeSample(guard, base)));
->>>>>>> theirs
 });

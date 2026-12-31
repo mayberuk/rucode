@@ -2,9 +2,23 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { CommandId, EnvironmentId, EventId, MessageId, ProjectId, RunId, ThreadId, GitRefName } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EnvironmentId,
+  EventId,
+  MessageId,
+  ProjectId,
+  RunId,
+  ThreadId,
+  GitRefName,
+} from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import type { OrchestrationV2DomainEvent, OrchestrationV2ThreadShell, OrchestrationV2LinkedSender, OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2LinkedSender,
+  OrchestrationV2ServerCommand,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -60,13 +74,12 @@ import { ThreadRoleSlot, type ThreadRole } from "../../../coordinator/ThreadRole
 import { OrchestratorDispatchError } from "../../../orchestration-v2/Orchestrator.ts";
 import { ProjectionStoreV2 } from "../../../orchestration-v2/ProjectionStore.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
-import { transportFailure } from "../../../peer/PeerMcpClient.ts";
+import { PeerTransportFailure } from "../../../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../../../persistence/CoordinatorStore.ts";
 import * as UsageLedgerStore from "../../../usage/ledger/UsageLedgerStore.ts";
 import { PersistenceSqlError } from "../../../persistence/Errors.ts";
 import { advertisedJsonSchema } from "../../advertisedJsonSchema.ts";
 import { recordDriverLaunch } from "./initiativeLaunch.ts";
-
 
 const environmentId = EnvironmentId.make("environment");
 
@@ -309,19 +322,8 @@ const clientLaunchHarness = (input: {
                 projectId: launch.projectId,
                 title: launch.title,
                 modelSelection: launch.modelSelection ?? modelSelection,
+                createdAt: DateTime.makeUnsafe(0),
               }),
-<<<<<<< ours
-              projectId: launch.projectId,
-              title: launch.title,
-              modelSelection: launch.modelSelection ?? modelSelection,
-              createdAt: DateTime.makeUnsafe(0),
-            }),
-||||||| base
-              projectId: launch.projectId,
-              title: launch.title,
-              modelSelection: launch.modelSelection ?? modelSelection,
-            }),
-=======
               runs:
                 launch.initialMessage === undefined
                   ? []
@@ -345,7 +347,6 @@ const clientLaunchHarness = (input: {
                       },
                     ],
             },
->>>>>>> theirs
             resumed: false,
           });
         },
@@ -969,9 +970,17 @@ it.effect("a worker launched by a thread starts with that thread's tool override
           toolOverrides,
         },
       });
-      yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
+      const result = yield* call("t3_thread_launch", {
+        projectId,
+        title: "Worker",
+        modelSelection,
+        message: "Fix the bug",
+      });
 
       expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+      // T3 can wake a thread, so only callers outside one are told to wait.
+      expect(result.at(-1)?.result).toMatchObject({ runId: expect.any(String) });
+      expect(result.at(-1)?.result).not.toHaveProperty("next");
     }),
   ),
 );
@@ -2076,14 +2085,6 @@ it.effect.each(["chief", "coordinator"] as const)(
     }),
 );
 
-<<<<<<< ours
-it.effect(
-  "an agreed-plan Claude launch caps effort, adds the first-message instruction and replays",
-  () =>
-||||||| base
-it.effect("a worker launched by a thread starts with that thread's tool overrides", () =>
-  Effect.scoped(
-=======
 it.effect("a launch refusing a sent attachment says how to prepare a fresh upload", () =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -2117,9 +2118,9 @@ it.effect("a launch refusing a sent attachment says how to prepare a fresh uploa
   ),
 );
 
-it.effect("a worker launched by a thread starts with that thread's tool overrides", () =>
-  Effect.scoped(
->>>>>>> theirs
+it.effect(
+  "an agreed-plan Claude launch caps effort, adds the first-message instruction and replays",
+  () =>
     Effect.gen(function* () {
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
       const { call } = yield* clientLaunchHarness({
@@ -2271,23 +2272,12 @@ it.effect(
           message: `Run the part\n\n${agreedPlanSuffix}`,
         },
       });
-<<<<<<< ours
       expect(peerCalls[0]?.params).not.toHaveProperty("work");
       expect(peerCalls[0]?.params).not.toHaveProperty("modelFromPerson");
       expect(launch.result).toMatchObject({
         modelReason: "Used sonnet to carry out an agreed plan.",
-||||||| base
-      yield* call("t3_thread_launch", { projectId, title: "Worker", modelSelection });
-=======
-      const result = yield* call("t3_thread_launch", {
-        projectId,
-        title: "Worker",
-        modelSelection,
-        message: "Fix the bug",
->>>>>>> theirs
       });
 
-<<<<<<< ours
       const quoted = yield* launchForInitiative(
         { callerThread: launcherThread, callerRole: "chief", peerCalls },
         { environmentId: remote, modelSelection: workModel, modelFromPerson: "Use Opus." },
@@ -2299,14 +2289,6 @@ it.effect(
       });
       expect(peerCalls[1]?.params).not.toHaveProperty("modelFromPerson");
       expect(quoted.result).toMatchObject({ modelFromPerson: "Use Opus." });
-||||||| base
-      expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
-=======
-      expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
-      // T3 can wake a thread, so only callers outside one are told to wait.
-      expect(result.at(-1)?.result).toMatchObject({ runId: expect.any(String) });
-      expect(result.at(-1)?.result).not.toHaveProperty("next");
->>>>>>> theirs
     }),
 );
 
@@ -2431,7 +2413,7 @@ it.effect("a failed linked provider lookup leaves the launch safe to retry", () 
         callerThread: launcherThread,
         callerRole: "chief",
         peerCalls,
-        peerProviderLookupFailure: transportFailure.replyLost,
+        peerProviderLookupFailure: PeerTransportFailure.from({ kind: "replyLost" }),
       },
       {
         environmentId: EnvironmentId.make("environment:linked"),
@@ -3194,7 +3176,6 @@ it.effect("an agent cannot delete the built-in scratch project, even with force"
   ),
 );
 
-<<<<<<< ours
 it.effect(
   "refuses forced project deletion by a Codex agent when an archived chat has a worktree",
   () =>
@@ -3246,12 +3227,7 @@ it.effect(
     }),
 );
 
-it.effect("a project read reports the automatic pull that Settings applies", () =>
-||||||| base
-it.effect("a project read reports the automatic pull that Settings applies", () =>
-=======
 it.effect("a project read reports the workspace and automatic pull saved in Settings", () =>
->>>>>>> theirs
   Effect.scoped(
     Effect.gen(function* () {
       const { projectId, call } = yield* clientLaunchHarness({
@@ -3273,7 +3249,6 @@ it.effect("a project read reports the workspace and automatic pull saved in Sett
   ),
 );
 
-<<<<<<< ours
 it.effect("promises no sleep to a remote launcher when the time given has passed", () =>
   Effect.gen(function* () {
     const senderThread = {
@@ -3337,8 +3312,8 @@ it.effect("marks a chat launched for the person before it exists", () =>
     expect(launch.threadId).toBeDefined();
     expect(marked).toEqual([launch.threadId]);
   }),
-||||||| base
-=======
+);
+
 it.live("notifyOnCompletion wakes the caller after a restart resumes the launched thread", () =>
   Effect.gen(function* () {
     const cwd = yield* checkpointWorkspace("launch-notice-restart");
@@ -3504,6 +3479,7 @@ it.live("notifyOnCompletion wakes the caller after a restart resumes the launche
         .handle("t3_thread_launch", {
           title: "Child",
           message: "Long work",
+          modelSelection,
           notifyOnCompletion: true,
         })
         .pipe(Stream.unwrap, Stream.runDrain);
@@ -3528,5 +3504,4 @@ it.live("notifyOnCompletion wakes the caller after a restart resumes the launche
       expect(Option.isSome(woken), "the caller hears that the resumed run ended").toBe(true);
     }).pipe(Effect.provide(makeServer(true)));
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
->>>>>>> theirs
 );
