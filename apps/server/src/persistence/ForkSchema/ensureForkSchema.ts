@@ -3,37 +3,66 @@ import * as Migrator from "effect/sql/Migrator";
 import * as SqlClient from "effect/sql/SqlClient";
 import type * as SqlError from "effect/sql/SqlError";
 
+import { accountsSchema } from "./accounts.ts";
 import { coordinatorSchema } from "./coordinator.ts";
+import { scheduledTasksSchema } from "./scheduledTasks.ts";
+import { sendLaterSchema } from "./sendLater.ts";
 import { slackLocalCopySchema } from "./slackLocalCopy.ts";
 
-export interface ForkSchemaObject {
-  readonly kind: "table" | "index";
-  readonly name: string;
-  readonly create: string;
-  readonly columns?: ReadonlyArray<string>;
-}
+export type ForkSchemaObject =
+  | {
+      readonly kind: "table" | "index";
+      readonly name: string;
+      readonly create: string;
+      readonly columns?: ReadonlyArray<string>;
+    }
+  | {
+      /** A column added to one of upstream's tables. */
+      readonly kind: "column";
+      readonly table: string;
+      readonly name: string;
+      readonly create: string;
+    };
 
 const forkSchemaObjects: ReadonlyArray<ForkSchemaObject> = [
   ...slackLocalCopySchema,
   ...coordinatorSchema,
+  ...accountsSchema,
+  ...scheduledTasksSchema,
+  ...sendLaterSchema,
 ];
+
+const extendedTables = [
+  ...new Set(
+    forkSchemaObjects.flatMap((object) => (object.kind === "column" ? [object.table] : [])),
+  ),
+];
+
+const labelOf = (object: ForkSchemaObject) =>
+  object.kind === "column" ? `${object.table}.${object.name}` : object.name;
 
 const existingObjectNames = Effect.fn("existingObjectNames")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const rows = yield* sql<{ readonly type: string; readonly name: string }>`
     SELECT type, name FROM sqlite_master WHERE type IN ('table', 'index')
   `;
-  return new Set(rows.map((row) => `${row.type}:${row.name}`));
+  const columns = yield* sql<{ readonly name: string }>`
+    SELECT object.name || '.' || info.name AS name
+    FROM sqlite_master AS object, pragma_table_info(object.name) AS info
+    WHERE object.type = 'table' AND object.name IN ${sql.in(extendedTables)}
+  `;
+  return new Set([
+    ...rows.map((row) => `${row.type}:${row.name}`),
+    ...columns.map((row) => `column:${row.name}`),
+  ]);
 });
 
 const isPresent = (existing: ReadonlySet<string>, object: ForkSchemaObject) =>
-  existing.has(`${object.kind}:${object.name}`);
+  existing.has(`${object.kind}:${labelOf(object)}`);
 
 export const missingForkSchemaObjects = Effect.fn("missingForkSchemaObjects")(function* () {
   const existing = yield* existingObjectNames();
-  return forkSchemaObjects
-    .filter((object) => !isPresent(existing, object))
-    .map((object) => object.name);
+  return forkSchemaObjects.filter((object) => !isPresent(existing, object)).map(labelOf);
 });
 
 /** Run before anything writes: the refusal tells the reader the database was not changed. */
@@ -73,5 +102,5 @@ export const ensureForkSchema = Effect.fn("ensureForkSchema")(function* (): Effe
       for (const object of missing) yield* sql.unsafe(object.create);
     }),
   );
-  return missing.map((object) => object.name);
+  return missing.map(labelOf);
 });

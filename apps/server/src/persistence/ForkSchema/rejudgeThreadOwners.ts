@@ -21,7 +21,7 @@ export default Effect.gen(function* () {
       FROM orchestration_v2_projection_provider_threads AS run
       WHERE run.thread_id = thread_owner_facts.thread_id
         AND json_extract(run.payload_json, '$.nativeThreadRef') IS NOT NULL
-    ) >= (SELECT datetime(created_at) FROM effect_sql_migrations WHERE migration_id = 180)
+    ) >= (SELECT datetime(created_at) FROM effect_sql_migrations WHERE migration_id = 180 AND name = 'ThreadAccountOwner')
   `;
   yield* sql`DELETE FROM thread_owner_facts WHERE ${unproven}`;
 });
