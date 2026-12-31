@@ -63,6 +63,7 @@ import {
   RUN_AT,
   serveLiveState,
   liveState,
+  useViewport,
 } from "../../test/chatViewHarness";
 
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -85,6 +86,9 @@ function applyAppStylesheet(): Disposable {
   return { [Symbol.dispose]: () => style.remove() };
 }
 
+// Layout follows the viewport, which otherwise carries over from the previous test.
+await page.viewport(1400, 900);
+
 it("opens Lineage in the right panel alongside the Slack tab", async () => {
   using _styles = applyAppStylesheet();
   const parent = threadWithHistory("lineage-parent", 1);
@@ -92,7 +96,7 @@ it("opens Lineage in the right panel alongside the Slack tab", async () => {
     ...threadWithHistory("lineage-child", 1),
     providerSubagentOf: parent.id,
   };
-  await page.viewport(1920, 1200);
+  await using _width = await useViewport(1920, 1200);
   using _environment = installFakeEnvironment([parent, child]);
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -121,6 +125,7 @@ it("opens Lineage in the right panel alongside the Slack tab", async () => {
 });
 
 it("a first New worktree send reaches launch while Git status is pending", async () => {
+  await using _width = await useViewport(1920, 1200);
   using _environment = installFakeEnvironment([]);
   using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
     Effect.succeed({
@@ -169,6 +174,7 @@ it("a first New worktree send reaches launch while Git status is pending", async
 
 // regression: #52584 "Ask a question" left the caret before the pull request chip, so `/` opened no menu
 it("a draft opened with a pull request chip starts with the caret after the chip", async () => {
+  await using _width = await useViewport(390, 844);
   using _environment = installFakeEnvironment([]);
   await using app = await openApp("/");
   await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();

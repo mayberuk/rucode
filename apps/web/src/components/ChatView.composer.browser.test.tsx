@@ -50,6 +50,7 @@ import {
   mountComposerThread,
   LaunchRefused,
   holdRpc,
+  useViewport,
 } from "../../test/chatViewHarness";
 
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -89,9 +90,13 @@ function threadWithAnsweredQuestion(name: string, interveningAssistant = false) 
   };
 }
 
+// Layout follows the viewport, which otherwise carries over from the previous test.
+await page.viewport(390, 844);
+
 it.each(["image only", "text with an image"] as const)(
   "a failed first send (%s) keeps the new draft and lets the user copy any failed message text",
   async (kind) => {
+    await using _width = await useViewport(1920, 1200);
     using _environment = installFakeEnvironment([]);
     const slug = kind.replaceAll(" ", "-");
     const draftId = DraftId.make(`draft-${slug}-refused`);
@@ -681,6 +686,7 @@ it("a send leaves a queued message alone that was opened for an edit before it e
 });
 
 it("accepts a suggested prompt when clicking the Tab hint", async () => {
+  await using _width = await useViewport(1400, 900);
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
     [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
@@ -703,6 +709,7 @@ it("accepts a suggested prompt when clicking the Tab hint", async () => {
 });
 
 it("shows and accepts a suggested prompt on touch-only iPad and collapsed phone composers", async () => {
+  await using _width = await useViewport(1400, 900);
   const viewport = { width: window.innerWidth, height: window.innerHeight };
   await using _viewport = {
     [Symbol.asyncDispose]: () => page.viewport(viewport.width, viewport.height),
@@ -760,6 +767,7 @@ it.each([
   ["its file finishes uploading", true],
   ["the thread's earlier command is answered", false],
 ])("a sent message keeps its prompt in the saved draft until %s", async (_until, hasFile) => {
+  await using _width = await useViewport(1400, 900);
   const thread = threadWithHistory(hasFile ? "thread-56383" : "thread-behind-command", 1);
   const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   using _environment = installFakeEnvironment([thread], {
@@ -797,6 +805,7 @@ it.each([
 });
 
 it("folds large logs containing thread links in both focused and redirected pastes", async () => {
+  await using _width = await useViewport(1400, 900);
   const thread = threadWithHistory("paste-thread-link", 1);
   using _environment = installFakeEnvironment([thread]);
   using _uploads = acceptAttachmentUploads();
@@ -820,32 +829,4 @@ it("folds large logs containing thread links in both focused and redirected past
   pasteLog(document.body, "unavailable");
   await expect.element(editor.getByText("pasted-text-2.txt")).toBeVisible();
   expect(editor.element().textContent).not.toContain("retrying build job");
-});
-
-it("keeps a plan thread in Plan mode when a message is sent to it", async () => {
-  const thread = {
-    ...threadWithHistory("thread-plan-send", 1),
-    shell: { interactionMode: "plan" as const },
-  };
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  await using mounted = await mountComposerThread(thread);
-  await insertText("keep planning");
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() =>
-    expect(messageDispatches()).toContainEqual(
-      expect.objectContaining({ threadId: thread.id, text: "keep planning" }),
-    ),
-  );
-  await expect.element(mounted.editor).not.toHaveTextContent("keep planning");
-  const modeChanges = () =>
-    dispatchedCommands().filter((command) => command.type === "thread.interaction-mode.set");
-  expect(modeChanges()).toEqual([]);
-
-  await expect.element(page.getByText("Plan mode", { exact: true })).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Turn off" }));
-  await vi.waitFor(() =>
-    expect(modeChanges()).toEqual([
-      expect.objectContaining({ threadId: thread.id, interactionMode: "default" }),
-    ]),
-  );
 });

@@ -59,6 +59,8 @@ import {
   holdRpc,
   serveLiveState,
   liveState,
+  mountComposerThread,
+  useViewport,
 } from "../../test/chatViewHarness";
 
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
@@ -84,7 +86,11 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
   };
 });
 
+// Layout follows the viewport, which otherwise carries over from the previous test.
+await page.viewport(1400, 900);
+
 it("a new draft does not load its reserved thread before the server lists it", async () => {
+  await using _width = await useViewport(1920, 1200);
   using _environment = installFakeEnvironment([]);
   using fetchSpy = vi.spyOn(globalThis, "fetch");
   const draftId = DraftId.make("draft-27443");
@@ -108,6 +114,7 @@ it("a new draft does not load its reserved thread before the server lists it", a
 it.each(["new", "existing"] as const)(
   "Enter while an image compresses shows a cancellable banner, cancels on edit or Esc, and still sends after leaving a %s thread",
   async (kind) => {
+    await using _width = await useViewport(1920, 1200);
     const thread =
       kind === "existing"
         ? threadWithConfirmQuestion("upload-wait-existing")
@@ -199,6 +206,7 @@ it.each(["new", "existing"] as const)(
 );
 
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
+  await using _width = await useViewport(390, 844);
   const history = threadWithHistory("interrupted", 1);
   const interruptedRun = { ...history.runs[0]!, status: "interrupted" as const };
   const thread = { ...history, runs: [interruptedRun] };
@@ -217,6 +225,7 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
 });
 
 it("Escape in the empty composer shows Stop as Stopping, like a click", async () => {
+  await using _width = await useViewport(390, 844);
   const history = threadWithHistory("stopping", 1);
   const runningRun = { ...history.runs[0]!, status: "running" as const, completedAt: null };
   const thread = { ...history, runs: [runningRun] };
@@ -861,4 +870,32 @@ it("keeps Codex while it is still being checked", async () => {
   });
 
   await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
+});
+
+it("keeps a plan thread in Plan mode when a message is sent to it", async () => {
+  const thread = {
+    ...threadWithHistory("thread-plan-send", 1),
+    shell: { interactionMode: "plan" as const },
+  };
+  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
+  await using mounted = await mountComposerThread(thread);
+  await insertText("keep planning");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() =>
+    expect(messageDispatches()).toContainEqual(
+      expect.objectContaining({ threadId: thread.id, text: "keep planning" }),
+    ),
+  );
+  await expect.element(mounted.editor).not.toHaveTextContent("keep planning");
+  const modeChanges = () =>
+    dispatchedCommands().filter((command) => command.type === "thread.interaction-mode.set");
+  expect(modeChanges()).toEqual([]);
+
+  await expect.element(page.getByText("Plan mode", { exact: true })).toBeVisible();
+  await userEvent.click(page.getByRole("button", { name: "Turn off" }));
+  await vi.waitFor(() =>
+    expect(modeChanges()).toEqual([
+      expect.objectContaining({ threadId: thread.id, interactionMode: "default" }),
+    ]),
+  );
 });

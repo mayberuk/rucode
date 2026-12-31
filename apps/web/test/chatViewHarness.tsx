@@ -8,7 +8,7 @@ import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { expect, vi } from "vite-plus/test";
-import { cdp, userEvent } from "vite-plus/test/browser";
+import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { AppRoot } from "~/AppRoot";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
@@ -55,6 +55,13 @@ export function acceptAttachmentUploads(): Disposable {
       verify[Symbol.dispose]();
     },
   };
+}
+
+/** Sets the viewport until disposed: layout follows it, and it carries over to the next test. */
+export async function useViewport(width: number, height: number): Promise<AsyncDisposable> {
+  const previous = { width: window.innerWidth, height: window.innerHeight };
+  await page.viewport(width, height);
+  return { [Symbol.asyncDispose]: () => page.viewport(previous.width, previous.height) };
 }
 
 // One input event, where typing a key at a time takes seconds on a loaded CI runner.
