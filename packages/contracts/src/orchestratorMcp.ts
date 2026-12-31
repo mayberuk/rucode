@@ -555,7 +555,7 @@ export const OrchestratorMcpThreadListInput = Schema.Struct({
   includeSubagents: Schema.optional(Schema.Boolean),
   excludeLocalSubagents: Schema.optional(Schema.Boolean).annotate({
     description:
-      "Skip local subagent threads while keeping tasks delegated from linked environments.",
+      "Skip local subagents, not tasks from linked environments.",
   }),
   archived: Schema.optional(Schema.Boolean),
   cursor: Schema.optional(NonNegativeInt),

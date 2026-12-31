@@ -207,7 +207,7 @@ const ScheduleTaskTool = Tool.make("schedule_task", {
 
 const ScheduleTaskCheckModeTool = Tool.make("schedule_task_check_mode", {
   description:
-    "Set the mode of an existing scheduled task's check script. Compare records findings and runs the full task. Decide can skip quiet checks when Watcher is On. Pass null to restore the exit-code check.",
+    "Set the mode of a scheduled task's check script. Compare records findings and runs the full task. Decide can skip quiet checks when Watcher is On. Pass null to restore the exit-code check.",
   parameters: Schema.Struct({
     scheduledTaskId: ScheduledTaskId,
     checkMode: Schema.NullOr(ScheduledTaskCheckMode),
@@ -323,7 +323,7 @@ const ThreadUpdateTool = Tool.make("t3_thread_update", {
 
 const ThreadSendTool = Tool.make("t3_thread_send", {
   description:
-    "Message a thread with modes within yours; if `readOnly`, its parent. Coordinator sends are batched, except `steer` by a coordinator, or Chief for the person's request. `auto` (default) starts idle threads, steers running turns, or queues. `queue`: later work, after its turn. `steer`: read between tool calls. `restart`: interrupt first. A finished child gets a new task (`taskId`). `threadId:'self'`: your own. Cite its `link` verbatim.",
+    "Message a thread with modes within yours; if `readOnly`, its parent. Coordinator sends are batched, except `steer` by a coordinator, or Chief for the person's request. `auto` (default) starts idle threads, steers running turns, or queues. `queue`: after its turn. `steer`: read between tool calls. `restart`: interrupt first. A finished child gets a new task (`taskId`). `threadId:'self'`: your own. Cite its `link` verbatim.",
   parameters: OrchestratorMcpThreadSendInput,
   success: OrchestratorMcpThreadSendResult,
   failure: OrchestratorMcpFailure,
@@ -426,7 +426,7 @@ const EnvironmentLinksTool = Tool.make("t3_environment_links", {
 
 const EnvironmentLinkTool = Tool.make("t3_environment_link", {
   description:
-    "Ask the user to link another machine, in a card. For a machine the user names that is not linked. Pass `hint` from their words, `environmentId` when one names it (already linked: returns `linked`), `url` only when the user gave an address. Returns `pending`; the outcome arrives as a message in this thread. Do not wait, poll, or call it again to check. Never ask for a pairing code in chat.",
+    "Ask the user, in a card, to link a machine they name that is not linked. Pass `hint` from their words, `environmentId` when one names it (already linked: returns `linked`), `url` only when the user gave an address. Returns `pending`; the outcome arrives as a message in this thread. Do not wait, poll, or call it again to check. Never ask for a pairing code in chat.",
   parameters: OrchestratorMcpEnvironmentLinkInput,
   success: OrchestratorMcpEnvironmentLinkResult,
   failure: OrchestratorMcpFailure,
