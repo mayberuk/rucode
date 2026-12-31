@@ -15,6 +15,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Alert, AlertAction, AlertDescription } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button, InlineButton } from "~/components/ui/button";
+import { NoteTitleText } from "~/components/issue/NoteTitleText";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { ScrollArea } from "~/components/ui/scroll-area";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -149,7 +150,7 @@ export function NoteTicket(props: {
       )}
     >
       <h2 tabIndex={-1} className="text-pretty font-semibold text-lg outline-none">
-        {note.title}
+        <NoteTitleText title={note.title} noteKey={note.key} />
       </h2>
 
       <div
