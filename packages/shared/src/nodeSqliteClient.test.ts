@@ -82,6 +82,50 @@ const countEntries = (sql: SqlClient.SqlClient) =>
     (rows) => rows[0]?.count,
   );
 
+it.effect("uses the supplied memory database and closes it with the client scope", () =>
+  Effect.gen(function* () {
+    const database = yield* Effect.acquireRelease(
+      Effect.sync(() => new NodeSqlite.DatabaseSync(":memory:")),
+      (db) =>
+        Effect.sync(() => {
+          if (db.isOpen) db.close();
+        }),
+    );
+    database.exec("CREATE TABLE seeded (value TEXT); INSERT INTO seeded VALUES ('ready')");
+    const rows = yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      return yield* sql`SELECT value FROM seeded`;
+    }).pipe(
+      Effect.provide(SqliteClient.layer({ filename: ":memory:", openDatabase: () => database })),
+    );
+
+    assert.deepStrictEqual(rows, [{ value: "ready" }]);
+    assert.isFalse(database.isOpen);
+  }).pipe(Effect.scoped),
+);
+
+it.effect("reports a memory database opener failure as a SQLite open error", () =>
+  Effect.gen(function* () {
+    const cause = new Error("memory database could not be opened");
+    const failure = yield* Effect.void.pipe(
+      Effect.provide(
+        SqliteClient.layer({
+          filename: ":memory:",
+          openDatabase: () => {
+            throw cause;
+          },
+        }),
+      ),
+      Effect.flip,
+    );
+
+    assert.strictEqual(failure._tag, "SqlError");
+    assert.strictEqual(failure.reason.operation, "open");
+    assert.strictEqual(failure.reason.message, "Failed to open database");
+    assert.strictEqual(failure.reason.cause, cause);
+  }),
+);
+
 const layer = it.layer(SqliteClient.layer({ filename: ":memory:" }));
 
 layer("NodeSqliteClient", (it) => {
@@ -119,6 +163,28 @@ const makeTempDatabase = Effect.gen(function* () {
   });
   return { filename, other };
 });
+
+it.effect.each(["file", "temporary"] as const)(
+  "ignores the memory database opener for a %s database",
+  (kind) =>
+    Effect.gen(function* () {
+      const { filename } = kind === "file" ? yield* makeTempDatabase : { filename: "" };
+      const rows = yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        return yield* sql`SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name`;
+      }).pipe(
+        Effect.provide(
+          SqliteClient.layer({
+            filename,
+            openDatabase: () => {
+              throw new Error("only :memory: may use the supplied opener");
+            },
+          }),
+        ),
+      );
+      assert.deepStrictEqual(rows, kind === "file" ? [{ name: "counters" }] : []);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
 
 it.effect.each([false, true])("batches worker results without losing rows (reader=%s)", (reader) =>
   Effect.gen(function* () {
