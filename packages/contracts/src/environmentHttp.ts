@@ -69,7 +69,14 @@ import {
   ORCHESTRATION_PROTOCOL_HEADER,
   ORCHESTRATION_PROTOCOL_VERSION_TEXT,
 } from "./environment.ts";
-import { DpopFailureReason, AuthSessionId, ForwardCompatibleOptional, ThreadId, TrimmedNonEmptyString, RuntimeRequestId } from "./baseSchemas.ts";
+import {
+  DpopFailureReason,
+  AuthSessionId,
+  ForwardCompatibleOptional,
+  ThreadId,
+  TrimmedNonEmptyString,
+  RuntimeRequestId,
+} from "./baseSchemas.ts";
 import {
   CloudSpeechApiKey,
   CloudSpeechError,
@@ -117,8 +124,14 @@ import {
   RelayLinkProofRequest,
 } from "./relay.ts";
 import { LaunchFenceStatus } from "./launchFenceStatus.ts";
-import { PendingInboxAlreadyAnsweredError, PendingInboxAnswer, PendingInboxAnswered, PendingInboxList, PendingInboxNotAnswerableError, PendingInboxNotFoundError } from "./pendingRequestInbox.ts";
-
+import {
+  PendingInboxAlreadyAnsweredError,
+  PendingInboxAnswer,
+  PendingInboxAnswered,
+  PendingInboxList,
+  PendingInboxNotAnswerableError,
+  PendingInboxNotFoundError,
+} from "./pendingRequestInbox.ts";
 
 const OptionalBearerHeaders = Schema.Struct({
   authorization: Schema.optionalKey(Schema.String),
@@ -466,14 +479,8 @@ export function formatConnectReachable(
 const T3_CONNECT_TROUBLESHOOTING_SECTIONS = [
   "the-hosts-tunnel-is-offline",
   "port-7844-is-blocked-on-the-host",
-<<<<<<< ours
   "the-tunnel-works-but-rucode-does-not-answer",
-||||||| base
-  "the-tunnel-works-but-t3-code-does-not-answer",
-=======
-  "the-tunnel-works-but-t3-code-does-not-answer",
-  "t3-code-on-the-host-returned-an-error",
->>>>>>> theirs
+  "rucode-on-the-host-returned-an-error",
   "the-t3-connect-address-does-not-resolve-or-answer",
   "this-device-cant-reach-t3-connect",
   "sign-in-account-or-link-problems",

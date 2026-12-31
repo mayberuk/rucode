@@ -17,11 +17,26 @@ import { AccountSwitchList, AccountSwitchListInput } from "./accountSwitching.ts
 import { AuthSourceControlWriteScope } from "./auth.ts";
 import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { IssueSnapshotInput, IssueSnapshotResult } from "./issue.ts";
-import { PluginBoardMoveInput, PluginBoardMoveResult, PluginDispatchReadiness, PluginInitiativeCloseInput, PluginInitiativeCloseResult, PluginInitiativeDropInput, PluginInitiativeDropResult, PluginInitiativeReopenInput, PluginInitiativeReopenResult } from "./pluginCards.ts";
-import { ReviewAskRecord, ReviewAskSearchPeopleInput, ReviewAskSendInput, ReviewAskSuggestInput, ReviewAskThreadInput, ReviewerSuggestions } from "./reviewAsk.ts";
+import {
+  PluginBoardMoveInput,
+  PluginBoardMoveResult,
+  PluginDispatchReadiness,
+  PluginInitiativeCloseInput,
+  PluginInitiativeCloseResult,
+  PluginInitiativeDropInput,
+  PluginInitiativeDropResult,
+  PluginInitiativeReopenInput,
+  PluginInitiativeReopenResult,
+} from "./pluginCards.ts";
+import {
+  ReviewAskRecord,
+  ReviewAskSearchPeopleInput,
+  ReviewAskSendInput,
+  ReviewAskSuggestInput,
+  ReviewAskThreadInput,
+  ReviewerSuggestions,
+} from "./reviewAsk.ts";
 
-
-<<<<<<< ours
 const decodeSearchPeopleSuccess = Schema.decodeSync(
   WsRpcGroup.requests.get("reviewAsk.searchPeople")!.successSchema,
 );
@@ -53,11 +68,8 @@ if (threadRecapRpc === undefined) throw new Error(`${threadRecapMethod} is not r
 const decodeThreadRecapPayload = Schema.decodeUnknownSync(threadRecapRpc.payloadSchema);
 const decodeThreadRecapSuccess = Schema.decodeSync(threadRecapRpc.successSchema);
 const decodeThreadRecapError = Schema.decodeUnknownSync(threadRecapRpc.errorSchema);
-||||||| base
-=======
 const decodeAssetInput = Schema.decodeUnknownSync(AssetCreateUrlInput);
 const decodeAssetResult = Schema.decodeSync(AssetCreateUrlResult);
->>>>>>> theirs
 
 describe("WebSocket RPC contracts", () => {
   describe("accounts", () => {

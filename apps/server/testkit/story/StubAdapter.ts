@@ -22,7 +22,6 @@ import { CodexProviderCapabilities } from "../../src/orchestration-v2/Adapters/C
 import type { Calls } from "./Calls.ts";
 import { makeProviderSession, makeProviderThread } from "../PersistenceFixtures.ts";
 
-
 export interface StoryProviderConfig {
   readonly enabled?: boolean;
   readonly driver?: string;
@@ -39,13 +38,9 @@ export interface StoryProviderConfig {
   readonly scriptNativeTurnKept?: boolean;
   readonly supportsResumeTurn?: boolean;
   readonly reportsSteerAcceptance?: boolean;
-<<<<<<< ours
   /** The stub takes a prompt when its `startTurn` call succeeds, so an unanswered call has not. */
   readonly marksPromptHandoff?: true;
-||||||| base
-=======
   readonly reportsLaunchNoticeReads?: boolean;
->>>>>>> theirs
   readonly prefersMessageReferences?: boolean;
   readonly backgroundTasksEndWithProcess?: true;
   readonly rollbackKeepsBackgroundWork?: true;
@@ -200,12 +195,8 @@ export const make = (input: {
         prefersMessageReferences: input.config.prefersMessageReferences === true,
         supportsRestartSteerReceipts: () => driver === "codex",
         reportsSteerAcceptance: input.config.reportsSteerAcceptance === true,
-<<<<<<< ours
         ...(input.config.marksPromptHandoff === true ? { marksPromptHandoff: true } : {}),
-||||||| base
-=======
         reportsLaunchNoticeReads: input.config.reportsLaunchNoticeReads === true,
->>>>>>> theirs
         ...(input.config.backgroundTasksEndWithProcess === true
           ? { backgroundTasksEndWithProcess: true as const }
           : {}),
@@ -294,15 +285,9 @@ export const make = (input: {
             ),
             raw: turn,
           });
-<<<<<<< ours
           yield* turn.onPromptHandoff ?? Effect.void;
-          rememberTurn(turn, startedAt);
-||||||| base
-          rememberTurn(turn, startedAt);
-=======
           yield* command?.onSend ?? turn.onPromptOffer ?? Effect.void;
           rememberTurn(turn, startedAt, command !== undefined);
->>>>>>> theirs
         }),
         compactThread: Effect.fn("Story.StubAdapter.compactThread")(function* (turn) {
           const startedAt = yield* DateTime.now;

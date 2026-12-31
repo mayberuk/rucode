@@ -17,17 +17,12 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type { ProjectionRecordFilter } from "./ProjectionStore.ts";
 
-
-<<<<<<< ours
 // Both background workers are constructed before the coordinator layer is available.
 export class CoordinatorThread extends Context.Reference<{ read: Effect.Effect<ThreadId | null> }>(
   "t3/orchestration-v2/CoordinatorThread",
   { defaultValue: () => ({ read: Effect.succeed(null) }) },
 ) {}
 
-||||||| base
-=======
->>>>>>> theirs
 // Claude Code's idleCompaction defaults to 200K and won't go below 100K. Below
 // that a cold re-read is cheap, so compacting mostly loses context for little
 // saving.
@@ -35,11 +30,8 @@ const MIN_CONTEXT_TOKENS = COMPACTION_SUGGESTION_MIN_TOKENS;
 // Start this long before the cache expires: enough for the session to resume
 // and send the compaction while the cache is still warm.
 const LEAD_MS = 2 * 60_000;
-<<<<<<< ours
 // Long enough that a compaction does not land in the middle of a talk with Chief.
 const CHIEF_QUIET_MS = 30 * 60_000;
-||||||| base
-=======
 const CLAUDE_SESSION_CRON_TASK_PREFIX = "claude-session-cron:";
 
 // ScheduleWakeup and session crons live only in the Claude process without
@@ -81,7 +73,6 @@ export function isPromptCacheWarm(
   const endMs = promptCacheEndMs(latestTokenUsage(providerTurns, providerThreadId));
   return endMs !== null && nowMs < endMs;
 }
->>>>>>> theirs
 
 export type IdleCompactionRecords = Pick<
   OrchestrationV2ThreadProjection,
@@ -136,95 +127,36 @@ export function latestStartedRun<
     );
 }
 
-/**
- * Whether a server-sent compaction would be unwelcome: the thread is the coordinator, a subagent,
- * side chat or workflow step, is archived, settled or snoozed, waits on the user, or still has
- * background work.
- */
-export function compactionBlockedByThreadState(
-  {
-    thread,
-    runs,
-    providerThreads,
-    runtimeRequests,
-    turnItems,
-    contextTransfers,
-  }: Pick<
-    IdleCompactionRecords,
-    "thread" | "runs" | "providerThreads" | "runtimeRequests" | "turnItems" | "contextTransfers"
-  >,
-  latestRun: (typeof runs)[number],
-  nowMs: number,
-<<<<<<< ours
-  coordinatorThreadId: ThreadId | null,
-): boolean {
-  if (thread.id === coordinatorThreadId) return true;
-  if (!isListedThreadLineage(thread.lineage)) return true;
-  if (thread.deletedAt !== null || thread.archivedAt !== null) return true;
-  if (thread.settledAt !== null || thread.settledOverride === "settled") return true;
-||||||| base
-): {
-  readonly runId: (typeof runs)[number]["id"];
-  readonly startMs: number;
-  readonly endMs: number;
-} | null {
-  if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
-  if (thread.settledAt !== null || thread.settledOverride === "settled") return null;
-=======
-): {
-  readonly runId: (typeof runs)[number]["id"];
-  readonly startMs: number;
-  readonly endMs: number;
-  readonly hasNativeBackgroundWork: boolean;
-} | null {
-  if (thread.deletedAt !== null || thread.archivedAt !== null) return null;
-  if (thread.settledAt !== null || thread.settledOverride === "settled") return null;
->>>>>>> theirs
-  if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
-<<<<<<< ours
-    return true;
-  return (
-||||||| base
-    return null;
-  if (!isListedThreadLineage(thread.lineage)) return null;
-  // A removed or steered queued message leaves a cancelled run that never started.
-  const latestRun = runs
-    .filter((run) => run.status !== "cancelled" || run.startedAt !== null)
-    .reduce<(typeof runs)[number] | null>(
-      (latest, run) => (latest === null || run.ordinal > latest.ordinal ? run : latest),
-      null,
-    );
-  if (latestRun?.status !== "completed" || latestRun.completedAt === null) return null;
-  const message = messages.find((candidate) => candidate.id === latestRun.userMessageId);
-  // Never compact a compaction, so one idle spell compacts at most once.
-  if (message === undefined || message.text.trim().toLowerCase() === "/compact") return null;
-  if (
-=======
-    return null;
-  if (!isListedThreadLineage(thread.lineage)) return null;
-  // A removed or steered queued message leaves a cancelled run that never started.
-  const latestRun = runs
-    .filter((run) => run.status !== "cancelled" || run.startedAt !== null)
-    .reduce<(typeof runs)[number] | null>(
-      (latest, run) => (latest === null || run.ordinal > latest.ordinal ? run : latest),
-      null,
-    );
-  // A completed run that lost awaited background work waits for its restart-continuation note.
-  if (latestRun === null || runOutcome(latestRun) !== "completed" || latestRun.completedAt === null)
-    return null;
-  const message = messages.find((candidate) => candidate.id === latestRun.userMessageId);
-  // Never compact a compaction, so one idle spell compacts at most once.
-  if (message === undefined || message.text.trim().toLowerCase() === "/compact") return null;
-  // Delegated children report later as their own message, so they never count as native work.
-  const pendingNativeBackgroundWork = derivePendingBackgroundWork({
+type ThreadStateRecords = Pick<
+  IdleCompactionRecords,
+  "thread" | "runs" | "providerThreads" | "runtimeRequests" | "turnItems" | "contextTransfers"
+>;
+
+// Delegated children report later as their own message, so they never count as native work.
+const pendingNativeBackgroundWork = (
+  { thread, runs, providerThreads, turnItems }: ThreadStateRecords,
+  latestRun: IdleCompactionRecords["runs"][number],
+) =>
+  derivePendingBackgroundWork({
     latestRun,
     runs,
     providerThreads,
     turnItems: turnItems.filter((item) => item.type !== "subagent" || item.origin !== "app_owned"),
     activeProviderThreadId: thread.activeProviderThreadId,
   });
-  if (
->>>>>>> theirs
+
+function threadDeclinesCompaction(
+  { thread, runtimeRequests, contextTransfers }: ThreadStateRecords,
+  nowMs: number,
+  coordinatorThreadId: ThreadId | null,
+): boolean {
+  if (thread.id === coordinatorThreadId) return true;
+  if (!isListedThreadLineage(thread.lineage)) return true;
+  if (thread.deletedAt !== null || thread.archivedAt !== null) return true;
+  if (thread.settledAt !== null || thread.settledOverride === "settled") return true;
+  if (thread.snoozedUntil != null && DateTime.toEpochMillis(thread.snoozedUntil) > nowMs)
+    return true;
+  return (
     runtimeRequests.some((request) => request.status === "pending") ||
     // A pending merge-back belongs to the user's next message.
     contextTransfers.some(
@@ -232,66 +164,44 @@ export function compactionBlockedByThreadState(
         transfer.type === "merge_back" &&
         transfer.targetThreadId === thread.id &&
         transfer.status === "pending",
-    ) ||
-<<<<<<< ours
-    // Background work reports into the next turn; compaction would swallow it. A delegated
-    // child's result arrives later as its own message, so it does not count.
-    derivePendingBackgroundWork({
-      latestRun,
-      runs,
-      providerThreads,
-      turnItems: turnItems.filter(
-        (item) => item.type !== "subagent" || item.origin !== "app_owned",
-      ),
-      activeProviderThreadId: thread.activeProviderThreadId,
-    }).length > 0
+    )
+  );
+}
+
+/**
+ * Whether a server-sent compaction would be unwelcome: the thread is the coordinator, a subagent,
+ * side chat or workflow step, is archived, settled or snoozed, waits on the user, or still has
+ * background work. Any such work blocks here, as callers do not ask the session for owed wakes.
+ */
+export function compactionBlockedByThreadState(
+  records: ThreadStateRecords,
+  latestRun: IdleCompactionRecords["runs"][number],
+  nowMs: number,
+  coordinatorThreadId: ThreadId | null,
+): boolean {
+  return (
+    threadDeclinesCompaction(records, nowMs, coordinatorThreadId) ||
+    pendingNativeBackgroundWork(records, latestRun).length > 0
   );
 }
 
 /** The completed run a compaction would follow, when the thread and its session allow one. */
 function idleCompactionCandidate(
-  {
-    thread,
-    runs,
-    messages,
-    providerThreads,
-    providerTurns,
-    runtimeRequests,
-    turnItems,
-    contextTransfers,
-  }: IdleCompactionRecords,
+  records: IdleCompactionRecords,
   nowMs: number,
   coordinatorThreadId: ThreadId | null,
 ) {
+  const { thread, runs, messages, providerThreads, providerTurns } = records;
   const latestRun = latestStartedRun(runs);
-  if (latestRun?.status !== "completed" || latestRun.completedAt === null) return null;
+  // A completed run that lost awaited background work waits for its restart-continuation note.
+  if (latestRun === null || runOutcome(latestRun) !== "completed" || latestRun.completedAt === null)
+    return null;
   const message = messages.find((candidate) => candidate.id === latestRun.userMessageId);
   // Never compact a compaction, so one idle spell compacts at most once.
   if (message === undefined || message.text.trim().toLowerCase() === "/compact") return null;
-  if (
-    compactionBlockedByThreadState(
-      { thread, runs, providerThreads, runtimeRequests, turnItems, contextTransfers },
-      latestRun,
-      nowMs,
-      coordinatorThreadId,
-    )
-||||||| base
-    // Background work reports into the next turn; compaction would swallow it. A delegated
-    // child's result arrives later as its own message, so it does not count.
-    derivePendingBackgroundWork({
-      latestRun,
-      runs,
-      providerThreads,
-      turnItems: turnItems.filter(
-        (item) => item.type !== "subagent" || item.origin !== "app_owned",
-      ),
-      activeProviderThreadId: thread.activeProviderThreadId,
-    }).length > 0
-=======
-    pendingNativeBackgroundWork.some(blocksIdleCompaction)
->>>>>>> theirs
-  )
-    return null;
+  if (threadDeclinesCompaction(records, nowMs, coordinatorThreadId)) return null;
+  const nativeBackgroundWork = pendingNativeBackgroundWork(records, latestRun);
+  if (nativeBackgroundWork.some(blocksIdleCompaction)) return null;
   const providerThread = providerThreads.find(
     (candidate) => candidate.id === thread.activeProviderThreadId,
   );
@@ -305,19 +215,13 @@ function idleCompactionCandidate(
     latestRun.modelSelection.model !== thread.modelSelection.model
   )
     return null;
-<<<<<<< ours
-  const usages = providerTurns
-    .filter((turn) => turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined)
-    .map((turn) => turn.tokenUsage!)
-    .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
-  if ((usages[0]?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
-  // A request served fully from cache creates no cache entry and reports no
-  // TTL, but it still refreshes the cache, so the expiry is unknown (NaN).
-  const expiresAt = usages[0]?.promptCacheExpiresAt;
+  const usage = latestTokenUsage(providerTurns, providerThread.id);
+  if ((usage?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
   return {
     runId: latestRun.id,
     completedMs: DateTime.toEpochMillis(latestRun.completedAt),
-    cacheEndMs: expiresAt === undefined ? Number.NaN : Date.parse(expiresAt),
+    cacheEndMs: promptCacheEndMs(usage),
+    hasNativeBackgroundWork: nativeBackgroundWork.length > 0,
   };
 }
 
@@ -335,12 +239,13 @@ export function idleCompactionWindow(
   readonly runId: RunId;
   readonly startMs: number;
   readonly endMs: number;
+  readonly hasNativeBackgroundWork: boolean;
 } | null {
   const candidate = idleCompactionCandidate(records, nowMs, coordinatorThreadId);
   if (candidate === null) return null;
-  const { runId, cacheEndMs: endMs } = candidate;
-  if (!Number.isFinite(endMs) || nowMs >= endMs) return null;
-  return { runId, startMs: endMs - LEAD_MS, endMs };
+  const { runId, cacheEndMs: endMs, hasNativeBackgroundWork } = candidate;
+  if (endMs === null || nowMs >= endMs) return null;
+  return { runId, startMs: endMs - LEAD_MS, endMs, hasNativeBackgroundWork };
 }
 
 /**
@@ -352,7 +257,11 @@ export function chiefCompactionDueMs(
   records: IdleCompactionRecords,
   nowMs: number,
   coordinatorThreadId: ThreadId | null,
-): { readonly runId: RunId; readonly dueMs: number } | null {
+): {
+  readonly runId: RunId;
+  readonly dueMs: number;
+  readonly hasNativeBackgroundWork: boolean;
+} | null {
   const { openQuestions = [], possibleQuestionAt } = records.thread;
   if (openQuestions.length > 0 || possibleQuestionAt != null) return null;
   const candidate = idleCompactionCandidate(records, nowMs, coordinatorThreadId);
@@ -371,32 +280,11 @@ export function chiefCompactionDueMs(
   const quietDueMs = quietSinceMs + CHIEF_QUIET_MS;
   return {
     runId: candidate.runId,
-    dueMs: Number.isFinite(candidate.cacheEndMs)
-      ? Math.max(quietDueMs, candidate.cacheEndMs - LEAD_MS)
-      : quietDueMs,
-  };
-||||||| base
-  const usages = providerTurns
-    .filter((turn) => turn.providerThreadId === providerThread.id && turn.tokenUsage !== undefined)
-    .map((turn) => turn.tokenUsage!)
-    .toSorted((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt));
-  if ((usages[0]?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
-  // A request served fully from cache creates no cache entry and reports no
-  // TTL, but it still refreshes the cache. Treat it as unknown and skip.
-  const expiresAt = usages[0]?.promptCacheExpiresAt;
-  const endMs = expiresAt === undefined ? Number.NaN : Date.parse(expiresAt);
-  if (!Number.isFinite(endMs) || nowMs >= endMs) return null;
-  return { runId: latestRun.id, startMs: endMs - LEAD_MS, endMs };
-=======
-  const usage = latestTokenUsage(providerTurns, providerThread.id);
-  if ((usage?.usedTokens ?? 0) < MIN_CONTEXT_TOKENS) return null;
-  const endMs = promptCacheEndMs(usage);
-  if (endMs === null || nowMs >= endMs) return null;
-  return {
-    runId: latestRun.id,
-    startMs: endMs - LEAD_MS,
-    endMs,
-    hasNativeBackgroundWork: pendingNativeBackgroundWork.length > 0,
+    dueMs:
+      candidate.cacheEndMs === null
+        ? quietDueMs
+        : Math.max(quietDueMs, candidate.cacheEndMs - LEAD_MS),
+    hasNativeBackgroundWork: candidate.hasNativeBackgroundWork,
   };
 }
 
@@ -446,5 +334,4 @@ export function isStaleReturnCompaction(
   if (usage.usedTokens < MIN_CONTEXT_TOKENS) return true;
   const availableAt = resumeCompactionAvailableAtMs({ provider: "claudeAgent", ...usage });
   return availableAt !== null && nowMs < availableAt;
->>>>>>> theirs
 }

@@ -1,6 +1,13 @@
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import { ProviderThreadId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { type OrchestrationV2AppThread, type OrchestrationV2TurnItem, type OrchestrationV2Run, type OrchestrationV2ThreadProjection, OrchestrationV2ContextHandoff, type OrchestrationV2HistoricalMessage } from "@t3tools/contracts/orchestrationV2";
+import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
+  OrchestrationV2ContextHandoff,
+  type OrchestrationV2HistoricalMessage,
+} from "@t3tools/contracts/orchestrationV2";
 import type {
   ElementContextDetails,
   KnownComposerContextRecord,
@@ -37,8 +44,6 @@ import type {
   ProjectionStoreV2Shape,
   ProviderSwitchHistoryItem,
 } from "./ProjectionStore.ts";
-
-
 
 export class ContextHandoffPrepareError extends Schema.TaggedError<ContextHandoffPrepareError>()(
   "ContextHandoffPrepareError",
@@ -488,13 +493,13 @@ function withContextSources(
   return text === item.text ? item : { ...item, text };
 }
 
-<<<<<<< ours
 /** An item as a provider handoff carries it, or null when handoffs leave its kind out. */
 export function providerHandoffMessage(
   item: OrchestrationV2TurnItem,
   runsById: ReadonlyMap<RunId, OrchestrationV2Run>,
+  attachmentsDir: string,
 ): OrchestrationV2HistoricalMessage | null {
-  const message = historicalMessage(limitCommandOutput(withContextSources(item)));
+  const message = historicalMessage(limitCommandOutput(withContextSources(item, attachmentsDir)));
   if (message === null) return null;
   const run = item.runId === null ? undefined : runsById.get(item.runId);
   if (!run) return message;
@@ -507,8 +512,8 @@ export function providerHandoffMessage(
     runStatus: run.status,
     ...(usageLimitResume ? { usageLimitResume: true } : {}),
   };
-||||||| base
-=======
+}
+
 const ATTACHED_KINDS = {
   "review-comment": "Review comment",
   "preview-annotation": "Preview annotation",
@@ -616,7 +621,6 @@ export function pastedTextSources(
     if (path !== null) text += `\n[Pasted text: ${escapeHandoffJson({ path })}]`;
   }
   return text;
->>>>>>> theirs
 }
 
 const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffService.layer")(
@@ -820,45 +824,10 @@ const makeContextHandoffService = Effect.fn("orchestrationV2.ContextHandoffServi
       const selected = selectHistory({
         messages: input.items.flatMap((item) => {
           if ("skipped" in item || "unread" in item) return [];
-<<<<<<< ours
-          const message = providerHandoffMessage(item, runsById);
-          return message === null ? [] : [message];
-||||||| base
-          const message = historicalMessage(limitCommandOutput(withContextSources(item)));
-          if (message === null) return [];
-          const run = item.runId === null ? undefined : runsById.get(item.runId);
-          if (!run) return [message];
-          const usageLimitResume =
-            run.usageLimitContinuationOfRunId !== undefined &&
-            item.type === "user_message" &&
-            item.messageId === run.userMessageId;
-          return [
-            {
-              ...message,
-              runStatus: run.status,
-              ...(usageLimitResume ? { usageLimitResume: true } : {}),
-            },
-          ];
-=======
-          const message = historicalMessage(
-            limitCommandOutput(withContextSources(item, attachmentsDir)),
-          );
+          const message = providerHandoffMessage(item, runsById, attachmentsDir);
           if (message === null) return [];
           if (hasAttachedContext(item)) commented.set(item.id, item);
-          const run = item.runId === null ? undefined : runsById.get(item.runId);
-          if (!run) return [message];
-          const usageLimitResume =
-            run.usageLimitContinuationOfRunId !== undefined &&
-            item.type === "user_message" &&
-            item.messageId === run.userMessageId;
-          return [
-            {
-              ...message,
-              runStatus: run.status,
-              ...(usageLimitResume ? { usageLimitResume: true } : {}),
-            },
-          ];
->>>>>>> theirs
+          return [message];
         }),
         ...attachedFrom(commented, excerptChars),
         coverage,

@@ -34,7 +34,6 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import { forkParked } from "../serverActivation.ts";
 
-
 export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("provider-runtime.continue"),
@@ -592,7 +591,6 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         Effect.mapError((cause) => new EffectOutboxError({ operation, cause })),
       );
 
-<<<<<<< ours
     const reschedule = Effect.fnUntraced(
       function* (input: {
         readonly effectId: string;
@@ -632,8 +630,6 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           Effect.mapError((cause) => new EffectOutboxError({ operation, effectId, cause })),
         ),
     );
-||||||| base
-=======
     let lastClaimMs = 0;
     // Rows written later than now predate a clock set back. Restart each row's own delay from this
     // clock, or its thread waits until the old time comes around again.
@@ -652,7 +648,6 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
           updated_at = ${nowIso}
         WHERE status = 'pending' AND updated_at > ${nowIso}
       `;
->>>>>>> theirs
 
     const service: EffectOutboxV2Shape = {
       enqueue: Effect.fn("EffectOutbox.enqueue")(

@@ -6,7 +6,6 @@ import type {
   OrchestrationV2ThreadShell,
 } from "./orchestrationV2.ts";
 
-
 /**
  * Opt-in v1 shell wire compaction: omits documented default/derived fields and interns repeated
  * strings in `ids`. Changing an existing field's rule needs a new opt-in (`compactShell=2` / WS flag).
@@ -135,17 +134,13 @@ export const THREAD_SHELL_WIRE_POLICY = {
   tags: "keep",
   group: "keep",
   toolOverrides: "keep",
-<<<<<<< ours
   accountMode: "keep",
   accountChoice: "keep",
   accountChoiceAt: "keep",
   accountPool: "keep",
   acceptedCrossings: "keep",
   accountWait: "keep",
-||||||| base
-=======
   lastResultAt: "null",
->>>>>>> theirs
   lastVisitedAt: "null",
   opens: "null",
   titleRegeneration: "null",

@@ -36,7 +36,6 @@ import type { Step, Steps } from "./Step.ts";
 import * as StubAdapter from "./StubAdapter.ts";
 import { type CommandContext, projectionOf } from "./ThreadCommands.ts";
 
-
 /** Real time a step may take before the story fails with a report instead of hanging. */
 const STEP_TIMEOUT = "5 seconds";
 /**
@@ -55,18 +54,12 @@ export interface StoryOptions extends Pick<
 > {
   readonly name?: string;
   readonly defaultModel?: ModelSelection;
-<<<<<<< ours
   readonly settings?: {
     readonly backgroundCompactionEnabled?: boolean;
     readonly threadFactsEnabled?: boolean;
   };
-||||||| base
-  readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
-=======
-  readonly settings?: { readonly backgroundCompactionEnabled?: boolean };
   /** Effect types the story makes fail on purpose; any other failed effect fails the story. */
   readonly expectedFailedEffects?: ReadonlyArray<string>;
->>>>>>> theirs
 }
 
 export interface StoryRunner<Key extends string> {
@@ -220,23 +213,15 @@ const run = Effect.fn("Story.run")(function* (
       yield* Effect.yieldNow;
       if (!quiescence.isIdle()) return false;
     }
-<<<<<<< ours
-    const after = yield* eventSink.latestSequence().pipe(Effect.orDie);
-    return before === after && (serverDown || !(yield* claimable));
-||||||| base
-    const after = yield* eventSink.latestSequence().pipe(Effect.orDie);
-    return before === after && !(yield* claimable);
-=======
     return before === (yield* eventSink.latestSequence().pipe(Effect.orDie));
   });
   const quiet = Effect.gen(function* () {
-    return (yield* unchanged) && !(yield* claimable);
+    return (yield* unchanged) && (serverDown || !(yield* claimable));
   });
   /** Waits for running work only; due outbox effects stay unclaimed. */
   const idle = Effect.gen(function* () {
     do yield* quiescence.awaitIdle;
     while (!(yield* unchanged));
->>>>>>> theirs
   });
   /** Runs due outbox effects until each finished or parked on the provider and nothing is due. */
   const settle = Effect.gen(function* () {

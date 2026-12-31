@@ -22,7 +22,6 @@ import * as Schema from "effect/Schema";
 import { mSource, msg, type M } from "gt-i18n";
 import { sourceControlInstallHintText } from "./contractLabels.ts";
 
-
 export {
   isMonochromeSourceControlIcon,
   UNKNOWN_SOURCE_CONTROL_CLIENT,
@@ -189,7 +188,6 @@ export function sourceControlProviderSummary(
     msg`Could not verify ${{ provider: sourceControlProviderName(item.kind, item.label) }}. ${{ detail: detail ?? installHint }}`,
   );
 }
-<<<<<<< ours
 
 export type SourceControlHostSettings = NonNullable<SourceControlDefinition["settings"]>;
 
@@ -253,32 +251,3 @@ export function visibleSourceControlHostFields(
     );
   });
 }
-||||||| base
-
-export type SourceControlHostSettings = NonNullable<SourceControlDefinition["settings"]>;
-
-/** The fields a host declares, in its own order, with what its schema says about each. */
-export function sourceControlHostSettingsFields(settings: SourceControlHostSettings) {
-  const order = Schema.resolveAnnotations(settings)?.providerSettingsFormSchema?.order ?? [];
-  const position = (key: string) => (order.includes(key) ? order.indexOf(key) : order.length);
-  return Object.keys(settings.fields)
-    .sort((left, right) => position(left) - position(right))
-    .flatMap((key) => {
-      const field = settings.fields[key]!;
-      const annotations = Schema.resolveAnnotationsKey(field) ?? Schema.resolveAnnotations(field);
-      const form = annotations?.providerSettingsForm ?? {};
-      if (form.hidden) return [];
-      return [
-        {
-          key,
-          label: typeof annotations?.title === "string" ? annotations.title : key,
-          description:
-            typeof annotations?.description === "string" ? annotations.description : undefined,
-          placeholder: form.placeholder,
-          secret: form.control === "password",
-        },
-      ];
-    });
-}
-=======
->>>>>>> theirs

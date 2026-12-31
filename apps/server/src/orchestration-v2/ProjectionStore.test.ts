@@ -24,7 +24,17 @@ import {
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { type OrchestrationV2DelegatedFrom, type OrchestrationV2DomainEvent, type OrchestrationV2TurnItem, type OrchestrationV2ThreadHistoryPage, type OrchestrationV2ThreadShellSnapshot, isLiveSubagentShell, isListedThreadLineage, type OrchestrationV2AppThread, OrchestrationV2ThreadShellJson } from "@t3tools/contracts/orchestrationV2";
+import {
+  type OrchestrationV2DelegatedFrom,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2ThreadHistoryPage,
+  type OrchestrationV2ThreadShellSnapshot,
+  isLiveSubagentShell,
+  isListedThreadLineage,
+  type OrchestrationV2AppThread,
+  OrchestrationV2ThreadShellJson,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -83,9 +93,6 @@ import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { presentThreadShell } from "../../../../packages/client-runtime/src/state/models.ts";
 import { isThreadWorking } from "../../../../packages/client-runtime/src/state/threadInbox.ts";
-
-
-
 
 declare module "node:sqlite" {
   interface StatementSync {
@@ -3251,7 +3258,6 @@ it.effect("SQL projection keeps background thread updates out of updatedAt", () 
   backgroundThreadUpdatesKeepTimestamp.pipe(Effect.provide(layerTest)),
 );
 
-<<<<<<< ours
 it.effect.each([
   {
     description: "with a left-out list",
@@ -3464,8 +3470,8 @@ it.effect.each([
         [switchRecord],
       );
     }).pipe(Effect.provide(layerTest)),
-||||||| base
-=======
+);
+
 it.effect("lists as idle only the delegated children Stop has nothing to do for", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -3615,7 +3621,6 @@ it.effect("lists as idle only the delegated children Stop has nothing to do for"
       [childId("finished")],
     );
   }).pipe(Effect.provide(layerTest)),
->>>>>>> theirs
 );
 
 it.effect("stopping a settled thread's idle provider session keeps its updatedAt", () =>

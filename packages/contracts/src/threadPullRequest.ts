@@ -16,7 +16,6 @@ import {
   PullRequestState,
 } from "./pullRequest.ts";
 
-
 export const ThreadLinkedPullRequest = Schema.Struct({
   projectId: ProjectId,
   repository: TrimmedNonEmptyString,
@@ -92,7 +91,6 @@ export const ThreadPullRequestWatch = Schema.Struct({
   requestedAt: Schema.optional(IsoDateTime),
   headSha: Schema.NullOr(TrimmedNonEmptyString),
   failedChecks: Schema.Array(TrimmedNonEmptyString),
-<<<<<<< ours
   endedWithNews: Schema.optional(Schema.Literal(true)),
   failedRuns: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
   checksRound: Schema.optional(NonNegativeInt),
@@ -105,11 +103,8 @@ export const ThreadPullRequestWatch = Schema.Struct({
   ),
   conflictRound: Schema.optional(NonNegativeInt),
   rebaseRound: Schema.optional(NonNegativeInt),
-||||||| base
-=======
   /** Attempt IDs in failedChecks order, when the host identifies individual attempts. */
   failedAttemptIds: Schema.optional(Schema.Array(Schema.NullOr(TrimmedNonEmptyString))),
->>>>>>> theirs
   passed: Schema.Boolean,
   passedChecks: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
@@ -154,7 +149,6 @@ export const ThreadPullRequestWatch = Schema.Struct({
    * watch keep its thread waiting; absent on watches not read since it existed.
    */
   checksPending: Schema.optional(Schema.Boolean),
-<<<<<<< ours
   /** The unfinished checks as last read and since when; `told` once that wait was news. */
   quietChecks: Schema.optional(
     Schema.Struct({
@@ -163,14 +157,11 @@ export const ThreadPullRequestWatch = Schema.Struct({
       told: Schema.optional(Schema.Boolean),
     }),
   ),
-||||||| base
-=======
   /**
    * Checks were running before a push, so none showing up on the new head is news on any host.
    * Unset once a check shows up or the agent is told.
    */
   checksExpected: Schema.optional(Schema.Boolean),
->>>>>>> theirs
   /** When a push cleared the checks answer, until the host catches up. */
   pushedAt: Schema.optional(IsoDateTime),
   /** How long the watch holds its thread. Absent means until every check finished. */

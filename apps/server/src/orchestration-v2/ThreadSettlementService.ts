@@ -55,9 +55,14 @@ import { QUIET_AFTER_MS, QUIET_SYNC_INTERVAL_MS } from "./PullRequestSyncReactor
 import * as SqlClient from "effect/sql/SqlClient";
 import { LaunchFence } from "../launchFence/LaunchFence.ts";
 import { CoordinatorThread } from "./IdleCompaction.ts";
-import { AGENT_THREAD_QUIET_MS, idleSettlementCommandId, isIdleSettlementCommandId, landedWithinQuietPeriod, settlementKind } from "./idleSettlement.ts";
+import {
+  AGENT_THREAD_QUIET_MS,
+  idleSettlementCommandId,
+  isIdleSettlementCommandId,
+  landedWithinQuietPeriod,
+  settlementKind,
+} from "./idleSettlement.ts";
 import { SettlementHolds } from "./SettlementHolds.ts";
-
 
 type SettlementPullRequest = Pick<ThreadPullRequestSnapshot, "state" | "closedAt" | "mergedAt"> & {
   readonly key?: string;
@@ -291,14 +296,10 @@ export function isAutoSettlementCandidate(
   }
   if (thread.pinnedAt != null || thread.autoSettleDisabledAt != null) return false;
   if (thread.pendingRuntimeRequest !== null) return false;
-<<<<<<< ours
   if (thread.possibleQuestionAt != null) return false;
-||||||| base
-=======
   // Blocked tool calls wait until the user has seen them. A delegated thread's outcome goes to
   // its parent instead.
   if (thread.hasUnseenPermissionDenial === true && !isDelegatedAppThread(thread)) return false;
->>>>>>> theirs
   // A guest is waiting on the owner; settling would hide the Request.
   if ((thread.pendingGuestMessageCount ?? 0) > 0) return false;
   if (thread.activityRunStatus != null) return false;

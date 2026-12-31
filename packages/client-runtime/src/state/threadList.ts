@@ -24,14 +24,18 @@ import {
 } from "./threadSearch.ts";
 import { adjacentGroupMembers, placePinnedGroups } from "./threadGroups.ts";
 import { effectiveSnoozed } from "./threadSettled.ts";
-import { isShownUnderParent, movedThreadCopyKeys, type CoordinatedThreadFields, isLeftToCoordinator } from "./threadShell.ts";
+import {
+  isShownUnderParent,
+  movedThreadCopyKeys,
+  type CoordinatedThreadFields,
+  isLeftToCoordinator,
+} from "./threadShell.ts";
 import {
   sortActiveThreadsByOrderKey,
   sortPinnedThreadsByOrderKey,
   sortSettledThreads,
   type SettledThreadTimestampInput,
 } from "./threadSort.ts";
-
 
 export const THREAD_LIST_SETTLED_INITIAL_COUNT = 10;
 export const THREAD_LIST_SETTLED_PAGE_COUNT = 25;
@@ -41,24 +45,12 @@ export type ThreadListSection = "pinned" | "active" | "working" | "snoozed" | "s
 export type VisibleThreadListThread = Pick<
   EnvironmentThreadShell,
   "archivedAt" | "environmentId" | "id" | "lineage"
-<<<<<<< ours
 > &
   CoordinatedThreadFields & {
     readonly projectId: string;
     readonly handoff?: EnvironmentThreadShell["handoff"];
+    readonly movedFrom?: EnvironmentThreadShell["movedFrom"];
   };
-||||||| base
-> & {
-  readonly projectId: string;
-  readonly handoff?: EnvironmentThreadShell["handoff"];
-};
-=======
-> & {
-  readonly projectId: string;
-  readonly handoff?: EnvironmentThreadShell["handoff"];
-  readonly movedFrom?: EnvironmentThreadShell["movedFrom"];
-};
->>>>>>> theirs
 
 export interface FilterVisibleThreadListOptions {
   readonly environmentId?: EnvironmentId | null | undefined;

@@ -43,17 +43,9 @@ const RECENT_USER_MESSAGES = 20;
 
 /**
  * Sends `/compact` to an idle Claude thread shortly before its prompt cache expires, or right
-<<<<<<< ours
- * away when its scheduled task fires again after expiry (Codex's cache never expires). Chief
- * follows `chiefCompactionDueMs` instead, whatever the setting says. Timers live in memory, so a
- * restart skips compactions still waiting, except Chief's.
-||||||| base
- * away when its scheduled task fires again after expiry (Codex's cache never expires). Timers
- * live in memory, so a restart skips compactions still waiting.
-=======
  * away after a scheduled run when the next task to continue it runs after expiry (Codex's cache
- * never expires). Timers live in memory, so a restart skips compactions still waiting.
->>>>>>> theirs
+ * never expires). Chief follows `chiefCompactionDueMs` instead, whatever the setting says. Timers
+ * live in memory, so a restart skips compactions still waiting, except Chief's.
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -112,18 +104,11 @@ export const make = Effect.gen(function* () {
           )
         )
           return;
-<<<<<<< ours
-        const nextRunMs = isChief ? null : yield* nextScheduledRunMs(threadId, run.userMessageId);
-        if (!isChief && mode !== "beforeCacheExpires" && nextRunMs === null) return;
-||||||| base
-        const nextRunMs = yield* nextScheduledRunMs(threadId, run.userMessageId);
-        if (mode !== "beforeCacheExpires" && nextRunMs === null) return;
-=======
-        const scheduled = run.freshContext
-          ? null
-          : yield* scheduledContinuation(threadId, run.userMessageId);
-        if (mode !== "beforeCacheExpires" && scheduled === null) return;
->>>>>>> theirs
+        const scheduled =
+          isChief || run.freshContext
+            ? null
+            : yield* scheduledContinuation(threadId, run.userMessageId);
+        if (!isChief && mode !== "beforeCacheExpires" && scheduled === null) return;
         const activeProviderThreadIds =
           thread.activeProviderThreadId === null ? [] : [thread.activeProviderThreadId];
         const records = yield* projections.getThreadRecords(
@@ -158,17 +143,9 @@ export const make = Effect.gen(function* () {
           resolveLaunchInstance(current, records.thread).instanceId,
         );
         if (
-<<<<<<< ours
           (!isChief &&
             (recordsMode === "off" ||
-              (recordsMode !== "beforeCacheExpires" && nextRunMs === null))) ||
-||||||| base
-          recordsMode === "off" ||
-          (recordsMode !== "beforeCacheExpires" && nextRunMs === null) ||
-=======
-          recordsMode === "off" ||
-          (recordsMode !== "beforeCacheExpires" && scheduled === null) ||
->>>>>>> theirs
+              (recordsMode !== "beforeCacheExpires" && scheduled === null))) ||
           !resolveProjectProviderInstanceEnabled(
             current,
             records.thread.projectId,
@@ -183,9 +160,9 @@ export const make = Effect.gen(function* () {
           continue;
         }
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
-<<<<<<< ours
         /** After this a compaction is no longer wanted; Chief's never lapses. */
         let closesAtMs = Number.POSITIVE_INFINITY;
+        let hasNativeBackgroundWork = false;
         if (isChief) {
           // The person may have written since the run, without that message starting one.
           const { messages } = yield* projections.getThreadRecords(threadId, ["messages"], {
@@ -198,6 +175,7 @@ export const make = Effect.gen(function* () {
             yield* coordinator.read,
           );
           if (due?.runId !== run.id) return;
+          hasNativeBackgroundWork = due.hasNativeBackgroundWork;
           if (nowMs < due.dueMs) {
             yield* Effect.sleep(Duration.millis(due.dueMs - nowMs));
             continue;
@@ -205,43 +183,25 @@ export const make = Effect.gen(function* () {
         } else {
           const window = idleCompactionWindow(records, nowMs, yield* coordinator.read);
           if (window?.runId !== run.id) return;
-          // The next scheduled run would miss the cache, so compact while it is warm.
-          const compactNow = nextRunMs !== null && nextRunMs > window.endMs;
+          hasNativeBackgroundWork = window.hasNativeBackgroundWork;
+          // The next scheduled run would miss the cache, so compact while it is warm, unless
+          // this run's own native background work is still running.
+          let compactNow =
+            scheduled !== null &&
+            (scheduled.nextRunMs === null || scheduled.nextRunMs > window.endMs) &&
+            !window.hasNativeBackgroundWork;
+          if (compactNow) {
+            // Another task may still reuse the warm cache, or be the only one left to continue.
+            const { tasks } = yield* scheduledTasks.list();
+            const nextRuns = tasks.flatMap((task) => nextRunInThreadMs(task, threadId) ?? []);
+            compactNow = nextRuns.length > 0 && nextRuns.every((runMs) => runMs > window.endMs);
+          }
           if (!compactNow && recordsMode !== "beforeCacheExpires") return;
           if (!compactNow && nowMs < window.startMs) {
             yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
             continue;
           }
           closesAtMs = window.endMs;
-||||||| base
-        const window = idleCompactionWindow(records, nowMs);
-        if (window?.runId !== run.id) return;
-        // The next scheduled run would miss the cache, so compact while it is warm.
-        const compactNow = nextRunMs !== null && nextRunMs > window.endMs;
-        if (!compactNow && recordsMode !== "beforeCacheExpires") return;
-        if (!compactNow && nowMs < window.startMs) {
-          yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
-          continue;
-=======
-        const window = idleCompactionWindow(records, nowMs);
-        if (window?.runId !== run.id) return;
-        // The next scheduled run would miss the cache, so compact while it is warm, unless
-        // this run's own native background work is still running.
-        let compactNow =
-          scheduled !== null &&
-          (scheduled.nextRunMs === null || scheduled.nextRunMs > window.endMs) &&
-          !window.hasNativeBackgroundWork;
-        if (compactNow) {
-          // Another task may still reuse the warm cache, or be the only one left to continue.
-          const { tasks } = yield* scheduledTasks.list();
-          const nextRuns = tasks.flatMap((task) => nextRunInThreadMs(task, threadId) ?? []);
-          compactNow = nextRuns.length > 0 && nextRuns.every((runMs) => runMs > window.endMs);
-        }
-        if (!compactNow && recordsMode !== "beforeCacheExpires") return;
-        if (!compactNow && nowMs < window.startMs) {
-          yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
-          continue;
->>>>>>> theirs
         }
         // Dispatch treats the run as busy until its turn-end capture commits, and that commit
         // reports the run again, with its checkpoint, before the capture effect settles.
@@ -260,7 +220,7 @@ export const make = Effect.gen(function* () {
           if (Option.isNone(waited) || waited.value) continue;
         }
         // An owed wake is about to start its own run; a /compact now would get ahead of it.
-        if (window.hasNativeBackgroundWork) {
+        if (hasNativeBackgroundWork) {
           const providerThread = records.providerThreads.find(
             (candidate) => candidate.id === records.thread.activeProviderThreadId,
           );

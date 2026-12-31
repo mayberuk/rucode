@@ -99,9 +99,18 @@ import {
   ToolActivitySource,
 } from "./providerRuntime.ts";
 import { ThreadTokenUsageSnapshot } from "./providerRuntime.ts";
-import { AccountRunWait, AccountSwitchRecord, AccountSwitchTrigger, CrossingAnswer, ThreadAccountChoice, ThreadAccountMode, ThreadCrossingAcceptance, ThreadPoolChoice, threadAccountChoice } from "./accountSwitching.ts";
+import {
+  AccountRunWait,
+  AccountSwitchRecord,
+  AccountSwitchTrigger,
+  CrossingAnswer,
+  ThreadAccountChoice,
+  ThreadAccountMode,
+  ThreadCrossingAcceptance,
+  ThreadPoolChoice,
+  threadAccountChoice,
+} from "./accountSwitching.ts";
 import { AccountKey, AccountPoolKey } from "./accounts.ts";
-
 
 export const OrchestrationV2Actor = Schema.Literals(["user", "agent", "system"]);
 export type OrchestrationV2Actor = typeof OrchestrationV2Actor.Type;
@@ -205,7 +214,6 @@ export const OrchestrationV2ThreadReference = Schema.Struct({
 });
 export type OrchestrationV2ThreadReference = typeof OrchestrationV2ThreadReference.Type;
 
-<<<<<<< ours
 /** `coordinates` says the launching thread is a linked environment's coordinator. */
 export const OrchestrationV2LaunchedFrom = Schema.Struct({
   ...OrchestrationV2ThreadReference.fields,
@@ -224,15 +232,13 @@ export const OrchestrationV2FollowedFrom = Schema.Struct({
   name: Schema.String.check(Schema.isMaxLength(200)),
   runs: Schema.Boolean,
 });
-||||||| base
-=======
+
 /** The thread in a linked environment that moved here and continues as this one. */
 export const OrchestrationV2MovedFrom = Schema.Struct({
   environmentId: EnvironmentId,
   threadId: ThreadId,
 });
 export type OrchestrationV2MovedFrom = typeof OrchestrationV2MovedFrom.Type;
->>>>>>> theirs
 
 /**
  * The workflow run a thread is an agent step of, with the step's name. `environmentId` is where
@@ -807,7 +813,6 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
-<<<<<<< ours
   accountMode: Schema.optional(ThreadAccountMode),
   accountChoice: Schema.optional(ThreadAccountChoice),
   accountPool: Schema.optional(ThreadPoolChoice),
@@ -832,11 +837,8 @@ export const OrchestrationV2AppThread = Schema.Struct({
    * `providerInstanceId`'s. Absent: that instance's own settings.
    */
   launchInstanceId: Schema.optional(ProviderInstanceId),
-||||||| base
-=======
   /** When the last result before the latest quiet scheduled runs came in. Read only while `latestRunQuiet`. */
   lastResultAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
->>>>>>> theirs
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -3284,7 +3286,6 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
-<<<<<<< ours
   accountMode: Schema.optional(ThreadAccountMode),
   accountChoice: Schema.optional(ThreadAccountChoice),
   /** When a picked account was chosen: a removal from the pool older than this does not end it. */
@@ -3292,11 +3293,8 @@ export const OrchestrationV2ThreadShell = Schema.Struct({
   accountPool: Schema.optional(ThreadPoolChoice),
   acceptedCrossings: Schema.optional(Schema.Array(ThreadCrossingAcceptance)),
   accountWait: Schema.optional(AccountRunWait),
-||||||| base
-=======
   /** The result a quiet latest run leaves unread. Absent from older servers. */
   lastResultAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
->>>>>>> theirs
   lastVisitedAt: Schema.optional(Schema.NullOr(Schema.DateTimeUtc)),
   opens: Schema.optional(LenientThreadOpens),
   titleRegeneration: Schema.optional(
@@ -3409,17 +3407,13 @@ export const OrchestrationV2ThreadShellPatch = Schema.Struct({
   tags: OrchestrationV2ThreadShell.fields.tags,
   group: OrchestrationV2ThreadShell.fields.group,
   toolOverrides: OrchestrationV2ThreadShell.fields.toolOverrides,
-<<<<<<< ours
   accountMode: OrchestrationV2ThreadShell.fields.accountMode,
   accountChoice: OrchestrationV2ThreadShell.fields.accountChoice,
   accountChoiceAt: OrchestrationV2ThreadShell.fields.accountChoiceAt,
   accountPool: OrchestrationV2ThreadShell.fields.accountPool,
   acceptedCrossings: OrchestrationV2ThreadShell.fields.acceptedCrossings,
   accountWait: OrchestrationV2ThreadShell.fields.accountWait,
-||||||| base
-=======
   lastResultAt: OrchestrationV2ThreadShell.fields.lastResultAt,
->>>>>>> theirs
   lastVisitedAt: OrchestrationV2ThreadShell.fields.lastVisitedAt,
   opens: OrchestrationV2ThreadShell.fields.opens,
   titleRegeneration: OrchestrationV2ThreadShell.fields.titleRegeneration,

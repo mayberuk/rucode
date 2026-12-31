@@ -34,7 +34,6 @@ import type * as Orchestrator from "../../src/orchestration-v2/Orchestrator.ts";
 import { clip } from "./Match.ts";
 import { StepFailed } from "./Report.ts";
 
-
 export interface CommandContext {
   readonly orchestrator: Orchestrator.OrchestratorV2["Service"];
   readonly defaultModel: ModelSelection;
@@ -905,14 +904,8 @@ export const Thread = {
       readonly worktreePath?: string | null;
       readonly expectedWorktreePath?: string | null;
       readonly expectedEmpty?: boolean;
-<<<<<<< ours
-      readonly continuation?: { readonly text: string } | "resume";
-      readonly closeLongChatNotice?: true;
-||||||| base
-      readonly continuation?: { readonly text: string } | "resume";
-=======
       readonly continuation?: "resume";
->>>>>>> theirs
+      readonly closeLongChatNotice?: true;
     },
   ): CommandBuilder => ({
     _tag: "CommandBuilder",

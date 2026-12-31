@@ -17,153 +17,37 @@ import { scanRawHtmlAnchors } from "./markdownRawHtmlAnchors.ts";
 import { remarkKeepWindowsPaths } from "./markdownWindowsPaths.ts";
 import { parseUrl, httpOrigin } from "./url.ts";
 
-
 export const THREAD_LINK_PROTOCOL = "t3-thread";
 const V1_PREFIX = `${THREAD_LINK_PROTOCOL}://v1/`;
 const V2_PREFIX = `${THREAD_LINK_PROTOCOL}://v2/`;
 const LEGACY_HOSTED_ORIGIN = new URL(DEFAULT_HOSTED_APP_URL).origin;
 const HOSTED_SEGMENT = "[A-Za-z0-9_%-]+(?:\\.+[A-Za-z0-9_%-]+)*";
-<<<<<<< ours
-const THREAD_HREF = String.raw`t3-thread:\/\/v[12]\/`;
-// Unescaped brackets end a label, so consecutive unclosed brackets cannot restart a long scan.
-// Code spans and autolinks bind tighter than brackets, so a label holding ` or < is left to the parser.
-const LABEL = String.raw`(?:\\[^\n]|[^\\[\]\n<\`])*`;
-const FLAT_LABEL = new RegExp(`^${LABEL}$`);
-const LIST_MARKERS = String.raw`(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*`;
-const QUOTE_PREFIX = new RegExp(String.raw`^([ \t]*${LIST_MARKERS})(>(?:[ \t]*>)+)`, "gm");
-// Move inter-marker spacing before the quote so fence depth matches and offsets stay intact. A label
-// may span \r or U+2028, which multiline `^` follows, so labels and output are read from the original.
-const threadLinkSource = (markdown: string) =>
-  markdown.replace(QUOTE_PREFIX, (_source, indent: string, quote: string) => {
-    const markers = quote.replace(/[ \t]/g, "");
-    return indent + " ".repeat(quote.length - markers.length) + markers;
-  });
-// CommonMark fences start on their own line (optional blockquotes, indentation, or list markers)
-// and close on a line with at least as many of the same marker; backtick info strings hold no `.
-// Quote markers are compared from the first `>`, so lines may indent them differently.
-// Space after the markers is matched only after a `>`: two adjacent `[ \t]*` backtrack quadratically.
-const AFTER_QUOTE = String.raw`(?:(?<=>)[ \t]*)?`;
-const OPENER_LIST_MARKERS = String.raw`(?:(?:[-*+]|\d{1,9}[.)])[ \t]{1,4}(?![ \t]))*`;
-const fencedCode = (char: "`" | "~", name: string) => {
-  const bq = `${name}Bq`;
-  const info = char === "`" ? "[^`\\r\\n]*" : "[^\\r\\n]*";
-  const closer = String.raw`[ \t]*\k<${bq}>${AFTER_QUOTE}\k<${name}>${char}*(?!${char})[ \t]*\r?$`;
-  return String.raw`^[ \t]*${OPENER_LIST_MARKERS}(?<${bq}>(?:>(?:[ \t]*>)*)?)(?:(?<=>)[ \t]{0,4}(?![ \t])${OPENER_LIST_MARKERS})?(?<${name}>${char}{3,}(?!${char}))${info}(?=\r?$)(?:(?:\r\n?|\n)(?!${closer})[ \t]*\k<${bq}>[^\r\n]*)*(?:(?:\r\n?|\n)${closer})?`;
-};
-// A code span may wrap lines until its paragraph ends: a blank line, heading, list item, fence, rule,
-// setext underline, or deeper blockquote.
-const SPAN_BREAK_LINE =
-  /[ \t>]*(?:\r?$|#{1,6}(?:[ \t]|\r?$)|(?:[-*+]|\d{1,9}[.)])[ \t]|`{3,}[^`\r\n]*\r?$|~{3,})/my;
-const LINE_PREFIX = /([ \t]*)(>|(?:[-*+]|\d{1,9}[.)])[ \t]+)?/y;
-const THEMATIC_BREAK = /^(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\r?$/;
-const SETEXT_UNDERLINE = /^(?:-+|=+)[ \t]*\r?$/;
-// Earlier alternatives claim text so later ones cannot match inside it: an escaped character opens
-// nothing, code is literal, and a link to anywhere else keeps a thread URL in its label or href.
-const ESCAPED_CHARACTER = String.raw`\\[!-/:-@[-\`{-~]`;
-const LABEL_MARKER = new RegExp(String.raw`${ESCAPED_CHARACTER}|[[\]\n<\`]`, "g");
-// A labeled link's destination may be angle-bracketed, as CommonMark allows: [label](<href>).
-const DESTINATION_PADDING = String.raw`[ \t]*(?:(?:\r\n?|\n)[ \t]*)?`;
-const DESTINATION_END = String.raw`${DESTINATION_PADDING}\)`;
-const PADDED_DESTINATION_END = new RegExp(`^${DESTINATION_END}`);
-const TITLE_BREAK = String.raw`(?:\r\n?|\n)(?![ \t]*(?:\r|\n))`;
-const titleChars = (forbidden: string) =>
-  String.raw`(?:\\(?:[^\r\n]|(?=\r|\n))|[^${forbidden}\\\r\n]|${TITLE_BREAK})*`;
-const LINK_TITLE = String.raw`(?:"${titleChars('"')}"|'${titleChars("'")}'|\(${titleChars("()")}\))`;
-const TITLE_SEPARATOR = String.raw`(?=[ \t\r\n])${DESTINATION_PADDING}`;
-const LINK_TITLE_END = new RegExp(`^${TITLE_SEPARATOR}${LINK_TITLE}${DESTINATION_END}`);
-||||||| base
-const HOSTED_LINK = `${HOSTED_PREFIX.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
-const THREAD_HREF = String.raw`t3-thread:\/\/v[12]\/`;
-// Unescaped brackets end a label, so consecutive unclosed brackets cannot restart a long scan.
-// Code spans and autolinks bind tighter than brackets, so a label holding ` or < is left to the parser.
-const LABEL = String.raw`(?:\\[^\n]|[^\\[\]\n<\`])*`;
-const FLAT_LABEL = new RegExp(`^${LABEL}$`);
-const LIST_MARKERS = String.raw`(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*`;
-const QUOTE_PREFIX = new RegExp(String.raw`^([ \t]*${LIST_MARKERS})(>(?:[ \t]*>)+)`, "gm");
-// Move inter-marker spacing before the quote so fence depth matches and offsets stay intact. A label
-// may span \r or U+2028, which multiline `^` follows, so labels and output are read from the original.
-const threadLinkSource = (markdown: string) =>
-  markdown.replace(QUOTE_PREFIX, (_source, indent: string, quote: string) => {
-    const markers = quote.replace(/[ \t]/g, "");
-    return indent + " ".repeat(quote.length - markers.length) + markers;
-  });
-// CommonMark fences start on their own line (optional blockquotes, indentation, or list markers)
-// and close on a line with at least as many of the same marker; backtick info strings hold no `.
-// Quote markers are compared from the first `>`, so lines may indent them differently.
-// Space after the markers is matched only after a `>`: two adjacent `[ \t]*` backtrack quadratically.
-const AFTER_QUOTE = String.raw`(?:(?<=>)[ \t]*)?`;
-const OPENER_LIST_MARKERS = String.raw`(?:(?:[-*+]|\d{1,9}[.)])[ \t]{1,4}(?![ \t]))*`;
-const fencedCode = (char: "`" | "~", name: string) => {
-  const bq = `${name}Bq`;
-  const info = char === "`" ? "[^`\\r\\n]*" : "[^\\r\\n]*";
-  const closer = String.raw`[ \t]*\k<${bq}>${AFTER_QUOTE}\k<${name}>${char}*(?!${char})[ \t]*\r?$`;
-  return String.raw`^[ \t]*${OPENER_LIST_MARKERS}(?<${bq}>(?:>(?:[ \t]*>)*)?)(?:(?<=>)[ \t]{0,4}(?![ \t])${OPENER_LIST_MARKERS})?(?<${name}>${char}{3,}(?!${char}))${info}(?=\r?$)(?:(?:\r\n?|\n)(?!${closer})[ \t]*\k<${bq}>[^\r\n]*)*(?:(?:\r\n?|\n)${closer})?`;
-};
-// A code span may wrap lines until its paragraph ends: a blank line, heading, list item, fence, rule,
-// setext underline, or deeper blockquote.
-const SPAN_BREAK_LINE =
-  /[ \t>]*(?:\r?$|#{1,6}(?:[ \t]|\r?$)|(?:[-*+]|\d{1,9}[.)])[ \t]|`{3,}[^`\r\n]*\r?$|~{3,})/my;
-const LINE_PREFIX = /([ \t]*)(>|(?:[-*+]|\d{1,9}[.)])[ \t]+)?/y;
-const THEMATIC_BREAK = /^(?:(?:-[ \t]*){3,}|(?:\*[ \t]*){3,}|(?:_[ \t]*){3,})\r?$/;
-const SETEXT_UNDERLINE = /^(?:-+|=+)[ \t]*\r?$/;
-// Earlier alternatives claim text so later ones cannot match inside it: an escaped character opens
-// nothing, code is literal, and a link to anywhere else keeps a thread URL in its label or href.
-const ESCAPED_CHARACTER = String.raw`\\[!-/:-@[-\`{-~]`;
-const LABEL_MARKER = new RegExp(String.raw`${ESCAPED_CHARACTER}|[[\]\n<\`]`, "g");
-// A labeled link's destination may be angle-bracketed, as CommonMark allows: [label](<href>).
-const DESTINATION_PADDING = String.raw`[ \t]*(?:(?:\r\n?|\n)[ \t]*)?`;
-const DESTINATION_END = String.raw`${DESTINATION_PADDING}\)`;
-const PADDED_DESTINATION_END = new RegExp(`^${DESTINATION_END}`);
-const THREAD_DESTINATION = String.raw`(?:(?:<(?<angleHref>${THREAD_HREF}[^\s<>]+|${HOSTED_LINK})>|(?<href>${HOSTED_LINK}))${DESTINATION_END}|(?<customHref>${THREAD_HREF}))`;
-const PARSED_THREAD_DESTINATION = new RegExp(`^${THREAD_DESTINATION}`);
-const TITLE_BREAK = String.raw`(?:\r\n?|\n)(?![ \t]*(?:\r|\n))`;
-const titleChars = (forbidden: string) =>
-  String.raw`(?:\\(?:[^\r\n]|(?=\r|\n))|[^${forbidden}\\\r\n]|${TITLE_BREAK})*`;
-const LINK_TITLE = String.raw`(?:"${titleChars('"')}"|'${titleChars("'")}'|\(${titleChars("()")}\))`;
-const TITLE_SEPARATOR = String.raw`(?=[ \t\r\n])${DESTINATION_PADDING}`;
-const LINK_TITLE_END = new RegExp(`^${TITLE_SEPARATOR}${LINK_TITLE}${DESTINATION_END}`);
-=======
-const HOSTED_LINK = `${HOSTED_PREFIX.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")}${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
->>>>>>> theirs
 // GFM autolinks drop these after a URL, so a `?` followed only by them ends a sentence.
-<<<<<<< ours
-const TRAILING_PUNCTUATION = String.raw`?!.,:;*_~'")`;
+const TRAILING_PUNCTUATION = String.raw`[?!.,:;*_~'")]`;
+// A redirect target belongs to the surrounding URL. Do not shorten an unrecognized URL
+// to a thread ID just because its first characters match one.
+const BARE_START = /(?<![A-Za-z0-9%/?#=&@+<\\-])(?<![\]/?#=&\\]\()/y;
+const BARE_END = String.raw`(?!(?:\\?${TRAILING_PUNCTUATION}|&[A-Za-z]+;)*(?:[\w%/#+=@$(-]|\\(?!${TRAILING_PUNCTUATION})|&(?![A-Za-z]+;)))`;
+// Custom IDs can contain colons and thread IDs can span path segments. Keep sentence punctuation out.
+const CUSTOM_SEGMENT = "[A-Za-z0-9_%-]+(?:[.:]+[A-Za-z0-9_%-]+)*";
+const CUSTOM_LINK = String.raw`${THREAD_LINK_PROTOCOL}://(?:v1/|v2/${CUSTOM_SEGMENT}/)${CUSTOM_SEGMENT}(?:/${CUSTOM_SEGMENT})*`;
+const WHOLE_CUSTOM_LINK = new RegExp(`^${CUSTOM_LINK}$`);
+const BARE_CUSTOM_LINK = new RegExp(`${BARE_START.source}${CUSTOM_LINK}${BARE_END}`, "g");
 
 interface HostedLinkPatterns {
   readonly prefixes: ReadonlyArray<string>;
-  readonly parsedThreadDestination: RegExp;
-  readonly threadLinkSource: string;
-  readonly threadLinkOutsideCodeSource: string;
+  readonly autolink: RegExp;
+  readonly bareLink: RegExp;
 }
 
 function buildHostedLinkPatterns(origins: ReadonlyArray<string>): HostedLinkPatterns {
   const prefixes = origins.map((origin) => `${origin}/threads/`);
   const escapedPrefixes = prefixes.map((prefix) => prefix.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"));
   const hostedLink = `(?:${escapedPrefixes.join("|")})${HOSTED_SEGMENT}/${HOSTED_SEGMENT}`;
-  const threadDestination = String.raw`(?:(?:<(?<angleHref>${THREAD_HREF}[^\s<>]+|${hostedLink})>|(?<href>${hostedLink}))${DESTINATION_END}|(?<customHref>${THREAD_HREF}))`;
-  const linkPatterns = [
-    String.raw`\[(?<label>${LABEL})\]\(${DESTINATION_PADDING}${threadDestination}`,
-    // A bare destination is read by readDestination, which balances nested parentheses and escapes.
-    String.raw`\[${LABEL}\]\((?:${DESTINATION_PADDING}(?:<[^<>\r\n]*>(?:${TITLE_SEPARATOR}${LINK_TITLE})?${DESTINATION_END}|${LINK_TITLE}${DESTINATION_END}|(?<siteHref>(?=[^\s)])))|${DESTINATION_END})`,
-    String.raw`<(?<autolink>${THREAD_HREF}[^\s<>]+|${hostedLink})>`,
-    // After a URL character the hosted link is part of a longer URL, such as a redirect target. Before
-    // one, even past trailing punctuation or an entity GFM drops, the URL runs on past the thread ID.
-    String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${hostedLink})(?!(?:[${TRAILING_PUNCTUATION}]|&[A-Za-z]+;)*(?:[\w%/#+=@$-]|&(?![A-Za-z]+;)))`,
-  ].join("|");
   return {
     prefixes,
-    parsedThreadDestination: new RegExp(`^${threadDestination}`),
-    threadLinkSource: new RegExp(`${ESCAPED_CHARACTER}|${linkPatterns}`, "gm").source,
-    threadLinkOutsideCodeSource: new RegExp(
-      [
-        ESCAPED_CHARACTER,
-        fencedCode("`", "bt"),
-        fencedCode("~", "tl"),
-        String.raw`(?<spanTicks>\`+)`,
-        linkPatterns,
-      ].join("|"),
-      "gm",
-    ).source,
+    autolink: new RegExp(`^${hostedLink}${BARE_END}`),
+    bareLink: new RegExp(`${BARE_START.source}(?:${hostedLink}|${CUSTOM_LINK})${BARE_END}`, "g"),
   };
 }
 
@@ -200,47 +84,8 @@ export function registerThreadLinkAddresses(addresses: ReadonlyArray<string>): v
   registerOrigins({ addresses: addresses.flatMap((address) => httpOrigin(address) ?? []) });
 }
 
-const hostedPrefixOf = (href: string) =>
-  hostedLinkPatterns().prefixes.find((prefix) => href.startsWith(prefix));
-||||||| base
-const TRAILING_PUNCTUATION = String.raw`?!.,:;*_~'")`;
-const LINK_PATTERNS = [
-  String.raw`\[(?<label>${LABEL})\]\(${DESTINATION_PADDING}${THREAD_DESTINATION}`,
-  // A bare destination is read by readDestination, which balances nested parentheses and escapes.
-  String.raw`\[${LABEL}\]\((?:${DESTINATION_PADDING}(?:<[^<>\r\n]*>(?:${TITLE_SEPARATOR}${LINK_TITLE})?${DESTINATION_END}|${LINK_TITLE}${DESTINATION_END}|(?<siteHref>(?=[^\s)])))|${DESTINATION_END})`,
-  String.raw`<(?<autolink>${THREAD_HREF}[^\s<>]+|${HOSTED_LINK})>`,
-  // After a URL character the hosted link is part of a longer URL, such as a redirect target. Before
-  // one, even past trailing punctuation or an entity GFM drops, the URL runs on past the thread ID.
-  String.raw`(?<![A-Za-z0-9%/?#=&@+-])(?<bare>${HOSTED_LINK})(?!(?:[${TRAILING_PUNCTUATION}]|&[A-Za-z]+;)*(?:[\w%/#+=@$-]|&(?![A-Za-z]+;)))`,
-].join("|");
-const THREAD_LINK = new RegExp(`${ESCAPED_CHARACTER}|${LINK_PATTERNS}`, "gm");
-const THREAD_LINK_OUTSIDE_CODE = new RegExp(
-  [
-    ESCAPED_CHARACTER,
-    fencedCode("`", "bt"),
-    fencedCode("~", "tl"),
-    String.raw`(?<spanTicks>\`+)`,
-    LINK_PATTERNS,
-  ].join("|"),
-  "gm",
-);
-=======
-const TRAILING_PUNCTUATION = String.raw`[?!.,:;*_~'")]`;
-// A redirect target belongs to the surrounding URL. Do not shorten an unrecognized URL
-// to a thread ID just because its first characters match one.
-const BARE_START = /(?<![A-Za-z0-9%/?#=&@+<\\-])(?<![\]/?#=&\\]\()/y;
-const BARE_END = String.raw`(?!(?:\\?${TRAILING_PUNCTUATION}|&[A-Za-z]+;)*(?:[\w%/#+=@$(-]|\\(?!${TRAILING_PUNCTUATION})|&(?![A-Za-z]+;)))`;
-// Custom IDs can contain colons and thread IDs can span path segments. Keep sentence punctuation out.
-const CUSTOM_SEGMENT = "[A-Za-z0-9_%-]+(?:[.:]+[A-Za-z0-9_%-]+)*";
-const CUSTOM_LINK = String.raw`${THREAD_LINK_PROTOCOL}://(?:v1/|v2/${CUSTOM_SEGMENT}/)${CUSTOM_SEGMENT}(?:/${CUSTOM_SEGMENT})*`;
-const WHOLE_CUSTOM_LINK = new RegExp(`^${CUSTOM_LINK}$`);
-const HOSTED_AUTOLINK = new RegExp(`^${HOSTED_LINK}${BARE_END}`);
-const BARE_LINK = new RegExp(
-  `${BARE_START.source}(?:${HOSTED_LINK}|${CUSTOM_LINK})${BARE_END}`,
-  "g",
-);
-const BARE_CUSTOM_LINK = new RegExp(`${BARE_START.source}${CUSTOM_LINK}${BARE_END}`, "g");
->>>>>>> theirs
+const hostedPrefixOf = (text: string, position = 0) =>
+  hostedLinkPatterns().prefixes.find((prefix) => text.startsWith(prefix, position));
 
 /** Plain text nodes only. Markdown source goes through replaceThreadLinks to skip code and links. */
 export function bareThreadLinkMatches(text: string) {
@@ -643,7 +488,7 @@ function labeledLink(source: string, events: Event[], index: number): InlineNode
     } else if (token.type === "resourceTitle") {
       return { type: "link" };
     } else if (token.type === "resourceDestinationString") {
-      if (source.startsWith(HOSTED_PREFIX, token.start.offset)) {
+      if (hostedPrefixOf(source, token.start.offset) !== undefined) {
         href = decodeMarkdownString(source.slice(token.start.offset, token.end.offset));
       } else {
         cursor = token.start.offset;
@@ -674,7 +519,7 @@ function appendInlineNodes(nodes: InlineNode[], source: string, events: Event[])
     } else if (type === "autolink") {
       nodes.push({ type: "link", span: { start, end, href: source.slice(start + 1, end - 1) } });
     } else if (type === "literalAutolink") {
-      if (source.startsWith(HOSTED_PREFIX, start)) {
+      if (hostedPrefixOf(source, start) !== undefined) {
         nodes.push({ type: "text", start, end, autolink: true });
       }
     } else if ((type === "emphasis" || type === "strong") && source[start] === "_") {
@@ -739,11 +584,11 @@ export function* parseThreadLinks(markdown: string): Generator<void, ParsedThrea
       BARE_START.lastIndex = node.start;
       // GFM can leave the backslash in the URL while dropping the punctuation it escapes.
       const candidate = text.endsWith("\\") ? source.slice(node.start, node.end + 1) : text;
-      const href = BARE_START.test(source) && HOSTED_AUTOLINK.exec(candidate)?.[0];
+      const href = BARE_START.test(source) && hostedLinkPatterns().autolink.exec(candidate)?.[0];
       if (href) add({ start: node.start, end: node.start + href.length, href });
       continue;
     }
-    for (const match of text.matchAll(BARE_LINK)) {
+    for (const match of text.matchAll(hostedLinkPatterns().bareLink)) {
       const start = node.start + match.index;
       add({ start, end: start + match[0].length, href: match[0] });
     }
@@ -751,27 +596,11 @@ export function* parseThreadLinks(markdown: string): Generator<void, ParsedThrea
   return { markdown, spans };
 }
 
-<<<<<<< ours
-function readParsedThreadDestination(destination: string, decoded: string) {
-  // Hosted URLs allow Markdown escapes. Custom-scheme IDs keep their literal spelling.
-  if (hostedPrefixOf(decoded) !== undefined) return decoded;
-  const source = destination + ")";
-  const match = hostedLinkPatterns().parsedThreadDestination.exec(source);
-  return match?.groups?.customHref ? readDestination(source, match).href : match?.groups?.angleHref;
-||||||| base
-function readParsedThreadDestination(destination: string, decoded: string) {
-  // Hosted URLs allow Markdown escapes. Custom-scheme IDs keep their literal spelling.
-  if (decoded.startsWith(HOSTED_PREFIX)) return decoded;
-  const source = destination + ")";
-  const match = PARSED_THREAD_DESTINATION.exec(source);
-  return match?.groups?.customHref ? readDestination(source, match).href : match?.groups?.angleHref;
-=======
 function readThreadLinks(markdown: string) {
   const task = parseThreadLinks(markdown);
   let step = task.next();
   while (!step.done) step = task.next();
   return step.value;
->>>>>>> theirs
 }
 
 /** Rewrites each link outside code `replace` answers for. `label` is a Markdown link's own text. */
@@ -779,33 +608,7 @@ export function replaceThreadLinks(
   input: string | ParsedThreadLinks,
   replace: (link: ThreadLink, label: string | undefined) => string | undefined,
 ): string {
-<<<<<<< ours
-  if (!hasThreadLinks(markdown)) return markdown;
-  // A leading BOM is not content: Markdown blocks such as fences start after it.
-  if (markdown.startsWith("\uFEFF"))
-    return `\uFEFF${replaceThreadLinks(markdown.slice(1), replace)}`;
-  // Hermes' matchAll yields matches without `groups`; exec keeps them.
-  const { text, source, links, skippedRanges } = parsedLinkSource(markdown);
-  const patterns = hostedLinkPatterns();
-  const baseSource = skippedRanges
-    ? patterns.threadLinkSource
-    : patterns.threadLinkOutsideCodeSource;
-  const pattern = new RegExp(links.size ? String.raw`${baseSource}|\[` : baseSource, "gm");
-||||||| base
-  if (!hasThreadLinks(markdown)) return markdown;
-  // A leading BOM is not content: Markdown blocks such as fences start after it.
-  if (markdown.startsWith("\uFEFF"))
-    return `\uFEFF${replaceThreadLinks(markdown.slice(1), replace)}`;
-  // Hermes' matchAll yields matches without `groups`; exec keeps them.
-  const { text, source, links, skippedRanges } = parsedLinkSource(markdown);
-  const basePattern = skippedRanges ? THREAD_LINK : THREAD_LINK_OUTSIDE_CODE;
-  const pattern = new RegExp(
-    links.size ? String.raw`${basePattern.source}|\[` : basePattern.source,
-    "gm",
-  );
-=======
   const { markdown, spans } = typeof input === "string" ? readThreadLinks(input) : input;
->>>>>>> theirs
   let result = "";
   let cursor = 0;
   for (const { start, end, link, label } of spans) {

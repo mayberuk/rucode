@@ -528,7 +528,6 @@ describe("Spec: Turn Lifecycle & Runtime Requests", () => {
 const errorText = (projection: OrchestrationV2ThreadProjection) =>
   projection.turnItems.flatMap((item) => (item.type === "error" ? [item.failure.message] : []));
 
-<<<<<<< ours
 describe("Spec: Turn app context", () => {
   const mcpNote = {
     key: "mcp_app_item-1",
@@ -633,8 +632,6 @@ describe("Spec: Turn app context", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });
-||||||| base
-=======
 // Fails run reads between `failNext(n)` and the next `recover`, as a locked database would.
 const unreadableRuns = (name: string, thread: ThreadId) => {
   let remaining = 0;
@@ -664,7 +661,6 @@ const unreadableRuns = (name: string, thread: ThreadId) => {
     }),
   };
 };
->>>>>>> theirs
 
 /** High-consequence regression guards migrated from RunExecutionService. */
 describe("Regressions: Run Execution", () => {

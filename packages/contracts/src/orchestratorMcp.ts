@@ -3,7 +3,25 @@ import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Struct from "effect/Struct";
 import { AuthMcpClientAccess } from "./auth.ts";
-import { ContextTransferId, EnvironmentId, GitRefName, IsoDateTime, MessageId, NodeId, NonNegativeInt, PositiveInt, ProjectId, RunId, RuntimeRequestId, ScheduledTaskId, SecretRef, ThreadId, TrimmedNonEmptyString, TurnItemId, isNonBlank } from "./baseSchemas.ts";
+import {
+  ContextTransferId,
+  EnvironmentId,
+  GitRefName,
+  IsoDateTime,
+  MessageId,
+  NodeId,
+  NonNegativeInt,
+  PositiveInt,
+  ProjectId,
+  RunId,
+  RuntimeRequestId,
+  ScheduledTaskId,
+  SecretRef,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TurnItemId,
+  isNonBlank,
+} from "./baseSchemas.ts";
 import { OrchestrationMessageContext } from "./composerContext.ts";
 import {
   ScheduledTask,
@@ -21,16 +39,35 @@ import {
 import { secretRequestPageUrl } from "./secretRequest.ts";
 import { hasOnlyPairedSurrogates } from "./threadMetadataMcp.ts";
 import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTitle.ts";
-import { ThreadGroup, OrchestrationV2Actor, OrchestrationV2CreationSource, OrchestrationV2DelegatedFrom, OrchestrationV2FileOperation, OrchestrationV2LinkedSender, OrchestrationV2RunStatus, OrchestrationV2ThreadShell, OrchestrationV2TurnItemStatus, type OrchestrationV2ThreadHandoff, isProviderNativeSubagentThread, ThreadHandoffAccount, ThreadNewsTransfer, OrchestrationV2HandedOffFrom, OrchestrationV2HandoffLink } from "./orchestrationV2.ts";
+import {
+  ThreadGroup,
+  OrchestrationV2Actor,
+  OrchestrationV2CreationSource,
+  OrchestrationV2DelegatedFrom,
+  OrchestrationV2FileOperation,
+  OrchestrationV2LinkedSender,
+  OrchestrationV2RunStatus,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2TurnItemStatus,
+  type OrchestrationV2ThreadHandoff,
+  isProviderNativeSubagentThread,
+  ThreadHandoffAccount,
+  ThreadNewsTransfer,
+  OrchestrationV2HandedOffFrom,
+  OrchestrationV2HandoffLink,
+} from "./orchestrationV2.ts";
 import {
   ProviderOptionSelection,
   ProviderOptionSelections,
   ProviderOptionSelectionValue,
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
-import { ProviderDriverKind, ProviderInstanceId, OrchestratorMcpTaskRole } from "./providerInstance.ts";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
+  OrchestratorMcpTaskRole,
+} from "./providerInstance.ts";
 import { AgentReport } from "./chief/mail.ts";
-
 
 const OrchestratorMcpPrompt = TrimmedNonEmptyString.check(Schema.isMaxLength(120_000));
 export const ORCHESTRATOR_MCP_TITLE_MAX_LENGTH = 512;
@@ -809,7 +846,6 @@ export const OrchestratorMcpThreadReadResult = Schema.Struct({
 });
 export type OrchestratorMcpThreadReadResult = typeof OrchestratorMcpThreadReadResult.Type;
 
-<<<<<<< ours
 /** A read as an agent gets it: whatever `include` leaves out is absent. */
 export const OrchestratorMcpThreadReadView = OrchestratorMcpThreadReadResult.mapFields(
   (fields) => ({
@@ -818,7 +854,6 @@ export const OrchestratorMcpThreadReadView = OrchestratorMcpThreadReadResult.map
       ...Struct.map(thread, Schema.optional),
       threadId: thread.threadId,
       title: thread.title,
-      status: thread.status,
     })),
     recentRuns: Schema.optional(fields.recentRuns),
     items: Schema.Array(
@@ -832,8 +867,7 @@ export const OrchestratorMcpThreadReadView = OrchestratorMcpThreadReadResult.map
   }),
 );
 export type OrchestratorMcpThreadReadView = typeof OrchestratorMcpThreadReadView.Type;
-||||||| base
-=======
+
 /** A read item. An agent's leave out unset and default fields, and `text` that the command fields repeat. */
 export const OrchestratorMcpThreadReadItem = OrchestratorMcpThreadTimelineItem.mapFields(
   Struct.mapPick(
@@ -867,7 +901,6 @@ export const OrchestratorMcpThreadReadPage = Schema.Struct({
   items: Schema.Array(OrchestratorMcpThreadReadItem),
 });
 export type OrchestratorMcpThreadReadPage = typeof OrchestratorMcpThreadReadPage.Type;
->>>>>>> theirs
 
 export const OrchestratorMcpThreadSendInput = Schema.Struct({
   environmentId: OrchestratorMcpEnvironmentTarget,
@@ -896,11 +929,6 @@ export const OrchestratorMcpThreadSendInput = Schema.Struct({
 });
 export type OrchestratorMcpThreadSendInput = typeof OrchestratorMcpThreadSendInput.Type;
 
-<<<<<<< ours
-const sentMessage = {
-||||||| base
-export const OrchestratorMcpThreadSendResult = Schema.Struct({
-=======
 /**
  * `next` for a `queue` send. Agents repeat the mode of their earlier sends, so the result is where
  * one that queued an urgent message can still deliver it, and where the habit is broken.
@@ -917,13 +945,11 @@ export const orchestratorMcpQueueSendNext = (
     ? `Not delivered yet: the thread is mid-turn and will finish that turn without seeing this. If the turn is waiting for it, or it changes or informs what the turn is doing (a go-ahead, a release, an answer, a contract, a correction), call \`t3_queue\` with ${JSON.stringify({ action: "promote_to_steer", ...promote })} now. Leave it queued only if it is separate, later work. Omit \`mode\` on your next message, so a running turn sees it, unless that one is later work too.`
     : "The thread was idle, so this started at once and `queue` had no effect. Omit `mode` on your next message, unless it is later work: `queue` hides it from a running turn until that turn ends.";
 
-export const OrchestratorMcpThreadSendResult = Schema.Struct({
->>>>>>> theirs
+const sentMessage = {
   threadId: ThreadId,
   link: Schema.optional(Schema.String),
   messageId: MessageId,
   taskId: Schema.optional(NodeId),
-<<<<<<< ours
 };
 export const OrchestratorMcpThreadSendResult = Schema.Union([
   Schema.Struct({
@@ -933,6 +959,7 @@ export const OrchestratorMcpThreadSendResult = Schema.Union([
     delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
     /** With `steered`: whether the provider has read the message yet. */
     read: Schema.optional(Schema.Boolean),
+    next: Schema.optional(Schema.String),
   }),
   Schema.Struct({
     ...sentMessage,
@@ -942,20 +969,6 @@ export const OrchestratorMcpThreadSendResult = Schema.Union([
     status: Schema.optionalKey(OrchestrationV2RunStatus),
   }),
 ]);
-||||||| base
-  status: OrchestrationV2RunStatus,
-  delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
-  /** With `steered`: whether the provider has read the message yet. */
-  read: Schema.optional(Schema.Boolean),
-});
-=======
-  status: OrchestrationV2RunStatus,
-  delivery: Schema.Literals(["started", "queued", "steered", "restarted"]),
-  /** With `steered`: whether the provider has read the message yet. */
-  read: Schema.optional(Schema.Boolean),
-  next: Schema.optional(Schema.String),
-});
->>>>>>> theirs
 export type OrchestratorMcpThreadSendResult = typeof OrchestratorMcpThreadSendResult.Type;
 
 export const OrchestratorMcpThreadWaitInput = Schema.Struct({

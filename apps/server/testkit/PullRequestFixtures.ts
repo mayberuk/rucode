@@ -15,7 +15,6 @@ import * as GitManager from "../src/git/GitManager.ts";
 import * as RepositoryIdentityResolver from "../src/project/RepositoryIdentityResolver.ts";
 import * as PullRequestService from "../src/pullRequest/PullRequestService.ts";
 
-
 export interface PullRequestTestThread {
   readonly id: ThreadId;
   readonly projectId: ProjectId;
@@ -87,12 +86,8 @@ export function gitManagerTestLayer(
 ): Layer.Layer<GitManager.GitManager> {
   return Layer.succeed(GitManager.GitManager, {
     createWorktree: unused("GitManager.createWorktree"),
-<<<<<<< ours
     repositoryDirectory: unused("GitManager.repositoryDirectory"),
-||||||| base
-=======
     prepareWorktreeCheckout: unused("GitManager.prepareWorktreeCheckout"),
->>>>>>> theirs
     updateWorktreeSubmodules: () => Effect.void,
     status: unused("GitManager.status"),
     localStatus: unused("GitManager.localStatus"),

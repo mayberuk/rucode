@@ -40,7 +40,6 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadSettlementService from "./ThreadSettlementService.ts";
 import { isAutoSettlementCandidate, resolveAutoSettlementAt } from "./ThreadSettlementService.ts";
 
-
 const layerSql = ProjectionStore.layer.pipe(
   Layer.provide(NodeCrypto.layerDigest),
   Layer.provideMerge(SqlitePersistence.layerMemory),
@@ -412,7 +411,6 @@ it.effect(
     }).pipe(Effect.provide(layerSql)),
 );
 
-<<<<<<< ours
 it.effect("sql: a question answer after a merge does not keep the thread open", () =>
   Effect.gen(function* () {
     const store = yield* ProjectionStore.ProjectionStoreV2;
@@ -476,8 +474,9 @@ it.effect("sql: a question answer after a merge does not keep the thread open", 
       latestResumingMessageAt: wroteAt,
       settles: false,
     });
-||||||| base
-=======
+  }).pipe(Effect.provide(layerSql)),
+);
+
 // regression: #18386
 it.effect("sql: blocked tool calls hold settlement until the user opens the thread", () =>
   Effect.gen(function* () {
@@ -537,7 +536,6 @@ it.effect("sql: blocked tool calls hold settlement until the user opens the thre
         assert.equal(shell.latestRunPermissionDenied, permissionDenied);
       }
     }
->>>>>>> theirs
   }).pipe(Effect.provide(layerSql)),
 );
 

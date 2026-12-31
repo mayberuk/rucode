@@ -140,7 +140,6 @@ export function assistantCitationsToPlainText(prompt: string): string {
   });
 }
 
-<<<<<<< ours
 function escapeCitationControls(text: string): string {
   return text.replace(
     /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g,
@@ -152,8 +151,8 @@ function trimAfterCitation(text: string): string {
   const trimmed = text.trimStart();
   const lineBreak = text.slice(0, text.length - trimmed.length).lastIndexOf("\n");
   return lineBreak === -1 ? trimmed : text.slice(lineBreak + 1);
-||||||| base
-=======
+}
+
 const CITATIONS_BLOCK = /<assistant_citations>\n[\s\S]*?\n<\/assistant_citations>/g;
 const QUOTED_CITATION_FIELD = /^\s*"(?:text|prefix|suffix)": "[^\n]*/gm;
 
@@ -183,7 +182,6 @@ export function neutralizeAssistantCitationSlashCommands(
   return prompt.replace(CITATIONS_BLOCK, (block) =>
     block.replace(QUOTED_CITATION_FIELD, (field) => field.replace(command, "/\u2060")),
   );
->>>>>>> theirs
 }
 
 export function expandAssistantCitationsForProvider(prompt: string): string {

@@ -7,7 +7,6 @@ import type {
 import * as DateTime from "effect/DateTime";
 import { isBufferedProviderNotification } from "./NotificationMailbox.ts";
 
-
 // Stored queue positions only order runs within one of these lanes; nothing keeps them comparable
 // across lanes, so each lane is ordered by itself.
 const LANES = ["completion", "notification", "message"] as const;
@@ -29,7 +28,6 @@ export function isAutomaticCompletionRun(
   );
 }
 
-<<<<<<< ours
 /** Finished work stays listed until its wake starts, so a run waiting for it can't hold the wake. */
 export function wakeEndsQueuedWait(
   { runs, messages }: Pick<OrchestrationV2ThreadProjection, "runs" | "messages">,
@@ -41,8 +39,8 @@ export function wakeEndsQueuedWait(
       ({ id, ...rest }) => id === wake.userMessageId && isBufferedProviderNotification(rest),
     )
   );
-||||||| base
-=======
+}
+
 // Positions are sort keys. A promoted run keeps its own in case its steer comes back, so nothing may
 // number the queue from 1 again while a steer is out. Each run ordinal has room for a million moves
 // and then for every steer of a turn, whose items are numbered from `run ordinal * 1_000_000`.
@@ -82,7 +80,6 @@ export function moveQueuedRun(
     previous = Math.max(run === moving ? target : positionOf(run), previous + 1);
     return run.queuePosition === previous ? [] : [{ ...run, queuePosition: previous }];
   });
->>>>>>> theirs
 }
 
 export function queuedRunsInDeliveryOrder(

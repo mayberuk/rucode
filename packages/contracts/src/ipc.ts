@@ -22,8 +22,6 @@ import type {
 import { Iter8PickedTarget } from "./iter8.ts";
 import type { SshLinkRoutesBridge } from "./sshLinkRoutes.ts";
 
-
-
 export interface ContextMenuItem<T extends string = string> {
   id: T;
   label: string;
@@ -1152,7 +1150,6 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
 export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
-<<<<<<< ours
 export interface DesktopNoticeInput {
   id: string;
   title: string;
@@ -1167,8 +1164,6 @@ export type DesktopNoticeEvent =
   | { id: string; kind: "action"; key: string }
   | { id: string; kind: "reply"; text: string }
   | { id: string; kind: "open" };
-||||||| base
-=======
 export const DesktopThreadNotificationTarget = Schema.Struct({
   id: Schema.String.check(Schema.isUUID(4)),
   environmentId: EnvironmentId.check(Schema.isMaxLength(512)),
@@ -1196,7 +1191,6 @@ export type DesktopThreadNotificationEvent =
         Pick<DesktopThreadNotification, "id" | "tag" | "environmentId" | "threadId" | "visitedAtMs">
       >;
     };
->>>>>>> theirs
 
 export interface DesktopBridge {
   isCustomFrontend?: () => boolean;
@@ -1216,14 +1210,10 @@ export interface DesktopBridge {
   restartAudioService?: () => Promise<boolean>;
   setNotificationBadge: (badge: { count: number; image: string | null }) => Promise<void>;
   onNotificationBadgeClear: (listener: () => void) => () => void;
-<<<<<<< ours
   showNotice?: (input: DesktopNoticeInput) => Promise<boolean>;
   removeNotice?: (id: string) => Promise<void>;
   onNoticeEvent?: (listener: (event: DesktopNoticeEvent) => void) => () => void;
   keepOpenForNotices?: (on: boolean) => Promise<void>;
-||||||| base
-  onSystemResume: (listener: () => void) => () => void;
-=======
   /** Used only on Windows, where Electron drops clicks on a web notification that timed out. */
   threadNotifications?: {
     /** Returns whether native delivery started. Windows can report a failure later. */
@@ -1232,18 +1222,12 @@ export interface DesktopBridge {
     setReady: (ready: boolean) => Promise<void>;
     onEvent: (listener: (event: DesktopThreadNotificationEvent) => void) => () => void;
   };
-  onSystemResume: (listener: () => void) => () => void;
->>>>>>> theirs
   onTrackpadScrollBegin: (listener: () => void) => () => void;
   onTrackpadScrollEnd: (listener: () => void) => () => void;
-<<<<<<< ours
   /** Fires after the operating system resumes from sleep. */
   onSystemResume?: (listener: () => void) => () => void;
-||||||| base
-=======
   /** Chromium can hold a `localStorage` write in memory for up to a minute; this commits it to disk. */
   flushLocalStorage?: () => Promise<void>;
->>>>>>> theirs
   /**
    * Renderer `window.focus()` cannot raise an Electron window, and on Wayland
    * only the main process can spend a notification click's activation token.

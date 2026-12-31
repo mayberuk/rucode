@@ -66,7 +66,6 @@ import * as Workflows from "./Workflows.ts";
 import * as WorkflowStore from "./WorkflowStore.ts";
 import type { WorkflowRun, WorkflowRunStatus } from "./WorkflowStore.ts";
 
-
 const once = { retry: { times: 0 } } as const;
 
 /** Holds the `work` step of an `owned` run in `busy` mode until the test lets it go. */
@@ -1108,15 +1107,6 @@ const harness = Effect.fnUntraced(function* (
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const directory = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-workflows-" });
-<<<<<<< ours
-  // The server's settings: SQLite's defaults sync the disk on every commit, seconds per hundred runs.
-  const database = Layer.effectDiscard(
-    Effect.flatMap(SqlClient.SqlClient, (sql) =>
-      Effect.andThen(sql`PRAGMA journal_mode = WAL`, sql`PRAGMA synchronous = NORMAL`),
-    ),
-||||||| base
-  const database = NodeSqliteClient.layer({ filename: path.join(directory, "state.sqlite") });
-=======
   // The server's journal and sync settings; SQLite's defaults sync the disk on every write.
   const database = Layer.effectDiscard(
     Effect.gen(function* () {
@@ -1124,7 +1114,6 @@ const harness = Effect.fnUntraced(function* (
       yield* sql`PRAGMA journal_mode = WAL;`;
       yield* sql`PRAGMA synchronous = NORMAL;`;
     }),
->>>>>>> theirs
   ).pipe(
     Layer.provideMerge(NodeSqliteClient.layer({ filename: path.join(directory, "state.sqlite") })),
   );

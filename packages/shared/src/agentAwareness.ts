@@ -12,7 +12,6 @@ import {
   monitorHoldsWakeCompletion,
 } from "./orchestrationV2PendingBackgroundWork.ts";
 
-
 export type AgentAwarenessPhase =
   | "starting"
   | "running"
@@ -230,15 +229,9 @@ export function projectThreadAwarenessV2(
   if (phase === null) {
     return null;
   }
-<<<<<<< ours
-  // A stopped run, a coordinator's quiet wake, or a scheduled check that said nothing, has no result to announce.
-||||||| base
-  // A stopped run, or a scheduled check that said nothing, has no result to announce.
-=======
   // A side chat only announces its result; its waits reach the user through its parent.
   if (sideChat && phase !== "completed" && phase !== "failed") return null;
-  // A stopped run, or a scheduled check that said nothing, has no result to announce.
->>>>>>> theirs
+  // A stopped run, a coordinator's quiet wake, or a scheduled check that said nothing, has no result to announce.
   if (
     phase === "completed" &&
     (thread.latestRunStopRequested === true ||

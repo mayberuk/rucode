@@ -1,5 +1,16 @@
 import { assert, it } from "@effect/vitest";
-import { CommandId, ContextTransferId, EnvironmentId, GitRefName, MessageId, ProjectId, ProviderThreadId, RunId, ThreadId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  ContextTransferId,
+  EnvironmentId,
+  GitRefName,
+  MessageId,
+  ProjectId,
+  ProviderThreadId,
+  RunId,
+  ThreadId,
+  RuntimeRequestId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
   OrchestrationV2AppThread,
@@ -11,7 +22,6 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as ThreadForkService from "./ThreadForkService.ts";
 import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
-
 
 const sourceThreadId = ThreadId.make("thread:fork-snoozed-source");
 const targetThreadId = ThreadId.make("thread:fork-awake-target");
@@ -303,16 +313,12 @@ it.effect.each([
     assert.notProperty(result.targetThread, "handedOffTo");
     assert.isUndefined(result.targetThread.launchedFrom);
     assert.isUndefined(result.targetThread.handoff);
-<<<<<<< ours
     assert.notProperty(result.targetThread, "openQuestions");
     assert.notProperty(result.targetThread, "questionAlertId");
     assert.notProperty(result.targetThread, "overseenByThreadId");
     assert.notProperty(result.targetThread, "dismissedQuestionKeys");
     assert.notProperty(result.targetThread, "possibleQuestionAt");
-||||||| base
-=======
     assert.isUndefined(result.targetThread.movedFrom);
->>>>>>> theirs
     assert.equal(result.targetThread.historyOrigin, "v1_import");
     assert.deepEqual(result.targetThread.linkOrigin, linkOrigin);
     assert.deepEqual(result.targetThread.tags, ["private"]);

@@ -16,7 +16,36 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
 } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { type OrchestrationV2ShellThreadStatus, type OrchestrationV2SearchThreadInput, type OrchestrationV2SearchThreadResult, type OrchestrationV2ProjectedTurnItem, type OrchestrationV2StopWorkflowInput, type OrchestrationV2ForceStopThreadInput, type OrchestrationV2ForceStopThreadResult, type OrchestrationV2Actor, type OrchestrationV2Command, type OrchestrationV2GetTurnItemResult, type OrchestrationV2ServerCommand, type OrchestrationV2ConversationMessage, type OrchestrationV2CreationSource, type OrchestrationV2LinkedSender, type OrchestrationV2ThreadReference, type OrchestrationV2Run, type OrchestrationV2ThreadShellSnapshot, type OrchestrationV2ThreadProjection, type OrchestrationV2ThreadTranscript, type OrchestrationV2TurnItem, isCompactionCommandMessage, isDelegatedAppThread, isListedThreadLineage, isOrchestrationV2WorkActive, OrchestrationV2StopWorkflowError, OrchestrationV2ForceStopThreadError, RUN_FORCE_STOPPED_BY_USER_REASON, type OrchestrationV2ThreadWait } from "@t3tools/contracts/orchestrationV2";
+import {
+  type OrchestrationV2ShellThreadStatus,
+  type OrchestrationV2SearchThreadInput,
+  type OrchestrationV2SearchThreadResult,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2StopWorkflowInput,
+  type OrchestrationV2ForceStopThreadInput,
+  type OrchestrationV2ForceStopThreadResult,
+  type OrchestrationV2Actor,
+  type OrchestrationV2Command,
+  type OrchestrationV2GetTurnItemResult,
+  type OrchestrationV2ServerCommand,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2CreationSource,
+  type OrchestrationV2LinkedSender,
+  type OrchestrationV2ThreadReference,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadShellSnapshot,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadTranscript,
+  type OrchestrationV2TurnItem,
+  isCompactionCommandMessage,
+  isDelegatedAppThread,
+  isListedThreadLineage,
+  isOrchestrationV2WorkActive,
+  OrchestrationV2StopWorkflowError,
+  OrchestrationV2ForceStopThreadError,
+  RUN_FORCE_STOPPED_BY_USER_REASON,
+  type OrchestrationV2ThreadWait,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
 import type {
@@ -84,7 +113,6 @@ import { ThreadWorktreeRestore } from "../workspace/restoreMissingWorktree.ts";
 import { checkOutput, outputRequestProblem, wasCutOwingOutput } from "./runOutput.ts";
 import { routineSpan } from "@t3tools/shared/observability";
 import * as Equal from "effect/Equal";
-
 
 /** The run without lost work of runs the wait is not for, which is only recorded on it. */
 function withOwnLostWork(
@@ -451,18 +479,12 @@ export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<Thre
       case "unavailable":
         return "This thread has no live provider session.";
       case "failed":
-<<<<<<< ours
-        return "Failed to update the awaited background work.";
-      case "end_time_needed":
-        return "You were already woken because this wait passed its end time. Read the task's output, then stop it or call again with `endsInMinutes`.";
-||||||| base
-        return "Failed to update the awaited background work.";
-=======
         if (this.awaited === false) {
           return "T3 did not record this change: the session was too busy to answer. Call `t3_background_wait` again with the same input.";
         }
         return "T3 did not record this change: the session was too busy to answer. Until a wait is recorded, this thread shows as done while the work still runs. Call `t3_background_wait` again with the same IDs before you end your turn, more than once if needed.";
->>>>>>> theirs
+      case "end_time_needed":
+        return "You were already woken because this wait passed its end time. Read the task's output, then stop it or call again with `endsInMinutes`.";
       case "unmatched":
         if (this.unmatchedKind === "foreground_subagent") {
           return "T3 recorded this wait, but it cannot wake you: Claude Code stops these tasks as soon as the subagent that started them ends its turn. If you are that subagent, do not end your turn yet. Wait for them within this turn, read their output, then report.";
@@ -753,14 +775,6 @@ function latestSteerableRun(
     .toSorted((left, right) => right.ordinal - left.ordinal)[0];
 }
 
-<<<<<<< ours
-const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
-/** Starts the command id of a thread that settles after its own agent asked for it. */
-export const SETTLE_AFTER_RUN_COMMAND_PREFIX = "server:settle-after-run:";
-||||||| base
-const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
-const FORCE_STOP_REASON = "Force stopped by user";
-=======
 const WAIT_RUN_WINDOW = 25;
 const waitWindowDecides = (
   runs: ReadonlyArray<OrchestrationV2Run>,
@@ -779,8 +793,10 @@ const waitWindowDecides = (
   );
 };
 const AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
-const FORCE_STOP_REASON = "Force stopped by user";
->>>>>>> theirs
+const afterRunCommandPrefix = <Action extends "settle" | "archive">(action: Action) =>
+  `server:${action}-after-run:` as const;
+/** Starts the command id of a thread that settles after its own agent asked for it. */
+export const SETTLE_AFTER_RUN_COMMAND_PREFIX = afterRunCommandPrefix("settle");
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 const isRuntimeRequestId = Schema.is(RuntimeRequestId);
@@ -2163,17 +2179,11 @@ const make = Effect.gen(function* () {
       const latest = latestRun(records);
       if (latest === undefined) return true;
       return yield* orchestrator
-<<<<<<< ours
-        .settleThreadIfUnchanged({
-          commandId: CommandId.make(`${SETTLE_AFTER_RUN_COMMAND_PREFIX}${input.runId}:${sequence}`),
-||||||| base
-        .settleThreadIfUnchanged({
-          commandId: CommandId.make(`server:settle-after-run:${input.runId}:${sequence}`),
-=======
         .closeThreadIfUnchanged({
           action: input.action,
-          commandId: CommandId.make(`server:${input.action}-after-run:${input.runId}:${sequence}`),
->>>>>>> theirs
+          commandId: CommandId.make(
+            `${afterRunCommandPrefix(input.action)}${input.runId}:${sequence}`,
+          ),
           threadId: input.threadId,
           expectedLatestRunId: latest.id,
           requestedAt,

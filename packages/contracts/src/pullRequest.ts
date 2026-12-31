@@ -14,7 +14,6 @@ import {
 } from "./baseSchemas.ts";
 import { SourceControlFailureReason, SourceControlProviderKind } from "./sourceControl.ts";
 
-
 export const PullRequestInvolvement = Schema.Literals(["all", "reviewing", "authored"]);
 export type PullRequestInvolvement = typeof PullRequestInvolvement.Type;
 
@@ -124,17 +123,13 @@ export const PullRequestCheck = Schema.Struct({
    * approval when that read fails, so nothing waits on it or counts it as passing.
    */
   placeholder: Schema.optional(Schema.Boolean),
-<<<<<<< ours
   /**
    * Pending with nothing running it: it waits for a person, an earlier job or another system, so
    * it may never finish.
    */
   idle: Schema.optional(Schema.Boolean),
-||||||| base
-=======
   /** Required but never reported, so the host's overall status leaves it out. */
   unreported: Schema.optional(Schema.Boolean),
->>>>>>> theirs
 });
 export type PullRequestCheck = typeof PullRequestCheck.Type;
 

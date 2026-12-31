@@ -102,14 +102,8 @@ describe("Spec: Selection Restart & Account Switches", () => {
     (mode) => {
       const active = mode === "active" || mode === "active-pooled";
       const separateHome = mode === "separate-home";
-<<<<<<< ours
       nativeSwitch.codex = !separateHome;
-      const pooled = mode === "pooled";
-||||||| base
-      const pooled = mode === "pooled";
-=======
       const pooled = mode === "pooled" || mode === "active-pooled";
->>>>>>> theirs
       const capabilities = pooled
         ? {}
         : {

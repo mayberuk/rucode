@@ -7,7 +7,6 @@ import {
 import * as DateTime from "effect/DateTime";
 import type { ThreadStructure } from "./models.ts";
 
-
 export type ThreadRelationshipKind =
   | "parent"
   | "fork"
@@ -104,14 +103,8 @@ export function selectLatestSubagentsByChildThread<
 
 export function deriveThreadRelationshipGraph(input: {
   readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
-<<<<<<< ours
-  readonly projection: ThreadStructure | null;
-  readonly environmentId?: EnvironmentId;
-||||||| base
-  readonly projection: ThreadStructure | null;
-=======
   readonly projection: Pick<ThreadStructure, "thread" | "subagents" | "contextTransfers"> | null;
->>>>>>> theirs
+  readonly environmentId?: EnvironmentId;
 }): ThreadRelationshipGraph {
   const threadsById = new Map<ThreadId, OrchestrationV2ThreadShell>();
   for (const thread of input.threads) {

@@ -213,20 +213,10 @@ const KEY_TOKEN_ALIASES: ReadonlyMap<string, string> = new Map([
 ]);
 
 function normalizeKeyToken(token: string): string {
-<<<<<<< ours
-  if (token === "space") return " ";
-  if (token === "esc") return "escape";
-  return token
+  return (KEY_TOKEN_ALIASES.get(token) ?? token)
     .replace(/^(left|right)-option$/, "$1-alt")
     .replace(/^(left|right)-control$/, "$1-ctrl")
     .replace(/^(left|right)-meta$/, "$1-cmd");
-||||||| base
-  if (token === "space") return " ";
-  if (token === "esc") return "escape";
-  return token;
-=======
-  return KEY_TOKEN_ALIASES.get(token) ?? token;
->>>>>>> theirs
 }
 
 export function parseKeybindingShortcut(value: string): KeybindingShortcut | null {

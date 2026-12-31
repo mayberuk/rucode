@@ -8,14 +8,16 @@ import { Provider, Story, Thread, type Steps } from "../testkit/story/Story.ts";
 import * as Effect from "effect/Effect";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { TextGenerationError } from "@t3tools/contracts/git";
-import type { HandoffSummaryGenerationInput, HandoffSummaryGenerationResult } from "@t3tools/provider-core/server/textGeneration";
+import type {
+  HandoffSummaryGenerationInput,
+  HandoffSummaryGenerationResult,
+} from "@t3tools/provider-core/server/textGeneration";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as Deferred from "effect/Deferred";
 import * as FileSystem from "effect/FileSystem";
 import * as TestClock from "effect/testing/TestClock";
 
-<<<<<<< ours
 const askToDelete = (t: ThreadId): ProviderEventBuilder => {
   const request = Provider.userInputRequest(t, { id: "ask", responseMode: "message" });
   const questions = [{ id: "q", header: "Clean up", question: "Delete these?", options: [] }];
@@ -32,8 +34,6 @@ const askToDelete = (t: ThreadId): ProviderEventBuilder => {
       })),
   };
 };
-||||||| base
-=======
 const recording = ChatFileAttachment.make({
   type: "file",
   id: ChatAttachmentId.make("voice-note-12345678-1234-1234-1234-123456789abc"),
@@ -41,7 +41,6 @@ const recording = ChatFileAttachment.make({
   mimeType: "audio/wav",
   sizeBytes: 1,
 });
->>>>>>> theirs
 
 describe("Spec: Provider Switch & Context Handoff", () => {
   const codexModel = {
@@ -1252,7 +1251,6 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
     },
   );
 
-<<<<<<< ours
   const spareModel = {
     instanceId: ProviderInstanceId.make("spare"),
     model: "claude-sonnet-4-6",
@@ -1756,8 +1754,6 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
       Story.emit(Provider.turnCompleted(t)),
     );
   });
-||||||| base
-=======
   it.effect(
     "[#65641] a grouped command runs bare and leaves history and files for the next prompt",
     () => {
@@ -1894,5 +1890,4 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
       ).pipe(cachedCommands);
     },
   );
->>>>>>> theirs
 });

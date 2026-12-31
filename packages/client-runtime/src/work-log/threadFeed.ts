@@ -30,7 +30,33 @@ import {
 } from "./itemDetail.ts";
 import { nodesKeepAttempts } from "./attemptNodes.ts";
 import { commandDisplayText, commandProgramName } from "./commandLabel.ts";
-import { commandlessCommandLabel, workEntryCommandDescription, contextCompactionLabel, isCommandCompletion, providerErrorPresentation, liveThoughtLine, collapseWorkEntryWhitespace, toolItemForDisplay, workEntryDisplayIndicatesToolFailure, workEntryIsFoldableTrailingActivity, liveActivityToolStatus, toolGroupAction, workEntryFileAction, workEntryFileLabel, resolveWorkEntryToolPresentation, summarizeToolGroup, toolGroupSummaryKind, latestRunningWork, workEntriesViewedImages, type ToolGroupSummaryKind, type ViewedImage, type WorkLogPresentationEntry, type WorkLogToolLifecycleStatus, workEntryHiddenByToolCallVisibility, systemNoticeText } from "./presentation.ts";
+import {
+  commandlessCommandLabel,
+  workEntryCommandDescription,
+  contextCompactionLabel,
+  isCommandCompletion,
+  providerErrorPresentation,
+  liveThoughtLine,
+  collapseWorkEntryWhitespace,
+  toolItemForDisplay,
+  workEntryDisplayIndicatesToolFailure,
+  workEntryIsFoldableTrailingActivity,
+  liveActivityToolStatus,
+  toolGroupAction,
+  workEntryFileAction,
+  workEntryFileLabel,
+  resolveWorkEntryToolPresentation,
+  summarizeToolGroup,
+  toolGroupSummaryKind,
+  latestRunningWork,
+  workEntriesViewedImages,
+  type ToolGroupSummaryKind,
+  type ViewedImage,
+  type WorkLogPresentationEntry,
+  type WorkLogToolLifecycleStatus,
+  workEntryHiddenByToolCallVisibility,
+  systemNoticeText,
+} from "./presentation.ts";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";
 import {
   resolveT3McpToolDefinition,
@@ -749,6 +775,15 @@ function itemToolPresentation(
   );
 }
 
+function systemNoticeSummary(
+  item: Extract<OrchestrationV2TurnItem, { readonly type: "system_notice" }>,
+  resolve: M,
+): string {
+  return item.promptBlockedReason === undefined
+    ? systemNoticeLabel(item.message, resolve)
+    : systemNoticeText(item, resolve);
+}
+
 function itemSummary(
   item: OrchestrationV2TurnItem,
   toolPresentation: T3McpToolPresentation | null,
@@ -756,13 +791,7 @@ function itemSummary(
   locale?: string,
 ): string {
   if (item.type === "notification") return item.summary;
-<<<<<<< ours
-  if (item.type === "system_notice") return systemNoticeText(item, resolve);
-||||||| base
-  if (item.type === "system_notice") return item.message;
-=======
-  if (item.type === "system_notice") return systemNoticeLabel(item.message, resolve);
->>>>>>> theirs
+  if (item.type === "system_notice") return systemNoticeSummary(item, resolve);
   if (item.type === "compaction") return contextCompactionLabel(item, resolve, locale);
   if (item.type === "error") return providerErrorPresentation(item, resolve, locale).label;
   const title =
@@ -884,13 +913,7 @@ function itemPreview(item: OrchestrationV2TurnItem, resolve: M, locale?: string)
     case "run_interrupt_result":
       return item.message ? runStopReasonLabel(item.message, resolve) : null;
     case "system_notice":
-<<<<<<< ours
-      return systemNoticeText(item, resolve) || null;
-||||||| base
-      return item.message || null;
-=======
-      return systemNoticeLabel(item.message, resolve) || null;
->>>>>>> theirs
+      return systemNoticeSummary(item, resolve) || null;
     case "error":
       return providerErrorPresentation(item, resolve, locale).detail;
     case "compaction":
@@ -1017,7 +1040,7 @@ export function formatItemFullDetail(
       .filter(Boolean)
       .join("\n\n");
   }
-  if (item.type === "system_notice") return systemNoticeLabel(item.message, resolve);
+  if (item.type === "system_notice") return systemNoticeSummary(item, resolve);
   return JSON.stringify(
     {
       visibility: row.visibility,

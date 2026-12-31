@@ -43,7 +43,6 @@ import * as ServerSettings from "../serverSettings.ts";
 import { continueRestartedRun } from "./RestartContinuation.ts";
 import { LaunchFence } from "../launchFence/LaunchFence.ts";
 
-
 const isProviderTurnControlError = Schema.is(ProviderTurnControlService.ProviderTurnControlError);
 
 export class OrchestrationEffectExecutionError extends Schema.TaggedError<OrchestrationEffectExecutionError>()(
@@ -932,9 +931,8 @@ export const layerWithOptions = (
                 error: `Worker failed before settling the claimed effect: ${Cause.pretty(cause)}`,
                 delayMs: 0,
               })
-<<<<<<< ours
             ).pipe(
-              retryWhileLocked,
+              retryWhileLockedOrFull,
               Effect.flatMap((requeued) =>
                 requeued
                   ? Effect.logWarning("Requeued effect after unexpected worker failure", {
@@ -954,51 +952,6 @@ export const layerWithOptions = (
                 }),
               ),
             );
-||||||| base
-              .pipe(
-                retryWhileLocked,
-                Effect.flatMap((requeued) =>
-                  requeued
-                    ? Effect.logWarning("Requeued effect after unexpected worker failure", {
-                        effectId: effect.id,
-                        effectType: effect.request.type,
-                      })
-                    : Effect.logWarning("Could not requeue effect after worker lost its lease", {
-                        effectId: effect.id,
-                        effectType: effect.request.type,
-                      }),
-                ),
-                Effect.catchCause((requeueCause) =>
-                  Effect.logError("Failed to requeue effect after unexpected worker failure", {
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    error: Cause.pretty(requeueCause),
-                  }),
-                ),
-              );
-=======
-              .pipe(
-                retryWhileLockedOrFull,
-                Effect.flatMap((requeued) =>
-                  requeued
-                    ? Effect.logWarning("Requeued effect after unexpected worker failure", {
-                        effectId: effect.id,
-                        effectType: effect.request.type,
-                      })
-                    : Effect.logWarning("Could not requeue effect after worker lost its lease", {
-                        effectId: effect.id,
-                        effectType: effect.request.type,
-                      }),
-                ),
-                Effect.catchCause((requeueCause) =>
-                  Effect.logError("Failed to requeue effect after unexpected worker failure", {
-                    effectId: effect.id,
-                    effectType: effect.request.type,
-                    error: Cause.pretty(requeueCause),
-                  }),
-                ),
-              );
->>>>>>> theirs
       const terminalizeClaim = (
         effect: EffectOutbox.OrchestrationEffectV2,
         cause: Cause.Cause<unknown>,
@@ -1094,7 +1047,7 @@ export const layerWithOptions = (
           if (startsProviderTurn(effect.request.type) && (yield* launchFence.read) !== null) {
             const deferral = outbox.defer(effect, FENCE_DEFERRAL_DELAY_MS);
             const deferred = yield* deferral.pipe(
-              retryWhileLocked,
+              retryWhileLockedOrFull,
               Effect.onError((cause) => requeueClaim(effect, cause, deferral)),
             );
             if (deferred) return true;

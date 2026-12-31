@@ -46,7 +46,6 @@ import { RuntimePolicyAboveCeilingError, RuntimePolicyV2 } from "./RuntimePolicy
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import { ProviderAccountOwnerRefusedError } from "../accounts/AccountOwnerCheckService.ts";
 
-
 export const ROLLBACK_FAILED_MESSAGE =
   "The provider could not roll back this conversation. Try again; if it keeps failing, check the provider and server logs.";
 
@@ -98,16 +97,10 @@ export const isRefusedRollback = (error: CheckpointRollbackExecutionError) =>
  * output, so they fall back to the generic message.
  */
 export function rollbackFailureClientMessage(error: CheckpointRollbackExecutionError): string {
-<<<<<<< ours
+  if (error.reason === "shared-workspace") return error.message;
   if (isRuntimePolicyAboveCeilingError(error.cause) || isAccountRefusal(error.cause)) {
     return error.cause.message;
   }
-||||||| base
-  if (isRuntimePolicyAboveCeilingError(error.cause)) return error.cause.message;
-=======
-  if (error.reason === "shared-workspace") return error.message;
-  if (isRuntimePolicyAboveCeilingError(error.cause)) return error.cause.message;
->>>>>>> theirs
   const restoreCause = isCheckpointRestoreError(error.cause) ? error.cause.cause : undefined;
   return isVcsProcessExitError(restoreCause) && restoreCause.detail === GIT_INDEX_LOCKED_DETAIL
     ? GIT_INDEX_LOCKED_DETAIL

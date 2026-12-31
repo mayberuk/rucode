@@ -56,7 +56,6 @@ import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
-
 declare module "node:sqlite" {
   interface StatementSync {
     // Node 26 has this; @types/node 24 does not declare it yet.
@@ -5256,7 +5255,6 @@ it.effect("keeps a used side chat without reading its history", () =>
   }).pipe(Effect.provide(layerTest)),
 );
 
-<<<<<<< ours
 it.effect("resumes a waiting subagent whose run the narrowed command read leaves out", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -5414,8 +5412,9 @@ it.effect("resumes a waiting subagent whose run the narrowed command read leaves
       runs.flatMap((run) => run.restartContinuationOfRunId ?? []),
       [runId(4)],
     );
-||||||| base
-=======
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("a wake reads a delegated child's history only to join an open follow-up", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -5570,6 +5569,5 @@ it.effect("a wake reads a delegated child's history only to join an open follow-
     });
     assert.equal((yield* send("joins-owner", "wake")).delegatedTaskId, first.delegatedTaskId);
     assert.lengthOf(yield* tasks, 4);
->>>>>>> theirs
   }).pipe(Effect.provide(layerTest)),
 );

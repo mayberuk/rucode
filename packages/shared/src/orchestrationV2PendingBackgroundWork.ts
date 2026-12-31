@@ -1,9 +1,16 @@
 import { type ThreadId, RunId } from "@t3tools/contracts/baseSchemas";
-import { type OrchestrationV2PendingBackgroundTask, type OrchestrationV2ProviderThread, type OrchestrationV2Run, type OrchestrationV2ThreadShell, type OrchestrationV2TurnItem, isOrchestrationV2WorkActive, type OrchestrationV2ThreadWait } from "@t3tools/contracts/orchestrationV2";
+import {
+  type OrchestrationV2PendingBackgroundTask,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2TurnItem,
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2ThreadWait,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as Predicate from "effect/Predicate";
 import { resolveT3McpToolId } from "./t3McpToolPresentation.ts";
-
 
 const BACKGROUND_TURN_ITEM_TYPES = new Set<OrchestrationV2TurnItem["type"]>([
   "command_execution",
@@ -264,7 +271,6 @@ export function pendingBackgroundTurnItems<Item extends PendingBackgroundWorkTur
   );
 }
 
-<<<<<<< ours
 /** The active provider thread's task list, plus work an earlier session left running. */
 export function pendingTaskRosters<T extends PendingBackgroundWorkProviderThread>(
   providerThreads: ReadonlyArray<T>,
@@ -280,10 +286,6 @@ export function pendingTaskRosters<T extends PendingBackgroundWorkProviderThread
   });
 }
 
-interface PendingBackgroundWorkInput {
-||||||| base
-export function derivePendingBackgroundWork(input: {
-=======
 /** Rosters are not run-tied, so after a rollback only the provider can say its work still runs. */
 function rollbackEndedBackgroundWork(input: {
   readonly latestRun?: PendingBackgroundWorkRun | null | undefined;
@@ -297,8 +299,7 @@ function rollbackEndedBackgroundWork(input: {
   );
 }
 
-export function derivePendingBackgroundWork(input: {
->>>>>>> theirs
+interface PendingBackgroundWorkInput {
   readonly latestRun: PendingBackgroundWorkRun | null | undefined;
   readonly providerThreads: ReadonlyArray<PendingBackgroundWorkProviderThread>;
   readonly turnItems: ReadonlyArray<PendingBackgroundWorkTurnItem>;

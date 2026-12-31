@@ -10,7 +10,18 @@ import {
   ThreadId,
   type ProjectId,
 } from "@t3tools/contracts/baseSchemas";
-import { type OrchestrationV2Run, OrchestrationV2ProviderThread, type OrchestrationV2Subagent, type OrchestrationV2TurnItem, OrchestrationV2DomainEvent, OrchestrationV2ProviderGoal, OrchestrationV2ProviderThreadNativeMetadata, OrchestrationV2StoredEvent, type ThreadNewsItem, type ThreadNewsTransfer } from "@t3tools/contracts/orchestrationV2";
+import {
+  type OrchestrationV2Run,
+  OrchestrationV2ProviderThread,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItem,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ProviderGoal,
+  OrchestrationV2ProviderThreadNativeMetadata,
+  OrchestrationV2StoredEvent,
+  type ThreadNewsItem,
+  type ThreadNewsTransfer,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import { ThreadTokenUsageSnapshot } from "@t3tools/contracts/providerRuntime";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
@@ -45,9 +56,6 @@ import * as TurnItemPositionStore from "./TurnItemPositionStore.ts";
 import { addNews } from "./ThreadNewsStore.ts";
 import { isIdleSettlementCommandId } from "./idleSettlement.ts";
 import { isExternalHistoryItemId } from "./ExternalHistory.ts";
-
-
-
 
 export class EventSinkWriteError extends Schema.TaggedError<EventSinkWriteError>()(
   "EventSinkWriteError",
@@ -929,13 +937,11 @@ const layerBase: Layer.Layer<
       input: Parameters<EventSinkV2Shape["writeWithEffects"]>[0] &
         Pick<
           Parameters<EventSinkV2Shape["write"]>[0],
-<<<<<<< ours
-          "moveTurnItemToEnd" | "skipUnchangedNode" | "decoded" | "importedNews"
-||||||| base
-          "moveTurnItemToEnd" | "skipUnchangedNode" | "decoded"
-=======
-          "moveTurnItemToEnd" | "skipUnchangedNode" | "decoded" | "replaceProviderSessionSequences"
->>>>>>> theirs
+          | "moveTurnItemToEnd"
+          | "skipUnchangedNode"
+          | "decoded"
+          | "importedNews"
+          | "replaceProviderSessionSequences"
         >,
     ) {
       yield* Effect.annotateCurrentSpan({

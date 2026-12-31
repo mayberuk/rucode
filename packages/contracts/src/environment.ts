@@ -11,7 +11,6 @@ import {
 } from "./baseSchemas.ts";
 import { SourceControlProviderKind } from "./sourceControl.ts";
 
-
 export const ORCHESTRATION_PROTOCOL_VERSION = 2;
 export const ORCHESTRATION_PROTOCOL_VERSION_TEXT = "2";
 export const ORCHESTRATION_PROTOCOL_QUERY_PARAM = "orchestrationProtocol";
@@ -296,15 +295,11 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   telemetryTiers: Schema.optionalKey(Schema.Boolean),
   /** Answers `issues.linkedThreads`, the threads an issue is linked to. */
   issueLinkedThreads: Schema.optionalKey(Schema.Boolean),
-<<<<<<< ours
   /** Answers `notes.edit`; older servers do not know the request. */
   noteEditing: Schema.optionalKey(Schema.Boolean),
   sendLater: Schema.optionalKey(Schema.Boolean),
-||||||| base
-=======
   /** Answers `guestShare.list`, the threads shared through a guest link. */
   guestShareList: Schema.optionalKey(Schema.Boolean),
->>>>>>> theirs
   /** `review.getDiffPreview` answers a group of `files`; older servers ignore the list. */
   reviewFileGroups: Schema.optionalKey(Schema.Boolean),
   /** Reads linked GitHub issues through `issues.summaries`. */
