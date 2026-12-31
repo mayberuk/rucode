@@ -97,11 +97,11 @@ function SendLaterMenuItems(props: {
       {SEND_LATER_DELAY_MINUTES.map((minutes, index) => (
         <MenuItem
           key={minutes}
-          inset={index > 0 ? true : undefined}
+
           // Counted from the click: the menu may have been open for a while.
           onClick={() => props.onSchedule(new Date(Date.now() + minutes * 60_000).toISOString())}
         >
-          {index === 0 ? <AlarmClockIcon /> : null}
+          <AlarmClockIcon className={index === 0 ? undefined : "invisible"} />
           {delayLabel(minutes, resolve)}
           <MenuShortcut>
             {formatUpcomingTimestamp(
