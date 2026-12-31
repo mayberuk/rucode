@@ -7241,6 +7241,7 @@
   "7ec0981306bb10d9": "no permission",
   "2554fd24078d8752": "already updating",
   "b65827a0bb2842d9": "needs a manual update",
+  "a9b12075beb82d7e": "updates when idle",
   "d240222a428cc3e9": [["count", "plural", { "one": [["count"], " machine can update"], "other": [["count"], " machines can update"] }]],
   "907b91a97e105bf0": ["To ", ["version"]],
   "a2e678c91d964003": [["count", "plural", { "one": ["Updated ", ["count"], " server."], "other": ["Updated ", ["count"], " servers."] }]],
