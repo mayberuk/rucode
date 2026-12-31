@@ -1,22 +1,12 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
-import { accountWaitRow } from "@t3tools/client-runtime/state/accountNotices";
-import { threadWaitText } from "@t3tools/client-runtime/state/accountPoolText";
-import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
-import { AsyncResult } from "effect/reactivity";
-import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
-import * as DateTime from "effect/DateTime";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
 import { ThreadHoverCard, ThreadHoverCardTrigger } from "../ThreadHoverCard";
 import { ThreadTerminalStatusButton } from "../ThreadStatusIndicators";
-import { resolveThreadStatusPresentation, TopStatusIcon } from "./threadRunStatus";
-import { splitTitleStatus, watcherLabel } from "./rowLabels.logic";
 import { discardComposerDraft } from "../../lib/discardComposerDraft";
 import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
-import { projectIconTintClassName } from "../../projectIconColors";
 import { contextMenuSourceOf, openContextMenuFromKeyboard } from "../../contextMenuSource";
-import { useLongPress } from "~/hooks/useLongPress";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
 import { useDeadlinePassed } from "~/hooks/useDeadline";
@@ -45,50 +35,11 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
-import { isJarvisThread } from "@t3tools/contracts/jarvis";
-import type { ProjectIconColor } from "@t3tools/contracts/project";
-
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import {
-  AlarmClockIcon,
-  AlarmClockOffIcon,
-  ArrowRightLeftIcon,
-  BotIcon,
-  CheckIcon,
-  CircleAlertIcon,
-  CircleCheckIcon,
-  ClockIcon,
-  FolderGit2Icon,
-  GitBranchIcon,
-  PinIcon,
-  PinOffIcon,
-  SquarePenIcon,
-  SquareTerminalIcon,
-  TerminalIcon,
-  Undo2Icon,
-  XIcon,
-} from "lucide-react";
-import {
-  memo,
-  useId,
-  Fragment,
-  useRef,
-  useState,
-  useSyncExternalStore,
-  type CSSProperties,
-  type KeyboardEvent as ReactKeyboardEvent,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
-  type ReactNode,
-} from "react";
-import { msg, T, useGT, useLocale, useMessages, Var, plural, part, n } from "gt-react";
-import { formatJarvisDay, jarvisRowDay } from "./jarvisSidebar.logic";
-import { SidebarCoordinatedMark, SidebarCoordinatedStatus } from "./SidebarCoordinatorRow";
-import { SidebarJarvisCount, useJarvisWaitingCount } from "./SidebarJarvisCount";
-import { AsOfStamp } from "./profiles/AsOfStamp";
-
+import { AlarmClockIcon, AlarmClockOffIcon, ArrowRightLeftIcon, BotIcon, CheckIcon, CircleAlertIcon, CircleCheckIcon, ClockIcon, FolderGit2Icon, GitBranchIcon, PinIcon, PinOffIcon, SquarePenIcon, TerminalIcon, Undo2Icon, XIcon, SquareTerminalIcon } from "lucide-react";
+import { memo, Fragment, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useId } from "react";
+import { msg, T, useGT, useMessages, Var, plural, part, n, useLocale } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
-
 import { useRightPanelStore } from "../../rightPanelStore";
 import { useOpenPrLink } from "../../lib/openPullRequestLink";
 import { useUiStateStore } from "../../uiStateStore";
@@ -103,13 +54,7 @@ import {
   useEnvironmentScopeDenied,
 } from "../../state/session";
 import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
-import { accountEnvironment } from "../../state/accounts";
-import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
-import { accountPools } from "../../state/accountPools";
-import { useEnvironmentIdentities } from "../../state/environments";
-import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
-import { AccountStateText } from "../AccountStateText";
-import { formatAccountTime, parseTimestampDate } from "../../timestampFormat";
+import { parseTimestampDate, formatAccountTime } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
@@ -117,22 +62,7 @@ import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { AlarmClockFilledIcon } from "../Icons";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import {
-  animateSidebarLayoutChanges,
-  resolveSidebarRowAccessibility,
-  resolveSidebarRowStatus,
-  type SidebarDropVerb,
-  type SidebarSection,
-  type SidebarThreadStatus,
-  resolveThreadLastVisitedAt,
-  shouldRecedeSidebarThread,
-  sidebarStatusCountsAsWaiting,
-  resolveWorkingStartedAt,
-  useRetainedValue,
-  withoutRemovedCheckout,
-  useSidebarRowSubscriptionLease,
-  setFileDragActive,
-} from "../Sidebar.logic";
+import { animateSidebarLayoutChanges, resolveSidebarRowAccessibility, type SidebarDropVerb, type SidebarSection, resolveThreadLastVisitedAt, resolveWorkingStartedAt, useRetainedValue, withoutRemovedCheckout, useSidebarRowSubscriptionLease, setFileDragActive, resolveSidebarRowStatus, type SidebarThreadStatus, shouldRecedeSidebarThread, sidebarStatusCountsAsWaiting } from "../Sidebar.logic";
 import { resolveLocalCheckoutBranchMismatch } from "../BranchToolbar.logic";
 import {
   ThreadLinkedIssueBadgeControl,
@@ -159,8 +89,6 @@ import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
 import { useThreadRunningTerminalIds } from "../../state/terminalSessions";
-import { useThreadCliSession } from "../../pluginCards/live/liveAtoms";
-import { Badge } from "../ui/badge";
 import { InlineButton } from "../ui/button";
 import { Kbd } from "../ui/kbd";
 import { Menu, MenuItem, MenuItemDetail, MenuPopup, MenuSeparator, MenuTrigger } from "../ui/menu";
@@ -184,6 +112,31 @@ import { useOwnerWindow } from "~/lib/ownerWindow";
 import { visibleClock } from "~/lib/visibleClock";
 import { useThreadHasUnsentDraft } from "../../composerDraftStore";
 import { useThreadIntentPrefetch } from "./useThreadIntentPrefetch";
+import { accountWaitRow } from "@t3tools/client-runtime/state/accountNotices";
+import { threadWaitText } from "@t3tools/client-runtime/state/accountPoolText";
+import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
+import { AsyncResult } from "effect/reactivity";
+import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
+import * as DateTime from "effect/DateTime";
+import { resolveThreadStatusPresentation, TopStatusIcon } from "./threadRunStatus";
+import { splitTitleStatus, watcherLabel } from "./rowLabels.logic";
+import { useLongPress } from "~/hooks/useLongPress";
+import { isJarvisThread } from "@t3tools/contracts/jarvis";
+import { formatJarvisDay, jarvisRowDay } from "./jarvisSidebar.logic";
+import { SidebarCoordinatedMark, SidebarCoordinatedStatus } from "./SidebarCoordinatorRow";
+import { SidebarJarvisCount, useJarvisWaitingCount } from "./SidebarJarvisCount";
+import { AsOfStamp } from "./profiles/AsOfStamp";
+import { accountEnvironment } from "../../state/accounts";
+import { accountDisplayLabel, fleetAccount } from "../settings/addAccountDialog.logic";
+import { accountPools } from "../../state/accountPools";
+import { useEnvironmentIdentities } from "../../state/environments";
+import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
+import { AccountStateText } from "../AccountStateText";
+import { useThreadCliSession } from "../../pluginCards/live/liveAtoms";
+import { Badge } from "../ui/badge";
+
+
+
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each
@@ -535,6 +488,7 @@ function SidebarThreadTooltip({
 }
 
 function SnoozeMenuButton(props: {
+  prepare: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSnooze: (preset: Pick<SnoozePreset, "snoozedUntil">) => void;
@@ -546,39 +500,77 @@ function SnoozeMenuButton(props: {
   const { open, onOpenChange, onSnooze, timestampFormat, environmentId, onDismissWoke } = props;
   const gt = useGT();
   const messages = useMessages();
+  // Keep a native tab stop in every row. A reverse Tab or direct focus can
+  // land on the button before the row has ever been hovered or focused.
+  const transferFocus = useRef(false);
+  const ready = props.prepare || open;
+  // Attach only to the prepared trigger so cold rows need no layout effect.
+  const restoreFocus = (button: HTMLButtonElement | null) => {
+    if (!button || !transferFocus.current) return;
+    transferFocus.current = false;
+    const doc = button.ownerDocument;
+    if (!doc.activeElement || doc.activeElement === doc.body) {
+      button.focus({ preventScroll: true });
+    }
+  };
+  const button = (
+    <button
+      type="button"
+      ref={ready ? restoreFocus : undefined}
+      {...(!ready && {
+        "aria-haspopup": "menu" as const,
+        "aria-expanded": false,
+        onFocus: (event: ReactFocusEvent<HTMLButtonElement>) => {
+          const node = event.currentTarget;
+          transferFocus.current = node.ownerDocument.activeElement === node;
+        },
+        onBlur: () => {
+          transferFocus.current = false;
+        },
+        // A press can arrive before pointerover commits. Keep touch taps on
+        // the native button through click, without opening on a scroll gesture.
+        onPointerDown: (event: ReactPointerEvent) => {
+          if (event.pointerType === "touch" || event.button !== 0 || !event.isPrimary) return;
+          // Replacing this button can retarget the compatibility mousedown to the
+          // row, which dismisses the menu we just opened.
+          event.preventDefault();
+          event.stopPropagation();
+          onOpenChange(true);
+        },
+        onMouseDown: (event: ReactMouseEvent) => event.preventDefault(),
+      })}
+      aria-label={onDismissWoke ? gt`Woke from snooze` : gt`Snooze thread`}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!ready) onOpenChange(true);
+      }}
+      onDoubleClick={(event) => event.stopPropagation()}
+      className={cn(
+        "inline-flex h-full cursor-pointer items-center gap-0.5 rounded-md bg-transparent px-1.5 text-xs",
+        onDismissWoke ? "text-info-foreground" : "text-muted-foreground hover:text-foreground",
+      )}
+    />
+  );
+  const trigger = (
+    <SharedTooltipTrigger
+      render={ready ? <MenuTrigger render={button} /> : button}
+      label={onDismissWoke ? gt`Woke from snooze` : <T>Snooze thread</T>}
+    >
+      {onDismissWoke ? (
+        <AlarmClockFilledIcon className="size-3" />
+      ) : (
+        <ClockIcon className="size-3" />
+      )}
+    </SharedTooltipTrigger>
+  );
+  if (!ready) return trigger;
   const presets = open
     ? // oxlint-disable-next-line react/purity -- Presets are resolved only while the menu is open, so each opening reads a fresh time.
       resolveSnoozePresets(new Date(), timestampFormat, environmentId, messages)
     : [];
   return (
     <Menu open={open} onOpenChange={onOpenChange}>
-      <SharedTooltipTrigger
-        render={
-          <MenuTrigger
-            render={
-              <button
-                type="button"
-                aria-label={onDismissWoke ? gt`Woke from snooze` : gt`Snooze thread`}
-                onClick={(event) => event.stopPropagation()}
-                onDoubleClick={(event) => event.stopPropagation()}
-                className={cn(
-                  "inline-flex h-full cursor-pointer items-center gap-0.5 rounded-md bg-transparent px-1.5 text-xs",
-                  onDismissWoke
-                    ? "text-info-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              />
-            }
-          />
-        }
-        label={onDismissWoke ? gt`Woke from snooze` : <T>Snooze thread</T>}
-      >
-        {onDismissWoke ? (
-          <AlarmClockFilledIcon className="size-3" />
-        ) : (
-          <ClockIcon className="size-3" />
-        )}
-      </SharedTooltipTrigger>
+      {trigger}
       <MenuPopup side="bottom" align="end">
         {onDismissWoke ? (
           <>
@@ -884,8 +876,6 @@ type SidebarThreadRowProps = {
   dragInGroup?: boolean | null | undefined;
   /** Outline rows: the open thread is in this group. */
   activeGroup?: boolean | undefined;
-  /** Outline rows: the group's color, drawn behind the row. */
-  groupTint?: ProjectIconColor | undefined;
   layout: SidebarRowLayout;
   navigationParent?: string | undefined;
   /** Listed under its coordinator's row, so its own mark shows only a warning. */
@@ -1234,6 +1224,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
     if (event.target !== event.currentTarget) return;
     openContextMenuFromKeyboard(event);
     if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.shiftKey
+    ) {
+      return;
+    }
+    if (
       event.key === "F2" &&
       !isRenaming &&
       readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope)
@@ -1299,6 +1299,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   const handleSnoozePreset = (preset: Pick<SnoozePreset, "snoozedUntil">) => {
     onSnooze(threadRef, preset);
   };
+  // Defer each menu root until the first interaction with its row. Keep it
+  // mounted from then on so the menu owns the original press and key events.
+  const [snoozePrepared, setSnoozePrepared] = useState(false);
   const [snoozeMenuOpenRaw, setSnoozeMenuOpen] = useState(false);
   // If the turn isn't queued even at zero message age, no clock reading
   // could make it queued. Skip the clock reset and its extra render as the
@@ -1333,6 +1336,16 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
   // Closing here, not just masking, keeps the menu from reopening when the button returns.
   if (snoozeMenuOpenRaw && !showSnoozeButton) setSnoozeMenuOpen(false);
   const snoozeMenuOpen = snoozeMenuOpenRaw && showSnoozeButton;
+  const prepareSnooze =
+    showSnoozeButton && !snoozePrepared
+      ? (event: ReactPointerEvent | ReactFocusEvent) => {
+          if (!("pointerType" in event) || event.pointerType !== "touch") setSnoozePrepared(true);
+        }
+      : undefined;
+  const handleSnoozeOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) setSnoozePrepared(true);
+    setSnoozeMenuOpen(nextOpen);
+  };
   const hasStatusSlotControls = props.settlementSupported || showSnoozeButton || hasUnsentDraft;
   const jumpHintLabel = snoozeMenuOpen ? null : props.jumpLabel;
   const handlePrClick = (event: ReactMouseEvent<HTMLElement>, targetUrl?: string) => {
@@ -1464,7 +1477,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
       className={cn(
         "min-w-0 text-start text-sm transition-opacity motion-reduce:transition-none",
         sidebarRowItemFlexClassName({ id: "title", form: null, key: "title" }, titleStretches),
-        shouldRecede ? "font-normal" : "font-medium",
+        // A wrapped title keeps one weight: a heavier selected one can take a second line.
+        shouldRecede || titleWraps ? "font-normal" : "font-medium",
         isRegeneratingTitle
           ? "relative truncate text-muted-foreground"
           : variant !== "slim"
@@ -1662,8 +1676,11 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
         {environmentIcon}
       </SharedTooltipTrigger>
     );
+  const worktreePath = props.project?.isScratch
+    ? null
+    : checkoutThread.worktreePath?.trim() || null;
   // A worktree's own icon names its branch too, so icon only keeps it for worktree threads.
-  const compactBranch = checkoutThread.worktreePath?.trim() ? (
+  const compactBranch = worktreePath ? (
     <ThreadWorktreeIndicator thread={checkoutThread} />
   ) : checkoutThread.branch ? (
     <SharedTooltipTrigger
@@ -1680,10 +1697,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
       <GitBranchIcon aria-hidden className="size-3 shrink-0 text-icon-muted" />
     </SharedTooltipTrigger>
   ) : null;
-  const worktreeIndicator = <ThreadWorktreeIndicator thread={checkoutThread} />;
-  const branchName = checkoutThread.branch ? (
-    <MiddleTruncate value={checkoutThread.branch} showTitle={false} />
+  const worktreeIndicator = worktreePath ? (
+    <ThreadWorktreeIndicator thread={checkoutThread} />
   ) : null;
+  const branchLabel =
+    checkoutThread.branch ||
+    (worktreePath
+      ? visibleGitStatus?.isRepo === false
+        ? formatWorktreePathForDisplay(worktreePath)
+        : gt`Detached HEAD`
+      : null);
+  const branchName = branchLabel ? <MiddleTruncate value={branchLabel} showTitle={false} /> : null;
   const providerIcon = (
     <SidebarProviderStack
       thread={thread}
@@ -1846,7 +1870,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
           </span>
         );
       case "branch":
-        if (!checkoutThread.branch) return null;
+        if (!checkoutThread.branch && !worktreePath) return null;
         return token.form === "compact" ? (
           compactBranch
         ) : (
@@ -2000,9 +2024,12 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             bottom: underTitleLine,
           },
           titleLine: "middle",
-          // The merged line keeps whenever any of the card's lines is kept. Outline rows always keep
-          // it, so the provider icon stays under the title.
-          keepLines: props.layout.keepLines.length > 0 || variant === "outline" ? ["bottom"] : [],
+          // The merged line keeps whenever any of the card's lines is kept. Outline rows keep it
+          // when an end item draws, so the provider icon stays under the title.
+          keepLines:
+            props.layout.keepLines.length > 0 || (variant === "outline" && endLead !== undefined)
+              ? ["bottom"]
+              : [],
           hasContent: (token) => nodeFor(token) !== null,
         }
       : {
@@ -2102,15 +2129,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
           // A dragged row sits at the depth the drop gives it.
           (props.dragInGroup ?? outline) && "ps-5",
           outline && "relative",
-          // A thread dragged on its own can land in another group, so it drops its tint.
-          outline &&
-            props.groupTint &&
-            props.dragInGroup == null &&
-            cn(
-              "isolate before:absolute before:inset-x-0 before:-top-px before:bottom-0 before:-z-10",
-              props.lastInGroup && "before:rounded-b-md",
-              projectIconTintClassName(props.groupTint),
-            ),
         )}
       >
         {outline && props.dragInGroup !== false ? (
@@ -2162,6 +2180,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
                 outline ? "ps-3" : inFolder && "ps-9",
               )}
               onClick={handleClick}
+              onFocusCapture={prepareSnooze}
+              onPointerOverCapture={prepareSnooze}
               onPointerEnter={intentPrefetch.onPointerEnter}
               onPointerLeave={intentPrefetch.onPointerLeave}
               onPointerDown={intentPrefetch.onPointerDown}
@@ -2339,8 +2359,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
                   >
                     {showSnoozeButton ? (
                       <SnoozeMenuButton
+                        prepare={snoozePrepared}
                         open={snoozeMenuOpen}
-                        onOpenChange={setSnoozeMenuOpen}
+                        onOpenChange={handleSnoozeOpenChange}
                         onSnooze={handleSnoozePreset}
                         timestampFormat={props.timestampFormat}
                         environmentId={thread.environmentId}
@@ -2423,6 +2444,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
             onContextMenuCapture={hold.onContextMenuCapture}
             onClickCapture={hold.onClickCapture}
             onClick={handleClick}
+            onFocusCapture={prepareSnooze}
+            onPointerOverCapture={prepareSnooze}
             onPointerEnter={intentPrefetch.onPointerEnter}
             onPointerLeave={intentPrefetch.onPointerLeave}
             onPointerDown={intentPrefetch.onPointerDown}
@@ -2535,8 +2558,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(rowProps: Sidebar
                     ) : null}
                     {showSnoozeButton ? (
                       <SnoozeMenuButton
+                        prepare={snoozePrepared}
                         open={snoozeMenuOpen}
-                        onOpenChange={setSnoozeMenuOpen}
+                        onOpenChange={handleSnoozeOpenChange}
                         onSnooze={handleSnoozePreset}
                         timestampFormat={props.timestampFormat}
                         environmentId={thread.environmentId}

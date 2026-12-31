@@ -2,17 +2,9 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { getMessages, msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import {
-  AuthRelayConfigureScope,
-  AuthRelayWriteScope,
-  AuthSettingsWriteScope,
-} from "@t3tools/contracts/auth";
+import { AuthRelayConfigureScope, AuthRelayWriteScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
-import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
-import { useEnvironments } from "../../state/environments";
-import { questionInboxAtom } from "../../state/questionInbox";
 import { appAtomRegistry } from "../../state/atom-registry";
 import { serverEnvironment } from "../../state/server";
 import { ScreenScrollView as ScrollView } from "../../components/ui/ScreenScrollView";
@@ -23,13 +15,11 @@ import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useRef, useState, useSyncExternalStore, useMemo } from "react";
 import { Linking, Platform, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
 import { AppText as Text } from "../../components/ui/AppText";
-import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import {
   createEnvironmentCommand,
   isAtomCommandInterrupted,
@@ -66,7 +56,6 @@ import { hasCloudPublicConfig, resolveRelayClerkTokenOptions } from "../cloud/pu
 import { makePermissionStatusAtom } from "../../lib/permissionStatusAtom";
 import { runtime } from "../../lib/runtime";
 import { mobilePreferencesAtom, saveMobilePreferences } from "../../state/preferences";
-import { useEnvironmentQuery } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSavedRemoteConnections } from "../../state/use-remote-environment-registry";
 import { SettingsRow } from "./components/SettingsRow";
@@ -75,7 +64,14 @@ import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { resolveAgentAwarenessPlatformPresentation } from "./SettingsRouteScreen.logic";
 import { openAccount } from "../layout/account-presentation";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import { DateTimePicker } from "@expo/ui/community/datetime-picker";
+import { useEnvironments } from "../../state/environments";
+import { questionInboxAtom } from "../../state/questionInbox";
+import { ListRowLayout } from "../../components/ui/ListRowLayout";
+import { useEnvironmentQuery } from "../../state/query";
 import { quietHoursClock } from "../needs-you/needsYou.logic";
+
 
 const updateLiveActivityPreference = createEnvironmentCommand(connectionAtomRuntime, {
   label: "updateLiveActivityPreference",

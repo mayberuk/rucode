@@ -17,10 +17,12 @@ import type {
   ToolActivityIcon,
   ToolActivitySource,
 } from "@t3tools/contracts/providerRuntime";
+import { systemNoticeLabel } from "@t3tools/client-runtime/contract-labels";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
 import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
+import { nodesKeepAttempts } from "@t3tools/client-runtime/work-log/attempt-nodes";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
@@ -29,12 +31,7 @@ import {
   mcpAppFromToolItem,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
-import {
-  contextCompactionLabel,
-  systemNoticeText,
-  providerErrorPresentation,
-  workEntryIndicatesToolFailure,
-} from "@t3tools/client-runtime/work-log/presentation";
+import { contextCompactionLabel, providerErrorPresentation, workEntryIndicatesToolFailure, systemNoticeText } from "@t3tools/client-runtime/work-log/presentation";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
 import type {
@@ -47,7 +44,6 @@ import {
   turnItemIsWithdrawnReply,
   turnItemIsWorkspacePreparation,
 } from "@t3tools/client-runtime/state/turn-item-presentation";
-
 import {
   isImageAttachment,
   type ChatAttachment,
@@ -60,6 +56,7 @@ import type { MessageResolver } from "./i18n/messages";
 import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
+
 
 export { workEntryDisplayIndicatesToolFailure } from "@t3tools/client-runtime/work-log/presentation";
 
@@ -265,7 +262,9 @@ const TASK_LIST_LIVE_RUN_STATUSES = new Set<OrchestrationV2RunStatus>([
 // The server never closes a todo list when its run ends, so a step of an ended run that was
 // still running is shown as not started. A later turn can update a list an earlier run wrote;
 // lists from older servers do not name that run, so they count as live while any run is.
-export function findLatestTaskList(projection: ThreadStructure | null): TaskListPlan | null {
+export function findLatestTaskList(
+  projection: Pick<ThreadStructure, "runs" | "plans"> | null,
+): TaskListPlan | null {
   if (projection === null) return null;
   const runOrdinals = new Map<RunId | null, number>(
     projection.runs.map((run) => [run.id, run.ordinal]),
@@ -463,7 +462,13 @@ function projectedWorkEntry(
     case "system_notice":
       return {
         ...common,
+<<<<<<< ours
         label: systemNoticeText(item, resolve),
+||||||| base
+        label: item.message,
+=======
+        label: systemNoticeLabel(item.message, resolve),
+>>>>>>> theirs
         ...(item.level === "info" ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {
@@ -1007,7 +1012,7 @@ function reuseTimelineEntries(
     !shallow(input.anchoredMessages, before.anchoredMessages) ||
     !shallow(input.attachmentUrlById, before.attachmentUrlById) ||
     !shallow(input.attempts, before.attempts) ||
-    !shallow(input.nodes, before.nodes) ||
+    !nodesKeepAttempts(before.nodes, input.nodes, before.visibleTurnItems) ||
     !samePlanStatuses(input.plans, before.plans) ||
     input.resolve !== before.resolve
   ) {

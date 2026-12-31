@@ -9,10 +9,16 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as TestConsole from "effect/testing/TestConsole";
+<<<<<<< ours
 import { Command } from "effect/cli";
 import { FetchHttpClient, HttpClient } from "effect/http";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { vi } from "vite-plus/test";
+||||||| base
+import { Command } from "effect/cli";
+=======
+import * as Command from "effect/cli/Command";
+>>>>>>> theirs
 
 import packageJson from "../../package.json" with { type: "json" };
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";

@@ -9,8 +9,8 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as WrappedRouteImport } from './routes/wrapped'
 import { Route as WelcomeRouteImport } from './routes/welcome'
-import { Route as PanelRouteImport } from './routes/panel'
 import { Route as PairRouteImport } from './routes/pair'
 import { Route as GuestRouteImport } from './routes/guest'
 import { Route as ConnectAgentRouteImport } from './routes/connect-agent'
@@ -21,17 +21,10 @@ import { Route as ChatIndexRouteImport } from './routes/_chat.index'
 import { Route as ProjectsProjectKeyRouteImport } from './routes/projects.$projectKey'
 import { Route as ChatWorkflowsRouteImport } from './routes/_chat.workflows'
 import { Route as ChatUsageRouteImport } from './routes/_chat.usage'
-import { Route as ChatSlackRouteImport } from './routes/_chat.slack'
 import { Route as ChatSettingsRouteImport } from './routes/_chat.settings'
 import { Route as ChatPullRequestsRouteImport } from './routes/_chat.pull-requests'
-import { Route as ChatNotesRouteImport } from './routes/_chat.notes'
 import { Route as ChatNewRouteImport } from './routes/_chat.new'
-import { Route as ChatNeedsYouRouteImport } from './routes/_chat.needs-you'
-import { Route as ChatMapRouteImport } from './routes/_chat.map'
-import { Route as ChatJarvisRouteImport } from './routes/_chat.jarvis'
 import { Route as ChatIssuesRouteImport } from './routes/_chat.issues'
-import { Route as ChatChiefRouteImport } from './routes/_chat.chief'
-import { Route as ChatBoardRouteImport } from './routes/_chat.board'
 import { Route as ThreadsEnvironmentIdThreadIdRouteImport } from './routes/threads.$environmentId.$threadId'
 import { Route as ChatSettingsWorktreesRouteImport } from './routes/_chat.settings.worktrees'
 import { Route as ChatSettingsVoiceRouteImport } from './routes/_chat.settings.voice'
@@ -53,22 +46,35 @@ import { Route as ChatSettingsGeneralRouteImport } from './routes/_chat.settings
 import { Route as ChatSettingsDiffsRouteImport } from './routes/_chat.settings.diffs'
 import { Route as ChatSettingsDiagnosticsRouteImport } from './routes/_chat.settings.diagnostics'
 import { Route as ChatSettingsDevicesRouteImport } from './routes/_chat.settings.devices'
-import { Route as ChatSettingsCoordinatorsRouteImport } from './routes/_chat.settings.coordinators'
 import { Route as ChatSettingsConnectionsRouteImport } from './routes/_chat.settings.connections'
 import { Route as ChatSettingsChatRouteImport } from './routes/_chat.settings.chat'
 import { Route as ChatSettingsBrowserRouteImport } from './routes/_chat.settings.browser'
 import { Route as ChatSettingsBetaRouteImport } from './routes/_chat.settings.beta'
 import { Route as ChatSettingsArchivedRouteImport } from './routes/_chat.settings.archived'
 import { Route as ChatSettingsAppearanceRouteImport } from './routes/_chat.settings.appearance'
-import { Route as ChatSettingsAccountsRouteImport } from './routes/_chat.settings.accounts'
 import { Route as ChatSettingsAccessRouteImport } from './routes/_chat.settings.access'
 import { Route as ChatSettingsAboutRouteImport } from './routes/_chat.settings.about'
 import { Route as ChatDraftDraftIdRouteImport } from './routes/_chat.draft.$draftId'
-import { Route as ChatCoordinatorBoardRouteImport } from './routes/_chat.coordinator.board'
-import { Route as ChatCoordinatorEnvironmentIdRouteImport } from './routes/_chat.coordinator.$environmentId'
 import { Route as ChatEnvironmentIdThreadIdRouteImport } from './routes/_chat.$environmentId.$threadId'
 import { Route as ChatLinkedViaEnvironmentIdLinkedEnvironmentIdLinkedThreadIdRouteImport } from './routes/_chat.linked.$viaEnvironmentId.$linkedEnvironmentId.$linkedThreadId'
+import { Route as PanelRouteImport } from "./routes/panel";
+import { Route as ChatSlackRouteImport } from "./routes/_chat.slack";
+import { Route as ChatNotesRouteImport } from "./routes/_chat.notes";
+import { Route as ChatNeedsYouRouteImport } from "./routes/_chat.needs-you";
+import { Route as ChatMapRouteImport } from "./routes/_chat.map";
+import { Route as ChatJarvisRouteImport } from "./routes/_chat.jarvis";
+import { Route as ChatChiefRouteImport } from "./routes/_chat.chief";
+import { Route as ChatBoardRouteImport } from "./routes/_chat.board";
+import { Route as ChatSettingsCoordinatorsRouteImport } from "./routes/_chat.settings.coordinators";
+import { Route as ChatSettingsAccountsRouteImport } from "./routes/_chat.settings.accounts";
+import { Route as ChatCoordinatorBoardRouteImport } from "./routes/_chat.coordinator.board";
+import { Route as ChatCoordinatorEnvironmentIdRouteImport } from "./routes/_chat.coordinator.$environmentId";
 
+const WrappedRoute = WrappedRouteImport.update({
+  id: '/wrapped',
+  path: '/wrapped',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const WelcomeRoute = WelcomeRouteImport.update({
   id: '/welcome',
   path: '/welcome',
@@ -384,8 +390,13 @@ export interface FileRoutesByFullPath {
   '/pair': typeof PairRoute
   '/panel': typeof PanelRoute
   '/welcome': typeof WelcomeRoute
+<<<<<<< ours
   '/board': typeof ChatBoardRoute
   '/chief': typeof ChatChiefRoute
+||||||| base
+=======
+  '/wrapped': typeof WrappedRoute
+>>>>>>> theirs
   '/issues': typeof ChatIssuesRoute
   '/jarvis': typeof ChatJarvisRoute
   '/map': typeof ChatMapRoute
@@ -443,8 +454,13 @@ export interface FileRoutesByTo {
   '/pair': typeof PairRoute
   '/panel': typeof PanelRoute
   '/welcome': typeof WelcomeRoute
+<<<<<<< ours
   '/board': typeof ChatBoardRoute
   '/chief': typeof ChatChiefRoute
+||||||| base
+=======
+  '/wrapped': typeof WrappedRoute
+>>>>>>> theirs
   '/issues': typeof ChatIssuesRoute
   '/jarvis': typeof ChatJarvisRoute
   '/map': typeof ChatMapRoute
@@ -505,8 +521,13 @@ export interface FileRoutesById {
   '/pair': typeof PairRoute
   '/panel': typeof PanelRoute
   '/welcome': typeof WelcomeRoute
+<<<<<<< ours
   '/_chat/board': typeof ChatBoardRoute
   '/_chat/chief': typeof ChatChiefRoute
+||||||| base
+=======
+  '/wrapped': typeof WrappedRoute
+>>>>>>> theirs
   '/_chat/issues': typeof ChatIssuesRoute
   '/_chat/jarvis': typeof ChatJarvisRoute
   '/_chat/map': typeof ChatMapRoute
@@ -568,8 +589,13 @@ export interface FileRouteTypes {
     | '/pair'
     | '/panel'
     | '/welcome'
+<<<<<<< ours
     | '/board'
     | '/chief'
+||||||| base
+=======
+    | '/wrapped'
+>>>>>>> theirs
     | '/issues'
     | '/jarvis'
     | '/map'
@@ -627,8 +653,13 @@ export interface FileRouteTypes {
     | '/pair'
     | '/panel'
     | '/welcome'
+<<<<<<< ours
     | '/board'
     | '/chief'
+||||||| base
+=======
+    | '/wrapped'
+>>>>>>> theirs
     | '/issues'
     | '/jarvis'
     | '/map'
@@ -688,8 +719,13 @@ export interface FileRouteTypes {
     | '/pair'
     | '/panel'
     | '/welcome'
+<<<<<<< ours
     | '/_chat/board'
     | '/_chat/chief'
+||||||| base
+=======
+    | '/wrapped'
+>>>>>>> theirs
     | '/_chat/issues'
     | '/_chat/jarvis'
     | '/_chat/map'
@@ -750,12 +786,20 @@ export interface RootRouteChildren {
   PairRoute: typeof PairRoute
   PanelRoute: typeof PanelRoute
   WelcomeRoute: typeof WelcomeRoute
+  WrappedRoute: typeof WrappedRoute
   ProjectsProjectKeyRoute: typeof ProjectsProjectKeyRoute
   ThreadsEnvironmentIdThreadIdRoute: typeof ThreadsEnvironmentIdThreadIdRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/wrapped': {
+      id: '/wrapped'
+      path: '/wrapped'
+      fullPath: '/wrapped'
+      preLoaderRoute: typeof WrappedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/welcome': {
       id: '/welcome'
       path: '/welcome'
@@ -1298,6 +1342,7 @@ const rootRouteChildren: RootRouteChildren = {
   PairRoute: PairRoute,
   PanelRoute: PanelRoute,
   WelcomeRoute: WelcomeRoute,
+  WrappedRoute: WrappedRoute,
   ProjectsProjectKeyRoute: ProjectsProjectKeyRoute,
   ThreadsEnvironmentIdThreadIdRoute: ThreadsEnvironmentIdThreadIdRoute,
 }

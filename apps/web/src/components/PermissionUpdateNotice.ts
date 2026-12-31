@@ -3,7 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import * as Schema from "effect/Schema";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { getLocalStorageItem, setLocalStorageItem } from "../hooks/useLocalStorage";
 import type { MessageResolver } from "../i18n/messages";

@@ -22,7 +22,7 @@ import {
 } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { queueComposerDraft } from "../features/thread/Composer.tsx";
 import { readComposerDraft, waitForComposerDraftsLoaded } from "./composerDrafts.ts";

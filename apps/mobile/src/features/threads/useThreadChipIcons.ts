@@ -10,7 +10,8 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { FaviconColorScheme } from "@t3tools/shared/projectFaviconColorScheme";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import * as Equal from "effect/Equal";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { threadChipTargets, type ThreadChipTarget } from "../../lib/enrichedLinkPresentation";

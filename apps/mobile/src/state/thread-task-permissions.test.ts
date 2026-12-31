@@ -23,11 +23,24 @@ import type { DraftComposerImageAttachment } from "../lib/composerImages";
 import type { QueuedRunEdit } from "./queued-run-edit";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import { sendApprovalFeedback } from "@t3tools/client-runtime/state/thread-requests";
-import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
-import { DateTime } from "effect";
-import * as Cause from "effect/Cause";
-import { AsyncResult, type Atom } from "effect/reactivity";
+import * as DateTime from "effect/DateTime";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { Alert } from "react-native";
+import { useThreadComposerState } from "./use-thread-composer-state";
+import { useSelectedThreadRequests } from "./use-selected-thread-requests";
+import { appAtomRegistry } from "./atom-registry";
+import {
+  questionAttachmentDraftKey,
+  questionAttachmentPreparationAtom,
+} from "./question-attachments";
+import { appendComposerDraftText, composerDraftsAtom } from "./use-composer-drafts";
+import { makeThreadRequestsResolvedAnnouncer } from "@t3tools/client-runtime/state/thread-requests";
+import { resumeThread } from "@t3tools/client-runtime/state/resume-thread";
+import * as Cause from "effect/Cause";
+import { PlanModeNotice } from "../features/threads/PlanModeNotice";
+import { savedNoteNoticeAtom } from "../features/threads/noteCommand";
 
 const state = vi.hoisted(() => ({
   grantedEnvironments: new Set<string>(),
@@ -167,6 +180,10 @@ vi.mock("@effect/atom-react", async () => {
 vi.mock("./entities", () => ({ useEnvironmentServerConfig: () => null }));
 vi.mock("./orchestration", () => ({ orchestrationEnvironment: {} }));
 vi.mock("./query", () => ({ useEnvironmentQuery: () => ({ data: undefined }) }));
+vi.mock("./server", async () => {
+  const { Atom } = await import("effect/reactivity");
+  return { environmentServerConfigsAtom: Atom.make(new Map()) };
+});
 vi.mock("./session", () => ({
   readEnvironmentScope: (environmentId: string, scope: string) =>
     scope === AuthOrchestrationOperateScope && state.grantedEnvironments.has(environmentId),
@@ -182,11 +199,15 @@ vi.mock("./use-thread-selection", () => ({
   }),
 }));
 vi.mock("./use-thread-detail", () => ({
-  useSelectedThreadProjection: () =>
+  useSelectedThreadOutline: () =>
     state.projection === null ? null : { projection: state.projection },
-  useSelectedQuietThreadStructure: () =>
-    state.projection === null ? null : { projection: state.projection },
-  useSelectedQuietVisibleTurnItems: () => [],
+  useQuietThreadStructure: (ref: unknown) =>
+    ref === null || state.projection === null ? null : { projection: state.projection },
+  useQuietVisibleTurnItems: () => [],
+  useThreadStructureValue: <A>(ref: unknown, select: (structure: unknown) => A) =>
+    select(ref === null ? null : state.projection),
+  useQuietVisibleTurnItemsValue: <A>(_ref: unknown, select: (rows: ReadonlyArray<never>) => A) =>
+    select([]),
   useSelectedThreadPendingRequests: () => state.pendingRequests,
 }));
 vi.mock("./use-atom-command", () => ({ useAtomCommand: <A>(command: A) => command }));
@@ -233,6 +254,7 @@ vi.mock("./use-composer-drafts", async () => {
     setFreshSessionPending: state.setFreshPending,
     clearComposerDraftContent: state.clearDraft,
     clearComposerDraft: state.clearDraft,
+    flushComposerDrafts: async () => {},
     setComposerDraftText: (_key: string, text: string) => {
       state.draft.text = text;
     },
@@ -265,18 +287,6 @@ vi.mock("../lib/commandMetadata", () => ({
 vi.mock("../lib/copyTextWithHaptic", () => ({ copyTextWithHaptic: vi.fn() }));
 vi.mock("./use-remote-environment-registry", () => ({ setPendingConnectionError: vi.fn() }));
 
-import { Alert } from "react-native";
-import { PlanModeNotice } from "../features/threads/PlanModeNotice";
-import { useThreadComposerState } from "./use-thread-composer-state";
-import { savedNoteNoticeAtom } from "../features/threads/noteCommand";
-import { useSelectedThreadRequests } from "./use-selected-thread-requests";
-import { appAtomRegistry } from "./atom-registry";
-import {
-  questionAttachmentDraftKey,
-  questionAttachmentPreparationAtom,
-} from "./question-attachments";
-import { appendComposerDraftText, composerDraftsAtom } from "./use-composer-drafts";
-import { makeThreadRequestsResolvedAnnouncer } from "@t3tools/client-runtime/state/thread-requests";
 
 const NO_SIDE_CHATS = { startSideChat: async () => false };
 
@@ -912,6 +922,7 @@ describe("mobile task permissions", () => {
   });
 });
 
+<<<<<<< ours
 describe("mobile /note and /flag", () => {
   beforeEach(() => {
     state.grantedEnvironments.add("secondary");
@@ -1036,6 +1047,11 @@ describe("mobile /note and /flag", () => {
 });
 
 describe("mobile handoff preview and submission", () => {
+||||||| base
+describe("mobile handoff preview and submission", () => {
+=======
+describe("mobile handoff submission", () => {
+>>>>>>> theirs
   it("follows project enablement and provider availability for the selected destination", async () => {
     state.grantedEnvironments.add("secondary");
     const instanceId = ProviderInstanceId.make("antigravity");
@@ -1117,27 +1133,20 @@ describe("mobile handoff preview and submission", () => {
     };
 
     const disabled = useThreadComposerState(NO_SIDE_CHATS);
-    expect(disabled.pendingHandoff).toBeNull();
     expect(await disabled.onSendMessage()).toBeNull();
     expect(state.enqueue).not.toHaveBeenCalled();
     expect(state.clearDraft).not.toHaveBeenCalled();
 
     projectOverride.enabled = true;
-    expect(useThreadComposerState(NO_SIDE_CHATS).pendingHandoff).toEqual({
-      from: [source],
-      to: selection,
-    });
 
     provider.availability = "unavailable";
     const unavailable = useThreadComposerState(NO_SIDE_CHATS);
-    expect(unavailable.pendingHandoff).toBeNull();
     expect(await unavailable.onSendMessage()).toBeNull();
     expect(state.enqueue).not.toHaveBeenCalled();
     expect(state.clearDraft).not.toHaveBeenCalled();
 
     provider.availability = "available";
     const available = useThreadComposerState(NO_SIDE_CHATS);
-    expect(available.pendingHandoff).toEqual({ from: [source], to: selection });
     expect(await available.onSendMessage()).toBe("message");
     expect(state.enqueue).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({

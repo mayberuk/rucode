@@ -1,12 +1,12 @@
 import type { ServerTelemetryStatus } from "@t3tools/contracts/server";
 import {
+  isTelemetryTierBelow,
   CLIENT_LABS_SETTING_KEYS,
   isTelemetryTier,
-  isTelemetryTierBelow,
   type TelemetryTier,
 } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { setClientLabsReader, setClientTelemetryTier } from "~/cloud/publicConfig";
 import {

@@ -11,7 +11,7 @@ import {
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { SidebarProjectSortOrder } from "@t3tools/contracts/settings";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useMessages } from "gt-react";
 
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";

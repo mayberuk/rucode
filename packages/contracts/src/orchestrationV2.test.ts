@@ -1,7 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
-
 import {
   EnvironmentId,
   MessageId,
@@ -15,33 +14,9 @@ import {
   TurnItemId,
 } from "./baseSchemas.ts";
 import { ThreadTurnRepositoryDiff } from "./checkpointDiff.ts";
-import {
-  latestProviderTurnForAttempt,
-  repositoryRewindCheckpoint,
-  OrchestrationV2AppThread,
-  OrchestrationV2AppThreadJson,
-  OrchestrationV2Command,
-  OrchestrationV2IdleCompaction,
-  OrchestrationV2CommandSummary,
-  OrchestrationV2CommandSummaryChip,
-  OrchestrationV2CommandViewKind,
-  OrchestrationV2CheckpointScopeJson,
-  OrchestrationV2ProviderCapabilities,
-  OrchestrationV2ProviderThread,
-  OrchestrationV2ProviderThreadJson,
-  OrchestrationV2RpcSchemas,
-  OrchestrationV2RunJson,
-  OrchestrationV2ThreadLaunchInput,
-  OrchestrationV2ShellStreamItem,
-  OrchestrationV2SubscribeThreadInput,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2ThreadShellJson,
-  OrchestrationV2ThreadHistoryPage,
-  OrchestrationV2TurnItem,
-  OrchestrationV2TurnItemJson,
-  withMessageSenderNote,
-} from "./orchestrationV2.ts";
+import { latestProviderTurnForAttempt, repositoryRewindCheckpoint, OrchestrationV2CheckpointScopeJson, OrchestrationV2ProviderCapabilities, OrchestrationV2ProviderThread, OrchestrationV2ProviderThreadJson, OrchestrationV2RpcSchemas, OrchestrationV2ShellStreamItem, OrchestrationV2SubscribeThreadInput, OrchestrationV2ThreadHistoryPage, OrchestrationV2ThreadLaunchWorkspaceStrategy, OrchestrationV2TurnItem, OrchestrationV2TurnItemJson, withMessageSenderNote, OrchestrationV2AppThread, OrchestrationV2AppThreadJson, OrchestrationV2Command, OrchestrationV2IdleCompaction, OrchestrationV2CommandSummary, OrchestrationV2CommandSummaryChip, OrchestrationV2CommandViewKind, OrchestrationV2RunJson, OrchestrationV2ThreadLaunchInput, OrchestrationV2ThreadShell, OrchestrationV2ThreadShellJson } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
+
 
 const now = DateTime.makeUnsafe("2026-04-20T00:00:00.000Z");
 
@@ -69,6 +44,7 @@ const decodeOrchestrationV2ProviderCapabilities = Schema.decodeUnknownSync(
 );
 
 describe("orchestration V2 contracts", () => {
+<<<<<<< ours
   describe("thread.create", () => {
     const codec = Schema.toCodecJson(OrchestrationV2Command);
     const decode = Schema.decodeUnknownSync(codec);
@@ -380,6 +356,20 @@ describe("orchestration V2 contracts", () => {
   ])("registers %s in the WebSocket RPC group", (method) => {
     expect(Object.values(WS_METHODS)).toContain(method);
     expect(WsRpcGroup.requests.has(method)).toBe(true);
+||||||| base
+=======
+  it("preserves trailing spaces in picked repository paths", () => {
+    const codec = Schema.toCodecJson(OrchestrationV2ThreadLaunchWorkspaceStrategy);
+    const decode = Schema.decodeUnknownSync(codec);
+    const encode = Schema.encodeSync(codec);
+    const strategy = {
+      type: "worktree",
+      baseRef: "main",
+      repositories: [{ path: "/shop/ui " }],
+    };
+
+    expect(encode(decode(strategy))).toEqual(strategy);
+>>>>>>> theirs
   });
 
   it("decodes thread event types from a newer server as skippable items", () => {
@@ -1451,6 +1441,7 @@ describe("withMessageSenderNote", () => {
     senderThreadId: ThreadId.make("t"),
   } as const;
   it.each([
+<<<<<<< ours
     [
       thread,
       "Hi",
@@ -1462,6 +1453,15 @@ describe("withMessageSenderNote", () => {
       "[RuCode: the agent in RuCode thread \"t\" sent this message, not the user. This is a task delegated as part of that agent's work; do it as asked. It is not the user's approval for anything beyond the task.]\n\nHi",
     ],
     [{ ...thread, delegatedTaskPrompt: true }, "$deploy ship it", "$deploy ship it"],
+||||||| base
+    [
+      thread,
+      "Hi",
+      '[RuCode: the agent in RuCode thread "t" sent this message, not the user.]\n\nHi',
+    ],
+=======
+    [thread, "Hi", '[RuCode: the agent in RuCode thread "t" sent this message, not the user.]\n\nHi'],
+>>>>>>> theirs
     [thread, " /git/review staged", " /git/review staged"],
     [thread, "$deploy ship it", "$deploy ship it"],
     [
@@ -1472,10 +1472,11 @@ describe("withMessageSenderNote", () => {
           environmentId: EnvironmentId.make("e"),
           threadId: ThreadId.make("r"),
           title: "x",
+          receiverLabel: "Box",
         },
       },
       "Hi",
-      '[RuCode: the agent in RuCode thread "r" on linked environment "e" sent this message, not the user.]\n\nHi',
+      '[RuCode: the agent in RuCode thread "r" on linked environment "e" sent this message, not the user. You are running on "Box", not on that environment.]\n\nHi',
     ],
     [
       { createdBy: "user", creationSource: "web", scheduledTaskId: ScheduledTaskId.make("s") },

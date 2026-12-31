@@ -1,12 +1,12 @@
-import { CommandId, type RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CommandId, ThreadId, type RunId } from "@t3tools/contracts/baseSchemas";
 import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   type OrchestrationV2Command,
-  OrchestrationV2ProviderCapabilities,
   type OrchestrationV2GoalCommand,
   type OrchestrationV2ProviderGoalStatus,
   type OrchestrationV2Run,
+  OrchestrationV2ProviderCapabilities,
   OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";

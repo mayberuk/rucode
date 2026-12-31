@@ -20,7 +20,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { SecretProviderId } from "@t3tools/contracts/secretReference";
 import type { ServerSettings } from "@t3tools/contracts/settings";
 import { type SecureTextFieldView, T3UIKit } from "app-t3uikit";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { renderRoot, Text, TextInput, View, ViewController } from "nitro-ui-renderer";
@@ -71,6 +71,7 @@ export function openComposerSecretSheet(input: Omit<SheetTarget, "session">): vo
     sheet,
     mNow(msg("Add a secret")),
     "",
+    true,
     () => {},
     () => {
       if (appAtomRegistry.get(sheetTargetAtom)?.session === target.session) {

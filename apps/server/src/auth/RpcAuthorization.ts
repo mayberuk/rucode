@@ -15,8 +15,8 @@ import {
   AuthRelayWriteScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
-  type AuthEnvironmentScope,
   EnvironmentAuthorizationError,
+  type AuthEnvironmentScope,
 } from "@t3tools/contracts/auth";
 import {
   CLIENT_GUARDED_RPC_SCOPES,
@@ -32,7 +32,6 @@ import { ProjectMutation } from "@t3tools/contracts/project";
 import { ProviderInstanceMutation } from "@t3tools/contracts/providerInstance";
 import { RpcScopeAuthorization, WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { SecretRequestAnswerInput, SecretStorePastedInput } from "@t3tools/contracts/secretRequest";
-import type { SendLaterScheduleInput, SendLaterUpdateInput } from "@t3tools/contracts/sendLater";
 import {
   ServerSettingsPatch,
   requiredScopesForServerSettingsPatch,
@@ -44,6 +43,7 @@ import * as Schema from "effect/Schema";
 import * as Layer from "effect/Layer";
 import type * as RpcGroup from "effect/rpc/RpcGroup";
 import { isProviderSignOutPrompt } from "../orchestration-v2/CommandPolicy.ts";
+import type { SendLaterScheduleInput, SendLaterUpdateInput } from "@t3tools/contracts/sendLater";
 
 type WsRpcMethod = RpcGroup.Rpcs<typeof WsRpcGroup>["_tag"];
 
@@ -152,6 +152,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.usageRead]: AuthDiagnosticsReadScope,
   [WS_METHODS.switchingListSwitches]: AuthOrchestrationReadScope,
   [WS_METHODS.serverRefreshUsageRates]: AuthDiagnosticsReadScope,
+  [WS_METHODS.serverGetWrappedHistory]: AuthDiagnosticsReadScope,
   [WS_METHODS.serverSignalProcess]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
   [WS_METHODS.serverReportClientError]: AuthOrchestrationReadScope,
@@ -203,8 +204,13 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.issuesTemplates]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesLinkedThreads]: AuthOrchestrationReadScope,
+<<<<<<< ours
   [WS_METHODS.accountsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.accountsPoolsSubscribe]: AuthOrchestrationReadScope,
+||||||| base
+=======
+  [WS_METHODS.guestShareList]: AuthOrchestrationReadScope,
+>>>>>>> theirs
   [WS_METHODS.issueTrackersList]: AuthOrchestrationReadScope,
   [WS_METHODS.issueTrackersConnect]: AuthSettingsWriteScope,
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,
@@ -398,6 +404,9 @@ const requiredScopesForRpcCall = (
 ): ReadonlyArray<AuthEnvironmentScope> => {
   if (method === WS_METHODS.serverRetryResourceTelemetry) {
     return [AuthEnvironmentMaintainScope, AuthDiagnosticsReadScope];
+  }
+  if (method === WS_METHODS.serverGetWrappedHistory) {
+    return [AuthDiagnosticsReadScope, AuthOrchestrationReadScope];
   }
   if (method === WS_METHODS.assetsCreateUrl) {
     const { resource } = decodeAssetCreateUrlInput(payload);

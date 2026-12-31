@@ -1,12 +1,12 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   isOrchestrationV2WorkActive,
   orchestrationV2SubagentDisplayStatus,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
-
 import type { ThreadStructure } from "./models.ts";
+
 
 export type ThreadRelationshipKind =
   | "parent"
@@ -104,8 +104,14 @@ export function selectLatestSubagentsByChildThread<
 
 export function deriveThreadRelationshipGraph(input: {
   readonly threads: ReadonlyArray<OrchestrationV2ThreadShell>;
+<<<<<<< ours
   readonly projection: ThreadStructure | null;
   readonly environmentId?: EnvironmentId;
+||||||| base
+  readonly projection: ThreadStructure | null;
+=======
+  readonly projection: Pick<ThreadStructure, "thread" | "subagents" | "contextTransfers"> | null;
+>>>>>>> theirs
 }): ThreadRelationshipGraph {
   const threadsById = new Map<ThreadId, OrchestrationV2ThreadShell>();
   for (const thread of input.threads) {

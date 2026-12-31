@@ -1,12 +1,12 @@
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
-import type { OrchestrationV2ThreadShell, ThreadGroup } from "@t3tools/contracts/orchestrationV2";
+import type { ThreadGroup, OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type { SnoozePreset } from "@t3tools/client-runtime/state/thread-settled";
 import { mSource, msg, plural } from "gt-react";
-
 import type { MessageResolver } from "../i18n/messages";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { CoordinatorFeed } from "./coordinator/coordinatorView.logic";
+
 
 export type CoordinatorMenuId = "coordinate-thread" | "stop-coordinating";
 
@@ -327,8 +327,8 @@ export function threadActionRequiresOperate(action: ThreadActionMenuId): boolean
 }
 
 /**
- * The server marks unread against the latest run's completion, but a stopped run and a scheduled
- * check that said nothing never read as unread, so neither can be marked unread.
+ * A stopped run and a scheduled check that said nothing have no result of their own to mark
+ * unread, so the menus leave the action out after one.
  */
 export function canMarkLatestRunUnread(
   run: { readonly status: string; readonly completedAt?: string | null } | null | undefined,
@@ -550,11 +550,28 @@ function lockForReadOnly(
   });
 }
 
+<<<<<<< ours
 /**
  * The sidebar row menu: text only, in five groups (operator items, status, edit and organize,
  * transfer and copy, remove). Header-only actions such as New thread on branch and Auto-settle stay in the thread
  * header and command palette, and project settings and filters stay in the project controls.
  */
+||||||| base
+/**
+ * The sidebar row menu: text only, in four groups (status, edit and organize, transfer and copy,
+ * remove). Header-only actions such as New thread on branch and Auto-settle stay in the thread
+ * header and command palette, and project settings and filters stay in the project controls.
+ */
+=======
+function newThreadOnBranchItem(branch: string, resolve: MessageResolver) {
+  return {
+    id: "new-thread-on-branch" as const,
+    label: resolve(msg`New thread on ${{ branch }}`),
+  };
+}
+
+/** The sidebar row menu uses text only. Project settings and filters live in the project controls. */
+>>>>>>> theirs
 export function buildSidebarThreadMenuItems(
   state: SidebarThreadMenuState,
   resolve: MessageResolver = mSource,
@@ -680,6 +697,7 @@ export function buildSidebarThreadMenuItems(
       ),
     ],
     [
+      ...(state.branch ? [newThreadOnBranchItem(state.branch, resolve)] : []),
       ...(state.canPopout
         ? [
             {
@@ -761,13 +779,7 @@ export function buildThreadActionMenuItems(
         ]
       : []),
     ...(state.branch
-      ? [
-          {
-            id: "new-thread-on-branch" as const,
-            label: resolve(msg`New thread on ${{ branch: state.branch }}`),
-            icon: "message-square-plus",
-          },
-        ]
+      ? [{ ...newThreadOnBranchItem(state.branch, resolve), icon: "message-square-plus" }]
       : []),
     ...(state.supports.pinning
       ? [

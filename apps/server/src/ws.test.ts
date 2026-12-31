@@ -2,63 +2,31 @@ import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Bind an isolated WebSocket negotiation fixture.
 import * as NodeHttp from "node:http";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- FIFOs and a client outside this process's libuv pool.
+import * as NodeChildProcess from "node:child_process";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Parks libuv workers in open().
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Builds FIFO paths outside Effect services.
+import * as NodePath from "node:path";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   defaultProviderContinuationIdentity,
   type ProviderInstance,
 } from "@t3tools/provider-core/server/driver";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
-import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
-import type { AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
-import {
-  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-  AccountSwitchingError,
-  type AccountSwitchRecord,
-} from "@t3tools/contracts/accountSwitching";
-import {
-  AccountKey,
-  AccountPoolKey,
-  type AccountRegistrySnapshot,
-} from "@t3tools/contracts/accounts";
-import {
-  AuthProvidersManageScope,
-  AuthAccessWriteScope,
-  AuthDiagnosticsReadScope,
-  AuthOrchestrationOperateScope,
-  EnvironmentAuthorizationError,
-  AuthAccessReadScope,
-  AuthEnvironmentScope,
-  AuthOrchestrationReadScope,
-  AuthSettingsWriteScope,
-  AuthSourceControlWriteScope,
-  type AuthAccessStreamEvent,
-} from "@t3tools/contracts/auth";
-import {
-  CommandId,
-  AuthSessionId,
-  CheckpointId,
-  CheckpointRef,
-  CheckpointScopeId,
-  NodeId,
-  EnvironmentId,
-  EventId,
-  MessageId,
-  ProjectId,
-  ThreadId,
-  TurnItemId,
-  ProviderSessionId,
-  RunId,
-} from "@t3tools/contracts/baseSchemas";
+import { AuthAccessReadScope, AuthEnvironmentScope, AuthOrchestrationReadScope, AuthSettingsWriteScope, type AuthAccessStreamEvent, AuthProvidersManageScope, AuthAccessWriteScope, AuthDiagnosticsReadScope, AuthOrchestrationOperateScope, EnvironmentAuthorizationError, AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
+import { AuthSessionId, CheckpointId, CheckpointRef, CheckpointScopeId, NodeId, EnvironmentId, EventId, MessageId, ProjectId, ThreadId, TurnItemId, ProviderSessionId, RunId, CommandId } from "@t3tools/contracts/baseSchemas";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
 } from "@t3tools/contracts/environment";
 import { GitManagerError } from "@t3tools/contracts/git";
 import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
-import { NoteError } from "@t3tools/contracts/note";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
   ORCHESTRATION_V2_WS_METHODS,
@@ -75,11 +43,8 @@ import {
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { PeerLinkError } from "@t3tools/contracts/peerLink";
-import { PluginCardError } from "@t3tools/contracts/pluginCards";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { UsageLimitSourceSnapshot } from "@t3tools/contracts/providerUsageLimits";
-import type { QuestionInboxState } from "@t3tools/contracts/questionInbox";
 import { CALM_HOST_PRESSURE } from "@t3tools/contracts/resourceTelemetry";
 import {
   WS_METHODS,
@@ -100,7 +65,6 @@ import {
   ServerSettingsUpdateResult,
   applyServerSettingsWirePatch,
 } from "@t3tools/contracts/settings";
-import type { UsageFleetRead } from "@t3tools/contracts/usageLedger";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
@@ -113,52 +77,32 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Cause from "effect/Cause";
 import * as Fiber from "effect/Fiber";
-import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
-import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
-import { Headers, HttpRouter, HttpServer } from "effect/http";
+import * as Headers from "effect/http/Headers";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServer from "effect/http/HttpServer";
 import * as Context from "effect/Context";
 import * as Ws from "./ws.ts";
-import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import * as Logger from "effect/Logger";
-import * as SecureRandom from "effect/crypto/SecureRandom";
-import * as Chief from "./chief/ChiefService.ts";
-import { ChiefService } from "./chief/services.ts";
-import { CoordinatorCalls } from "./coordinator/CoordinatorCalls.ts";
-import { CoordinatorRegistry } from "./coordinator/CoordinatorRegistry.ts";
-import * as CoordinatorService from "./coordinator/CoordinatorService.ts";
-import { CoordinatorStore } from "./persistence/CoordinatorStore.ts";
-import * as GitManager from "./git/GitManager.ts";
-import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
-import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
-import { SettlementHolds } from "./orchestration-v2/SettlementHolds.ts";
-import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
-import * as SqlitePersistence from "./persistence/Sqlite.ts";
-import * as PluginThreadIndex from "./pluginCards/core/PluginThreadIndex.ts";
-import * as ProcessRunner from "./processRunner.ts";
-import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts";
-import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
-import * as ReadyToTry from "./questions/ReadyToTry.ts";
-import * as TerminalManager from "./terminal/Manager.ts";
-import { ExternalSessionHolds } from "./orchestration-v2/ExternalSessionHolds.ts";
-import { layerDispatchInstructions, layerQuestionHolds, layerQuestions } from "./server.ts";
-import { type Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
+import type * as Rpc from "effect/rpc/Rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+import * as RpcMessage from "effect/rpc/RpcMessage";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as RpcServer from "effect/rpc/RpcServer";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as SqlError from "effect/sql/SqlError";
 import {
   applyShellStreamEvents,
   mergeShellSnapshotProjects,
 } from "../../../packages/client-runtime/src/state/shellReducer.ts";
 import * as Statement from "effect/sql/Statement";
-
 import { layerTestAnalytics, makeTestAnalytics } from "../testkit/AnalyticsFixtures.ts";
 import { AnalyticsService } from "./telemetry/AnalyticsService.ts";
 import {
@@ -175,6 +119,7 @@ import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as ProviderInstanceRegistry from "./provider/ProviderInstanceRegistry.ts";
 import * as ProviderRegistry from "./provider/ProviderRegistry.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
+import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as SessionStore from "./auth/SessionStore.ts";
 import * as UsageLimitSources from "./usage/UsageLimitSources.ts";
@@ -185,7 +130,6 @@ import * as HostResources from "./resourceTelemetry/HostResources.ts";
 import * as SecretResolver from "./secrets/SecretResolver.ts";
 import { USAGE_LIMITS_COMMAND } from "@t3tools/shared/usageLimits";
 import * as ServerSettings from "./serverSettings.ts";
-
 import { CodexProviderCapabilities } from "./orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as CommandOutputHub from "./orchestration-v2/CommandOutputHub.ts";
 import * as ThreadManagement from "./orchestration-v2/ThreadManagementService.ts";
@@ -213,7 +157,42 @@ import {
   subscribeOrchestrationV2Thread,
   WS_RPC_SERVER_OPTIONS,
 } from "./ws.ts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
+import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
+import type { AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
+import { DEFAULT_ACCOUNT_SWITCHING_SETTINGS, AccountSwitchingError, type AccountSwitchRecord } from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey, type AccountRegistrySnapshot } from "@t3tools/contracts/accounts";
+import { NoteError } from "@t3tools/contracts/note";
+import { PeerLinkError } from "@t3tools/contracts/peerLink";
+import { PluginCardError } from "@t3tools/contracts/pluginCards";
+import type { QuestionInboxState } from "@t3tools/contracts/questionInbox";
+import type { UsageFleetRead } from "@t3tools/contracts/usageLedger";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
+import * as Semaphore from "effect/Semaphore";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as Logger from "effect/Logger";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Chief from "./chief/ChiefService.ts";
+import { ChiefService } from "./chief/services.ts";
+import { CoordinatorCalls } from "./coordinator/CoordinatorCalls.ts";
+import { CoordinatorRegistry } from "./coordinator/CoordinatorRegistry.ts";
+import * as CoordinatorService from "./coordinator/CoordinatorService.ts";
+import { CoordinatorStore } from "./persistence/CoordinatorStore.ts";
+import * as GitManager from "./git/GitManager.ts";
+import * as PendingSettleScripts from "./orchestration-v2/PendingSettleScripts.ts";
+import * as ProjectionStore from "./orchestration-v2/ProjectionStore.ts";
+import { SettlementHolds } from "./orchestration-v2/SettlementHolds.ts";
+import * as ThreadSettlementService from "./orchestration-v2/ThreadSettlementService.ts";
+import * as SqlitePersistence from "./persistence/Sqlite.ts";
+import * as PluginThreadIndex from "./pluginCards/core/PluginThreadIndex.ts";
+import * as ProcessRunner from "./processRunner.ts";
+import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts";
+import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import * as ReadyToTry from "./questions/ReadyToTry.ts";
+import * as TerminalManager from "./terminal/Manager.ts";
+import { ExternalSessionHolds } from "./orchestration-v2/ExternalSessionHolds.ts";
+import { layerDispatchInstructions, layerQuestionHolds, layerQuestions } from "./server.ts";
 import * as Result from "effect/Result";
 import * as PreviewAutomationBroker from "./mcp/PreviewAutomationBroker.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
@@ -277,7 +256,6 @@ import * as FeedbackStore from "./feedback/FeedbackStore.ts";
 import * as GuestShareService from "./guest/GuestShareService.ts";
 import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "./serverRuntimeStartup.ts";
-import * as ServerSelfUpdate from "./cloud/selfUpdate.ts";
 import * as NpmRelease from "./cloud/npmRelease.ts";
 import * as SourceControlDiscovery from "./sourceControl/SourceControlDiscovery.ts";
 import * as SourceControlSignIn from "./sourceControl/SourceControlSignIn.ts";
@@ -300,6 +278,8 @@ import * as TriageService from "./triage/TriageService.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import { ThreadWorktreeRestore } from "./workspace/restoreMissingWorktree.ts";
+
+
 
 it("sameProvidersIgnoringCheckedAt ignores volatile check stamps but catches real and legacy snapshot changes", () => {
   const base: ServerProvider = {
@@ -557,6 +537,7 @@ const makeLayerConfigSources = () => {
   );
   const platform = Layer.mergeAll(
     FeatureFlags.layer,
+    ServerSelfUpdate.layerRefusedUpdates,
     McpProviderSessions.layer,
     EventLoopMonitor.layer,
     Keybindings.layer,
@@ -600,6 +581,7 @@ const makeLayerConfigSources = () => {
     Layer.succeed(
       DirectEndpoints.DirectEndpoints,
       DirectEndpoints.DirectEndpoints.of({
+        subscribeChanges: Effect.succeed(Stream.empty),
         resolveAvailable: () => Effect.succeed([]),
         resolve: () => Effect.succeed([]),
       }),
@@ -636,7 +618,7 @@ const layerServerConfigRpcServices = (id: string, analytics = makeTestAnalytics(
           label: id,
           platform: { os: "linux", arch: "x64" },
           serverVersion: "1.0.0",
-          capabilities: { repositoryIdentity: false },
+          capabilities: { repositoryIdentity: false, serverUpdateStaging: true },
         }),
       }),
     ),
@@ -1673,6 +1655,31 @@ it.effect("shares each live event item across subscribers and dedupes bodies per
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
+it.effect("a thread subscription that reads a corrupt database reports the recovery advice", () =>
+  Effect.gen(function* () {
+    const cause = Object.assign(new Error("database disk image is malformed"), {
+      code: "ERR_SQLITE_ERROR",
+      errcode: 11,
+    });
+    const error = yield* subscribeOrchestrationV2Thread({
+      threadId: ThreadId.make("thread-corrupt"),
+    }).pipe(
+      provideServiceOverride(ThreadManagement.ThreadManagementService, {
+        ensureLegacyTranscript: () => Effect.void,
+        getThreadSnapshot: (threadId) =>
+          Effect.fail(
+            new Orchestrator.OrchestratorProjectionError({
+              threadId,
+              cause: new SqlError.SqlError({ reason: SqlError.classifySqliteError(cause) }),
+            }),
+          ),
+      }),
+      Effect.flip,
+    );
+    assert.include(error.message, "SQLITE_CORRUPT");
+  }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
+);
+
 it.effect("shell enrichment loads only projects at refreshed workspace roots", () =>
   Effect.gen(function* () {
     const projects = yield* ProjectStore.make;
@@ -1755,10 +1762,7 @@ it.effect("shell enrichment loads only projects at refreshed workspace roots", (
   }).pipe(Effect.scoped, Effect.provide(ReplayTestLayer)),
 );
 
-it.live.each([
-  { subject: "desktop-bootstrap", extensions: "" },
-  { subject: "one-time-token", extensions: "permessage-deflate" },
-])("negotiates compression for $subject sessions", ({ subject, extensions }) =>
+const serveWebSocketRoute = (subject: string) =>
   Effect.gen(function* () {
     const services = Layer.mergeAll(
       overrideService(EnvironmentAuth.EnvironmentAuth, {
@@ -1792,16 +1796,17 @@ it.live.each([
     );
     const server = Context.get(context, HttpServer.HttpServer);
     const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+    return `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`;
+  });
+
+it.live.each([
+  { subject: "desktop-bootstrap", extensions: "" },
+  { subject: "one-time-token", extensions: "permessage-deflate" },
+])("negotiates compression for $subject sessions", ({ subject, extensions }) =>
+  Effect.gen(function* () {
+    const url = yield* serveWebSocketRoute(subject);
     const socket = yield* Effect.acquireRelease(
-      Effect.sync(
-        () =>
-          new WebSocket(
-            `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}`,
-            {
-              origin: "t3code://app",
-            },
-          ),
-      ),
+      Effect.sync(() => new WebSocket(url, { origin: "t3code://app" })),
       (socket) => Effect.sync(() => socket.terminate()),
     );
     yield* Effect.promise(
@@ -1813,6 +1818,70 @@ it.live.each([
     );
     assert.equal(socket.extensions, extensions);
   }).pipe(Effect.scoped),
+);
+
+// Pings over one plain and one compressed socket each time it reads a line.
+const PING_CLIENT = `
+import { WebSocket } from "@effect/platform-node/NodeWS";
+const open = (perMessageDeflate) => new Promise((resolve, reject) => {
+  const socket = new WebSocket(process.argv[1], { perMessageDeflate });
+  socket.once("open", () => resolve(socket));
+  socket.once("error", reject);
+});
+Promise.all([open(false), open(true)]).then((sockets) => {
+  const ping = () => sockets.forEach((socket) => {
+    socket.once("message", () => console.log(socket.extensions || "plain"));
+    socket.send('{"_tag":"Ping"}');
+  });
+  process.stdin.on("data", ping);
+  ping();
+});
+`;
+
+it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+  "answers pings on compressed sockets while file reads block every libuv worker",
+  () =>
+    Effect.gen(function* () {
+      const url = yield* serveWebSocketRoute("one-time-token");
+      const client = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          NodeChildProcess.spawn(
+            process.execPath,
+            ["--input-type=module", "-e", PING_CLIENT, url],
+            {
+              cwd: import.meta.dirname,
+              stdio: ["pipe", "pipe", "inherit"],
+            },
+          ),
+        ),
+        (child) => Effect.sync(() => child.kill()),
+      );
+      const pongs = yield* Queue.unbounded<string>();
+      client.stdout.on("data", (chunk) =>
+        Queue.offerAllUnsafe(pongs, String(chunk).trim().split("\n")),
+      );
+      const takePongs = Queue.takeN(pongs, 2).pipe(Effect.map((names) => names.toSorted()));
+      assert.deepEqual(yield* takePongs, ["permessage-deflate", "plain"]);
+
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ws-wedge-"));
+          const fifos = Array.from({ length: 4 }, (_, index) => NodePath.join(dir, `${index}`));
+          NodeChildProcess.execFileSync("mkfifo", fifos);
+          for (const fifo of fifos) NodeFS.open(fifo, "r", () => {});
+          return { dir, fifos };
+        }),
+        ({ dir, fifos }) =>
+          Effect.sync(() => {
+            // Opening read-write never blocks on Linux and releases the parked reader.
+            for (const fifo of fifos) NodeFS.closeSync(NodeFS.openSync(fifo, "r+"));
+            NodeFS.rmSync(dir, { recursive: true, force: true });
+          }),
+      );
+      client.stdin.write("\n");
+      const blocked = yield* takePongs.pipe(Effect.timeoutOption("2 seconds"));
+      assert.deepEqual(Option.getOrUndefined(blocked), ["permessage-deflate", "plain"]);
+    }).pipe(Effect.scoped),
 );
 
 it.effect.each([
@@ -1902,6 +1971,7 @@ it.effect.each([
         Layer.succeed(
           DirectEndpoints.DirectEndpoints,
           DirectEndpoints.DirectEndpoints.of({
+            subscribeChanges: Effect.succeed(Stream.empty),
             resolveAvailable: () =>
               Effect.suspend(() => {
                 resolveAvailableCalls += 1;
@@ -2135,6 +2205,7 @@ it.effect(
         Layer.succeed(
           DirectEndpoints.DirectEndpoints,
           DirectEndpoints.DirectEndpoints.of({
+            subscribeChanges: Effect.succeed(Stream.empty),
             resolveAvailable: () => Effect.succeed(bound),
             resolve: () => Deferred.await(finishDirect).pipe(Effect.as(endpoints)),
           }),
@@ -2226,6 +2297,15 @@ it.effect(
       assert.equal(recovered.config.scratchWorkspaceRoot, "/t3/scratch");
       assert.deepEqual(recovered.config.observability.telemetry, off);
       assert.isFalse(recovered.config.observability.relayTracingAllowed);
+      yield* acknowledge;
+
+      const refusedUpdates = [{ targetVersion: "1.1.0", reason: "old launcher" }];
+      yield* SubscriptionRef.set(yield* ServerSelfUpdate.RefusedUpdates, refusedUpdates);
+      assert.deepEqual(yield* Queue.take(responses), {
+        version: 1,
+        type: "discoveryUpdated",
+        payload: { refusedUpdates },
+      });
       yield* acknowledge;
 
       yield* server.write(0, { _tag: "Interrupt", requestId, interruptors: [] });

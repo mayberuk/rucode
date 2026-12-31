@@ -1,11 +1,11 @@
-import { pipe } from "effect/Function";
+import * as Function from "effect/Function";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   defaultInstanceIdForDriver,
-  type ProviderDriverKind,
   ProviderInstanceId,
+  type ProviderDriverKind,
 } from "@t3tools/contracts/providerInstance";
 import type {
   ServerProvider,
@@ -180,7 +180,7 @@ export function providerInstanceEntriesFor(
   settings: Pick<ServerSettings, "providerInstances" | "projectSettingsOverrides">,
   projectId: ProjectId | null,
 ): ReadonlyArray<ProviderInstanceEntry> {
-  return pipe(
+  return Function.pipe(
     deriveProviderInstanceEntries(providers),
     (entries) => applyProviderInstanceSettings(entries, settings, projectId),
     sortProviderInstanceEntries,

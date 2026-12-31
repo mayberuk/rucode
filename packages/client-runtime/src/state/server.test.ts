@@ -1,36 +1,33 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { WS_METHODS } from "@t3tools/contracts/rpc";
-import {
-  ServerSelfUpdateError,
-  type ServerConfig,
-  type ServerConfigStreamEvent,
-  type ServerUpdateWait,
-} from "@t3tools/contracts/server";
+import { type ServerConfig, type ServerConfigStreamEvent, ServerSelfUpdateError, type ServerUpdateWait } from "@t3tools/contracts/server";
 import { UsageDay, type UsageSummary } from "@t3tools/contracts/usage";
 import { describe, expect, it, vi } from "@effect/vitest";
 import * as Cause from "effect/Cause";
-import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
-import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { RpcClientError } from "effect/rpc";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as Socket from "effect/socket/Socket";
-import * as TestClock from "effect/testing/TestClock";
-
+import { diagnosticsHistorySinceTimestamp, hydrateUsageSummary, isLegacyUpdateHandoffLoss, matchesServerUpdateReadyEvent, mergeIncrementalDiagnosticsBuckets, nudgeReconnectDuringUpdateRestart, resolveServerUpdateProgressResult, serverUpdateStateAtom, splitMoreInfoLink, validateServerUpdateReadyEvent, waitForDesktopUpdateTarget, createServerEnvironmentAtoms } from "./server.ts";
 import {
-  AVAILABLE_CONNECTION_STATE,
-  type PreparedConnection,
-  PrimaryConnectionTarget,
-} from "../connection/model.ts";
+  recordFetchedWorkspaceSnapshot,
+  resolveServerConfigValue,
+  withFetchedWorkspaceSnapshots,
+} from "./environmentServers.ts";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import * as Clock from "effect/Clock";
+import * as Layer from "effect/Layer";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import { AsyncResult, Atom } from "effect/reactivity";
+import * as TestClock from "effect/testing/TestClock";
+import { AVAILABLE_CONNECTION_STATE, type PreparedConnection, PrimaryConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as Persistence from "../platform/persistence.ts";
@@ -39,24 +36,7 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import * as EnvironmentServers from "./environmentServers.ts";
 import { runAtomCommand } from "./runtime.ts";
-import {
-  createServerEnvironmentAtoms,
-  diagnosticsHistorySinceTimestamp,
-  hydrateUsageSummary,
-  isLegacyUpdateHandoffLoss,
-  matchesServerUpdateReadyEvent,
-  mergeIncrementalDiagnosticsBuckets,
-  nudgeReconnectDuringUpdateRestart,
-  resolveServerUpdateProgressResult,
-  serverUpdateStateAtom,
-  validateServerUpdateReadyEvent,
-  waitForDesktopUpdateTarget,
-} from "./server.ts";
-import {
-  recordFetchedWorkspaceSnapshot,
-  resolveServerConfigValue,
-  withFetchedWorkspaceSnapshots,
-} from "./environmentServers.ts";
+
 
 const CONFIG = {
   availableEditors: [],
@@ -477,6 +457,35 @@ describe("server state projection", () => {
       });
     }),
   );
+
+  it("splits a trailing T3 docs More info link and rejects other or unsafe URLs", () => {
+    const url =
+      "https://github.com/pingdotgg/t3code/blob/main/docs/user/updating.md#update-refused-old-service-launcher";
+    expect(splitMoreInfoLink(`Server update failed: Restart first. More info: ${url}`)).toEqual({
+      text: "Server update failed: Restart first.",
+      moreInfoUrl: url,
+    });
+    expect(splitMoreInfoLink("Server update failed: Disk full.")).toEqual({
+      text: "Server update failed: Disk full.",
+      moreInfoUrl: null,
+    });
+    expect(splitMoreInfoLink("Failed. More info: javascript:alert(1)")).toEqual({
+      text: "Failed. More info: javascript:alert(1)",
+      moreInfoUrl: null,
+    });
+    expect(splitMoreInfoLink("Failed. More info: https://example.com/phish")).toEqual({
+      text: "Failed. More info: https://example.com/phish",
+      moreInfoUrl: null,
+    });
+    expect(
+      splitMoreInfoLink(
+        "Failed. More info: https://github.com/pingdotgg/t3code/blob/main/docs/../../evil",
+      ),
+    ).toEqual({
+      text: "Failed. More info: https://github.com/pingdotgg/t3code/blob/main/docs/../../evil",
+      moreInfoUrl: null,
+    });
+  });
 
   it("prefers an active session config over cache until a live event arrives", () => {
     const config = (source: string, serverVersion: string) =>

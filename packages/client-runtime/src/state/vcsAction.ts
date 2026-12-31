@@ -9,10 +9,10 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import {
   GitActionProgressPhase,
+  GitStackedAction,
   type GitActionProgressEvent,
   type GitRunStackedActionInput,
   type GitRunStackedActionResult,
-  GitStackedAction,
 } from "@t3tools/contracts/git";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Cause from "effect/Cause";
@@ -20,7 +20,9 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import * as Persistence from "../platform/persistence.ts";
@@ -624,6 +626,16 @@ export function createVcsActionManager<R, E>(
         );
       }
       const stateAtom = vcsActionStateAtom(key);
+      const running = registry.get(stateAtom);
+      // A refresh must not take or clear another action's state. A newer refresh does take over
+      // from an older one, so the state stays busy until the last refresh ends.
+      if (
+        input.operation === "refresh_status" &&
+        running.isRunning &&
+        running.operation !== "refresh_status"
+      ) {
+        return action();
+      }
       const next = beginVcsActionState(input);
       registry.set(stateAtom, next);
       const result = await action();

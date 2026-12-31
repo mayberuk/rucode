@@ -15,7 +15,7 @@ import {
 } from "@t3tools/contracts/environmentConnectHttp";
 import { EnvironmentCloudEndpointUnavailableError } from "@t3tools/contracts/environmentHttp";
 import { RelayOkResponse, type RelayManagedEndpointProviderKind } from "@t3tools/contracts/relay";
-import type { HttpClientResponse } from "effect/http";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

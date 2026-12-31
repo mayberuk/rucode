@@ -1,7 +1,4 @@
 import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
-import { getMessages, msg } from "gt-react";
-
-import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { resolveShortcutCommand, type ShortcutMatchContext } from "../keybindings";
 import { isEditableFocused } from "../lib/editableFocus";
 import { eventDocument, isElementOfAnyWindow } from "../lib/ownerWindow";
@@ -10,7 +7,10 @@ import { isTerminalFocused } from "../lib/terminalFocus";
 import { isModelPickerOpen } from "../modelPickerVisibility";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { getMessages, msg } from "gt-react";
+import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { announceKeydown } from "./keydownWatchers";
+
 
 /** Return `false` to let the next scope handle the event. */
 export type CommandHandler = (event: KeyboardEvent) => boolean | void;
@@ -28,6 +28,11 @@ export interface CommandScopeOptions {
   /** When-clause context the dispatcher cannot know (terminalOpen, previewOpen), read at event time. */
   readonly context?: () => Partial<ShortcutMatchContext>;
   readonly keybindings?: () => ResolvedKeybindingsConfig;
+  /**
+   * Read once a binding matched. A command that cannot run now is not claimed, so a widget that
+   * asks `hasCommandForKeyDown` (the terminal) keeps the key.
+   */
+  readonly available?: (command: KeybindingCommand) => boolean;
   /** For shortcuts that are not keybinding commands (Escape, "/"); runs before command lookup. */
   readonly onKeyDown?: CommandHandler;
   /**
@@ -94,11 +99,18 @@ function scopeCommand(
       readContext: () => ({ ...readFocusContext(event), ...options.context?.(), ...extraContext }),
     },
   );
+<<<<<<< ours
 }
 
 function scopeCommandHandler(scope: CommandScope, event: KeyboardEvent) {
   const command = scopeCommand(scope, event);
   return command === null ? undefined : scope.commands[command];
+||||||| base
+  return command === null ? undefined : commands[command];
+=======
+  if (command === null || options.available?.(command) === false) return undefined;
+  return commands[command];
+>>>>>>> theirs
 }
 
 function runScope(scope: CommandScope, event: KeyboardEvent): boolean {

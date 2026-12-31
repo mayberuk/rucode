@@ -6,7 +6,6 @@ import {
 } from "../components/ThreadGroupDialog";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { requestCustomSnooze } from "../components/customSnoozeDialogStore";
 import { openGuestShareDialog } from "../components/chat/guestShareDialogState";
 import {
@@ -16,31 +15,14 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { dismissibleQuestionCount } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { AuthOrchestrationOperateScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { useRouter } from "@tanstack/react-router";
-import { type M, useGT, useMessages, msg } from "gt-react";
-
-import { openInstructionDialog } from "../components/chat/instruction/InstructionDialogHost";
-import {
-  useCoordinatorFeed,
-  useCoordinatorThreadIds,
-} from "../components/coordinator/useCoordinator";
+import { type M, useMessages, msg, useGT } from "gt-react";
 import { pickSnoozePreset, resolveSnoozePresets } from "../components/Sidebar.snooze";
-import {
-  buildThreadActionMenuItems,
-  canMarkLatestRunUnread,
-  coordinatorMenuState,
-  isThreadTriageAction,
-  isTopLevelThread,
-  threadActionRequiresOperate,
-  type ChiefMenuId,
-  type ThreadActionMenuId,
-  type ThreadActionMenuState,
-} from "../components/threadActionMenu.logic";
+import { buildThreadActionMenuItems, canMarkLatestRunUnread, isThreadTriageAction, threadActionRequiresOperate, type ThreadActionMenuId, type ThreadActionMenuState, coordinatorMenuState, isTopLevelThread, type ChiefMenuId } from "../components/threadActionMenu.logic";
 import { titleRegenerationToast } from "../components/threadTitleRegenerationToast";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import { copyThreadReference } from "../lib/copyThreadReference";
@@ -53,7 +35,6 @@ import { canMoveThreadWorkspace, openThreadWorkspaceDialog } from "../state/thre
 import { openThreadHandoffDialog, readCanMoveThreads } from "../state/threadHandoff";
 import { threadEnvironment } from "../state/threads";
 import { threadTriagePermitted, useOrchestrationCommand } from "../state/use-orchestration-command";
-import { readLinkOrigin } from "../state/linkAddress";
 import { readEnvironmentScope } from "../state/session";
 import {
   readEnvironmentServerConfigLoaded,
@@ -61,21 +42,7 @@ import {
   readProjects,
   readThreadShell,
 } from "../state/entities";
-import { readChiefSwitchedOff, updateChief } from "../rpc/chief";
-import { overseeThread, releaseThread } from "../rpc/coordinator";
-import { openChiefChooser } from "../components/chief/ChiefChooserDialog";
-import { appAtomRegistry } from "../rpc/atomRegistry";
-import { openThreadRecap } from "../state/threadRecap";
-import {
-  readEnvironment,
-  readEnvironmentProviders,
-  usePrimaryEnvironmentId,
-} from "../state/environments";
-import { serverEnvironment } from "../state/server";
-import { useAtomCommand } from "../state/use-atom-command";
-import { isClaudeThread } from "../components/cliSession.logic";
-import { readThreadCliSession } from "../pluginCards/live/liveAtoms";
-import { useContinueInTerminal } from "./useContinueInTerminal";
+import { usePrimaryEnvironmentId, readEnvironment, readEnvironmentProviders } from "../state/environments";
 import { readLocalApi } from "../localApi";
 import { settleAndAdvance, snoozeAndAdvance } from "../settleAndAdvance";
 import {
@@ -85,10 +52,26 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { buildPhysicalToLogicalProjectKeyMap } from "../sidebarProjectGrouping";
 import { threadRuntimeCanArchive } from "@t3tools/client-runtime/state/models";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { useCopyToClipboard } from "./useCopyToClipboard";
-import { useNewThreadHandler } from "./useHandleNewThread";
+import { type NewThreadHandler, useNewThreadHandler } from "./useHandleNewThread";
 import { useClientSettings } from "./useSettings";
 import { canTurnThreadIntoProject, useThreadActions } from "./useThreadActions";
+import { dismissibleQuestionCount } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
+import { openInstructionDialog } from "../components/chat/instruction/InstructionDialogHost";
+import { useCoordinatorFeed, useCoordinatorThreadIds } from "../components/coordinator/useCoordinator";
+import { readLinkOrigin } from "../state/linkAddress";
+import { readChiefSwitchedOff, updateChief } from "../rpc/chief";
+import { overseeThread, releaseThread } from "../rpc/coordinator";
+import { openChiefChooser } from "../components/chief/ChiefChooserDialog";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { openThreadRecap } from "../state/threadRecap";
+import { serverEnvironment } from "../state/server";
+import { useAtomCommand } from "../state/use-atom-command";
+import { isClaudeThread } from "../components/cliSession.logic";
+import { readThreadCliSession } from "../pluginCards/live/liveAtoms";
+import { useContinueInTerminal } from "./useContinueInTerminal";
+
 
 function failureToast(title: string, error: unknown, m: M) {
   toastManager.add(
@@ -100,6 +83,7 @@ function failureToast(title: string, error: unknown, m: M) {
   );
 }
 
+<<<<<<< ours
 const readChiefId = (environmentId: EnvironmentId) =>
   readEnvironment(environmentId)?.serverConfig?.settings.chiefThreadId ?? null;
 
@@ -188,10 +172,31 @@ export function useChiefMenu() {
   };
 
   return { readState, run };
+||||||| base
+=======
+export async function newThreadOnBranch(
+  thread: EnvironmentThreadShell,
+  handleNewThread: NewThreadHandler,
+  m: M,
+) {
+  const result = await settlePromise(() =>
+    handleNewThread(scopeProjectRef(thread.environmentId, thread.projectId), {
+      branch: thread.branch,
+      worktreePath: thread.worktreePath,
+      envMode: thread.worktreePath ? "worktree" : "local",
+      startFromOrigin: false,
+      environmentSelection: "manual",
+    }),
+  );
+  if (result._tag === "Failure") {
+    failureToast(m(msg("Could not create thread")), squashAtomCommandFailure(result), m);
+  }
+>>>>>>> theirs
 }
 
 export function useThreadActionMenu(input: {
   readonly threadRef: ScopedThreadRef | null;
+  /** Null where the caller has no project at hand; the thread's own is then looked up. */
   readonly projectCwd: string | null;
   /** Omitted where no inline title editor is rendered; the rename item is then disabled. */
   readonly onStartRename?: (() => void) | undefined;
@@ -418,20 +423,8 @@ export function useThreadActionMenu(input: {
           });
           return;
         }
-        case "new-thread-on-branch": {
-          const result = await settlePromise(() =>
-            handleNewThread(scopeProjectRef(threadRef.environmentId, thread.projectId), {
-              branch: thread.branch,
-              worktreePath: thread.worktreePath,
-              envMode: thread.worktreePath ? "worktree" : "local",
-              startFromOrigin: false,
-            }),
-          );
-          if (result._tag === "Failure") {
-            failureToast(m(msg("Could not create thread")), squashAtomCommandFailure(result), m);
-          }
-          return;
-        }
+        case "new-thread-on-branch":
+          return newThreadOnBranch(thread, handleNewThread, m);
         case "settle":
           if (settleAndAdvance(threadRef)) return;
           await reportFailure(m(msg("Failed to settle thread")), () => settleThread(threadRef));
@@ -537,7 +530,14 @@ export function useThreadActionMenu(input: {
           return;
         }
         case "copy-path": {
-          const workspacePath = thread.worktreePath ?? projectCwd;
+          const workspacePath =
+            thread.worktreePath ??
+            projectCwd ??
+            readProjects().find(
+              (candidate) =>
+                candidate.environmentId === thread.environmentId &&
+                candidate.id === thread.projectId,
+            )?.workspaceRoot;
           if (!workspacePath) {
             toastManager.add(
               stackedThreadToast({

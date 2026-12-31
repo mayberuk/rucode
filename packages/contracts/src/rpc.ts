@@ -41,7 +41,6 @@ import {
   PeerLinkThreadItemInput,
   PeerLinkThreadReadError,
 } from "./peerLink.ts";
-import { SameMachineServer } from "./environment.ts";
 import {
   ChatGptReconnectProfileInput,
   ChatGptReconnectProfile,
@@ -76,7 +75,6 @@ import {
   ProviderSetupError,
   ProviderSetupInput,
 } from "./providerSetup.ts";
-
 import {
   AcpRegistryAcceptUrlAuthInput,
   AcpRegistryAcceptUrlAuthResult,
@@ -109,11 +107,6 @@ import {
   EnvironmentAuthorizationError,
 } from "./auth.ts";
 import { ClientActivityReportInput } from "./background.ts";
-import {
-  BootServiceControlError,
-  BootServiceSetEnabledInput,
-  BootServiceStatus,
-} from "./bootService.ts";
 import {
   FilesystemGetMetadataInput,
   FilesystemGetMetadataResult,
@@ -224,130 +217,13 @@ import {
   ProviderUploadFeedbackInput,
   ProviderUploadFeedbackResult,
 } from "./provider.ts";
-import {
-  AccountColor,
-  AccountIconName,
-  AccountKey,
-  AccountLabel,
-  AccountPoolKey,
-  AccountProvider,
-  AccountReadBack,
-  AccountRegistryEntry,
-  AccountRegistryError,
-  AccountRegistrySnapshot,
-  MachineAccountScope,
-} from "./accounts.ts";
-import {
-  AccountPoolBook,
-  AccountPoolEdit,
-  AccountPoolError,
-  AccountPoolSnapshot,
-} from "./accountPools.ts";
-import {
-  AccountSwitchingError,
-  AccountSwitchList,
-  AccountSwitchListInput,
-} from "./accountSwitching.ts";
 import { ProviderInstanceId, ProviderInstanceMutation } from "./providerInstance.ts";
-import {
-  IssueCandidates,
-  IssueCandidatesInput,
-  IssueCommentInput,
-  IssueCommentsPage,
-  IssueCommentsPageInput,
-  IssueCreateInput,
-  IssueCreateResult,
-  IssueDetail,
-  IssueLinkedThreadsResult,
-  IssueDetailInput,
-  IssueListInput,
-  IssueListResult,
-  IssueOperationError,
-  IssueReactionInput,
-  IssueScopeRef,
-  IssueSetStateInput,
-  IssueSnapshotInput,
-  IssueSnapshotResult,
-  IssueSummariesInput,
-  IssueSummary,
-  IssueTemplateList,
-  IssueTrackerBindProjectInput,
-  IssueTrackerConnectInput,
-  IssueTrackerConnection,
-  IssueTrackerConnectionError,
-  IssueTrackerConnectionList,
-  IssueUnavailableError,
-  IssueUpdateInput,
-  ThreadIssueKey,
-} from "./issue.ts";
-import {
-  Note,
-  NoteAddInput,
-  NoteAnswerInput,
-  NoteChanged,
-  NoteComesBackInput,
-  NoteEditInput,
-  NoteError,
-  NoteKeyInput,
-  NoteLaterInput,
-  NoteSetStatusInput,
-  NoteStartInput,
-  NoteUndoInput,
-  NotesFiveInput,
-  NotesListInput,
-  NotesListResult,
-  NotesSearchInput,
-  NotesSearchResult,
-} from "./note.ts";
-import {
-  KeptSummaryInput,
-  KeptSummaryResult,
-  QuestionAnswerInput,
-  QuestionIdInput,
-  QuestionInboxError,
-  QuestionInboxState,
-  ReadyOlderResult,
-  ReadyThreadInput,
-} from "./questionInbox.ts";
-import {
-  SendLaterError,
-  SendLaterList,
-  SendLaterMessageInput,
-  SendLaterScheduleInput,
-  SendLaterSubscribeInput,
-  SendLaterUpdateInput,
-} from "./sendLater.ts";
-import {
-  SlackActivityKeyInput,
-  SlackConnectionStatus,
-  SlackConversation,
-  SlackConversationList,
-  SlackConversationRef,
-  SlackError,
-  SlackListInput,
-  SlackMarkSeenInput,
-  SlackReadInput,
-  SlackSearchInput,
-  SlackSearchResult,
-  SlackSendMessageInput,
-  SlackSendMessageResult,
-  SlackSendUnconfirmed,
-  SlackStreamEvent,
-} from "./slack.ts";
-import {
-  ReviewAskError,
-  ReviewAskRecord,
-  ReviewAskSearchPeopleInput,
-  ReviewAskSendInput,
-  ReviewAskSuggestInput,
-  ReviewAskThreadInput,
-  ReviewerSuggestions,
-  SlackPerson,
-} from "./reviewAsk.ts";
+import { IssueCandidates, IssueCandidatesInput, IssueCommentInput, IssueCommentsPage, IssueCommentsPageInput, IssueCreateInput, IssueCreateResult, IssueDetail, IssueLinkedThreadsResult, IssueDetailInput, IssueListInput, IssueListResult, IssueOperationError, IssueReactionInput, IssueScopeRef, IssueSetStateInput, IssueSummariesInput, IssueSummary, IssueTemplateList, IssueTrackerBindProjectInput, IssueTrackerConnectInput, IssueTrackerConnection, IssueTrackerConnectionError, IssueTrackerConnectionList, IssueUnavailableError, IssueUpdateInput, ThreadIssueKey, IssueSnapshotInput, IssueSnapshotResult } from "./issue.ts";
 import {
   GuestShareCreateError,
   GuestShareCreateInput,
   GuestShareCreateResult,
+  GuestShareListResult,
 } from "./guestShare.ts";
 import { PullRequestReviewGuideResult } from "./pullRequestReviewGuide.ts";
 import {
@@ -469,6 +345,7 @@ import {
   PreviewStopLocalServerError,
   PreviewStopLocalServerInput,
   PreviewOpenInput,
+  PreviewReportOffscreenInput,
   PreviewReportStatusInput,
   PreviewResizeInput,
   PreviewAdjustInput,
@@ -495,46 +372,7 @@ import {
   DeviceSession,
   DeviceShutdownInput,
 } from "./device.ts";
-import {
-  ServerConfigStreamEvent,
-  DesktopUpdateCommitInput,
-  OtlpEndpointCheckInput,
-  ServerPrepareTriageError,
-  ServerPrepareTriageInput,
-  ServerPrepareTriageResult,
-  OtlpEndpointCheckResult,
-  ServerConfig,
-  ServerProviderUpdateError,
-  ServerProviderUpdateInput,
-  ServerLifecycleStreamEvent,
-  ServerRemoveKeybindingInput,
-  ServerRemoveKeybindingResult,
-  ServerProviderUpdatedPayload,
-  ProviderRuntimeModeLimitsInput,
-  ProviderRuntimeModeLimitsResult,
-  ServerSelfUpdateError,
-  ServerNpmRelease,
-  ServerNpmReleaseError,
-  ServerNpmReleaseInput,
-  ServerSelfUpdateInput,
-  ServerSelfUpdateProgressEvent,
-  ServerSelfUpdateResult,
-  ServerUpdateWait,
-  ServerUpdateWhenIdleInput,
-  ServerTraceDiagnosticsResult,
-  ServerProcessDiagnosticsResult,
-  ServerProcessResourceHistoryInput,
-  ServerProcessResourceHistoryResult,
-  ServerSignalProcessInput,
-  ServerSignalProcessResult,
-  ServerSetTelemetryTierInput,
-  ServerReportClientErrorInput,
-  ServerTelemetryStatus,
-  TelemetryLockedError,
-  ServerUpsertKeybindingInput,
-  ServerUpsertKeybindingResult,
-} from "./server.ts";
-import { RefereeStatus } from "./referee.ts";
+import { ServerConfigStreamEvent, DesktopUpdateCommitInput, OtlpEndpointCheckInput, ServerPrepareTriageError, ServerPrepareTriageInput, ServerPrepareTriageResult, OtlpEndpointCheckResult, ServerConfig, ServerProviderUpdateError, ServerProviderUpdateInput, ServerLifecycleStreamEvent, ServerRemoveKeybindingInput, ServerRemoveKeybindingResult, ServerProviderUpdatedPayload, ProviderRuntimeModeLimitsInput, ProviderRuntimeModeLimitsResult, ServerSelfUpdateError, ServerNpmRelease, ServerNpmReleaseError, ServerNpmReleaseInput, ServerSelfUpdateInput, ServerSelfUpdateProgressEvent, ServerSelfUpdateResult, ServerTraceDiagnosticsResult, ServerProcessDiagnosticsResult, ServerProcessResourceHistoryInput, ServerProcessResourceHistoryResult, ServerSignalProcessInput, ServerSignalProcessResult, ServerSetTelemetryTierInput, ServerReportClientErrorInput, ServerTelemetryStatus, TelemetryLockedError, ServerUpsertKeybindingInput, ServerUpsertKeybindingResult, ServerUpdateWait, ServerUpdateWhenIdleInput } from "./server.ts";
 import {
   HostResourcesSnapshot,
   ResourceTelemetryHistory,
@@ -548,7 +386,7 @@ import {
   ProviderConsumeResetCreditResult,
 } from "./providerUsageLimits.ts";
 import { UsagePricing, UsageReadError, UsageSummary, UsageSummaryInput } from "./usage.ts";
-import { UsageFleetRead, UsageReach, UsageReadRequest } from "./usageLedger.ts";
+import { WrappedHistory, WrappedReadError } from "./wrapped.ts";
 import {
   StorageCleanupReport,
   DatabaseReclaimError,
@@ -613,58 +451,6 @@ import {
 } from "./secretRequest.ts";
 import { AgentFeedbackAnswerInput, AgentFeedbackRequestError } from "./agentFeedback.ts";
 import {
-  PluginBranchPlan,
-  PluginBranchPlanInput,
-  PluginCardActionInput,
-  PluginCardAsset,
-  PluginCardAssetInput,
-  PluginCardError,
-  PluginCardsThreadInput,
-  PluginDecisionAnswerInput,
-  PluginDecisionAnswerResult,
-  PluginDispatchReadiness,
-  PluginInitiativeBoard,
-  PluginInitiativeBoardInput,
-  PluginInitiativeDropInput,
-  PluginInitiativeDropResult,
-  PluginInitiativeCloseInput,
-  PluginInitiativeCloseResult,
-  PluginInitiativeReopenInput,
-  PluginInitiativeReopenResult,
-  PluginBoardMoveInput,
-  PluginBoardMoveResult,
-  PluginLiveState,
-  PluginThreadCards,
-} from "./pluginCards.ts";
-import {
-  Iter8CreateNoteInput,
-  Iter8DeleteNoteInput,
-  Iter8ReviewError,
-  Iter8ReviewSnapshot,
-  Iter8SendRoundInput,
-  Iter8SendRoundResult,
-  Iter8UpdateNoteInput,
-} from "./iter8.ts";
-import {
-  DispatchInstructionFailure,
-  DispatchInstructionGiveInput,
-  DispatchInstructionGiveResult,
-  DispatchInstructionList,
-  DispatchInstructionPreview,
-  DispatchInstructionPreviewInput,
-  DispatchInstructionSubscribeInput,
-} from "./dispatchInstruction.ts";
-import { COORDINATOR_WS_METHODS, CoordinatorRpcs } from "./coordinator/rpc.ts";
-import { CHIEF_WS_METHODS, ChiefRpcs } from "./chief/rpc.ts";
-import { PLAN_WS_METHODS, PlanRpcs } from "./planCheck.ts";
-import { JarvisError, JarvisStartTodayResult, JarvisToday } from "./jarvis.ts";
-import {
-  CliSessionContinueInput,
-  CliSessionContinueResult,
-  CliSessionError,
-  CliSessionTakeOverInput,
-} from "./cliSessions.ts";
-import {
   ProjectCloneActionInput,
   ProjectCloneActionResult,
   ProjectCloneListEvent,
@@ -693,12 +479,29 @@ import {
 } from "./sourceControl.ts";
 import { VcsError } from "./vcs.ts";
 import { Project, ProjectMutation, ProjectMutationError } from "./project.ts";
-import {
-  ProjectActionsSuggestError,
-  ProjectActionsSuggestInput,
-  ProjectActionsSuggestResult,
-} from "./projectActions.ts";
+import { SameMachineServer } from "./environment.ts";
+import { BootServiceControlError, BootServiceSetEnabledInput, BootServiceStatus } from "./bootService.ts";
+import { AccountColor, AccountIconName, AccountKey, AccountLabel, AccountPoolKey, AccountProvider, AccountReadBack, AccountRegistryEntry, AccountRegistryError, AccountRegistrySnapshot, MachineAccountScope } from "./accounts.ts";
+import { AccountPoolBook, AccountPoolEdit, AccountPoolError, AccountPoolSnapshot } from "./accountPools.ts";
+import { AccountSwitchingError, AccountSwitchList, AccountSwitchListInput } from "./accountSwitching.ts";
+import { Note, NoteAddInput, NoteAnswerInput, NoteChanged, NoteComesBackInput, NoteEditInput, NoteError, NoteKeyInput, NoteLaterInput, NoteSetStatusInput, NoteStartInput, NoteUndoInput, NotesFiveInput, NotesListInput, NotesListResult, NotesSearchInput, NotesSearchResult } from "./note.ts";
+import { KeptSummaryInput, KeptSummaryResult, QuestionAnswerInput, QuestionIdInput, QuestionInboxError, QuestionInboxState, ReadyOlderResult, ReadyThreadInput } from "./questionInbox.ts";
+import { SendLaterError, SendLaterList, SendLaterMessageInput, SendLaterScheduleInput, SendLaterSubscribeInput, SendLaterUpdateInput } from "./sendLater.ts";
+import { SlackActivityKeyInput, SlackConnectionStatus, SlackConversation, SlackConversationList, SlackConversationRef, SlackError, SlackListInput, SlackMarkSeenInput, SlackReadInput, SlackSearchInput, SlackSearchResult, SlackSendMessageInput, SlackSendMessageResult, SlackSendUnconfirmed, SlackStreamEvent } from "./slack.ts";
+import { ReviewAskError, ReviewAskRecord, ReviewAskSearchPeopleInput, ReviewAskSendInput, ReviewAskSuggestInput, ReviewAskThreadInput, ReviewerSuggestions, SlackPerson } from "./reviewAsk.ts";
+import { RefereeStatus } from "./referee.ts";
+import { UsageFleetRead, UsageReach, UsageReadRequest } from "./usageLedger.ts";
+import { PluginBranchPlan, PluginBranchPlanInput, PluginCardActionInput, PluginCardAsset, PluginCardAssetInput, PluginCardError, PluginCardsThreadInput, PluginDecisionAnswerInput, PluginDecisionAnswerResult, PluginDispatchReadiness, PluginInitiativeBoard, PluginInitiativeBoardInput, PluginInitiativeDropInput, PluginInitiativeDropResult, PluginInitiativeCloseInput, PluginInitiativeCloseResult, PluginInitiativeReopenInput, PluginInitiativeReopenResult, PluginBoardMoveInput, PluginBoardMoveResult, PluginLiveState, PluginThreadCards } from "./pluginCards.ts";
+import { Iter8CreateNoteInput, Iter8DeleteNoteInput, Iter8ReviewError, Iter8ReviewSnapshot, Iter8SendRoundInput, Iter8SendRoundResult, Iter8UpdateNoteInput } from "./iter8.ts";
+import { DispatchInstructionFailure, DispatchInstructionGiveInput, DispatchInstructionGiveResult, DispatchInstructionList, DispatchInstructionPreview, DispatchInstructionPreviewInput, DispatchInstructionSubscribeInput } from "./dispatchInstruction.ts";
+import { COORDINATOR_WS_METHODS, CoordinatorRpcs } from "./coordinator/rpc.ts";
+import { CHIEF_WS_METHODS, ChiefRpcs } from "./chief/rpc.ts";
+import { PLAN_WS_METHODS, PlanRpcs } from "./planCheck.ts";
+import { JarvisError, JarvisStartTodayResult, JarvisToday } from "./jarvis.ts";
+import { CliSessionContinueInput, CliSessionContinueResult, CliSessionError, CliSessionTakeOverInput } from "./cliSessions.ts";
+import { ProjectActionsSuggestError, ProjectActionsSuggestInput, ProjectActionsSuggestResult } from "./projectActions.ts";
 import { ThreadRecap, ThreadRecapError, ThreadRecapGenerateInput } from "./threadRecap.ts";
+
 
 export const WS_METHODS = {
   projectsListEntries: "projects.listEntries",
@@ -874,8 +677,13 @@ export const WS_METHODS = {
   serverReportClientActivity: "server.reportClientActivity",
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
+<<<<<<< ours
   usageRead: "usage.read",
   switchingListSwitches: "switching.listSwitches",
+||||||| base
+=======
+  serverGetWrappedHistory: "server.getWrappedHistory",
+>>>>>>> theirs
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -926,6 +734,7 @@ export const WS_METHODS = {
   secretsStorePasted: "secrets.storePasted",
   agentFeedbackAnswerRequest: "agentFeedback.answerRequest",
   guestShareCreate: "guestShare.create",
+  guestShareList: "guestShare.list",
   scheduledTasksListWebhookDeliveries: "scheduledTasks.listWebhookDeliveries",
   scheduledTasksGetWebhookDelivery: "scheduledTasks.getWebhookDelivery",
 
@@ -1694,6 +1503,12 @@ const WsServerRefreshUsageRatesRpc = Rpc.make(WS_METHODS.serverRefreshUsageRates
   payload: Schema.Struct({}),
   success: UsagePricing,
   error: EnvironmentAuthorizationError,
+});
+
+const WsServerGetWrappedHistoryRpc = Rpc.make(WS_METHODS.serverGetWrappedHistory, {
+  payload: Schema.Struct({}),
+  success: WrappedHistory,
+  error: Schema.Union([EnvironmentAuthorizationError, WrappedReadError]),
 });
 
 const WsServerSignalProcessRpc = Rpc.make(WS_METHODS.serverSignalProcess, {
@@ -2996,7 +2811,7 @@ const WsPreviewReportProfilesRpc = Rpc.make(WS_METHODS.previewReportProfiles, {
 });
 
 const WsPreviewReportStatusRpc = Rpc.make(WS_METHODS.previewReportStatus, {
-  payload: PreviewReportStatusInput,
+  payload: Schema.Union([PreviewReportStatusInput, PreviewReportOffscreenInput]),
   error: Schema.Union([PreviewError, EnvironmentAuthorizationError]),
 });
 
@@ -3467,6 +3282,12 @@ const WsGuestShareCreateRpc = Rpc.make(WS_METHODS.guestShareCreate, {
   error: Schema.Union([GuestShareCreateError, EnvironmentAuthorizationError]),
 });
 
+const WsGuestShareListRpc = Rpc.make(WS_METHODS.guestShareList, {
+  payload: Schema.Struct({}),
+  success: GuestShareListResult,
+  error: Schema.Union([OrchestrationV2GetShellSnapshotError, EnvironmentAuthorizationError]),
+});
+
 const WsSecretsAnswerRequestRpc = Rpc.make(WS_METHODS.secretsAnswerRequest, {
   payload: SecretRequestAnswerInput,
   error: Schema.Union([SecretRequestError, EnvironmentAuthorizationError]),
@@ -3760,6 +3581,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsReviewAskStopRpc,
   WsReviewAskSubscribeRpc,
   WsGuestShareCreateRpc,
+  WsGuestShareListRpc,
   WsServerProbeRpc,
   WsServerGetConfigRpc,
   WsServerRefreshProvidersRpc,
@@ -3842,6 +3664,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsUsageReadRpc,
   WsSwitchingListSwitchesRpc,
   WsServerRefreshUsageRatesRpc,
+  WsServerGetWrappedHistoryRpc,
   WsServerSignalProcessRpc,
   WsWorkflowsSubscribeRpc,
   WsWorkflowsCountsRpc,

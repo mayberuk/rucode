@@ -10,7 +10,7 @@ import type {
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { expect } from "e2e";
 import * as Effect from "effect/Effect";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpApiClient from "effect/http-api/HttpApiClient";
 
 import { T3_HOME } from "../e2e.config.ts";

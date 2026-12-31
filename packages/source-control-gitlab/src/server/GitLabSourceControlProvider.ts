@@ -85,10 +85,14 @@ function parseGitLabAuth(input: SourceControlAuthProbeInput) {
   }
 
   if (input.exitCode !== 0) {
+    const detail = firstSafeAuthLine(output);
     return providerAuth({
       status: "unauthenticated",
       host,
-      detail: firstSafeAuthLine(output) ?? "Run `glab auth login` to authenticate GitLab CLI.",
+      detail:
+        detail && !HOST_LINE_PATTERN.test(detail)
+          ? detail
+          : "Run `glab auth login` to authenticate GitLab CLI.",
     });
   }
 
@@ -397,6 +401,7 @@ export const make = Effect.gen(function* () {
             ...(input.draft === true ? { draft: true } : {}),
           })
           .pipe(
+            Effect.map((created) => (created === undefined ? undefined : toChangeRequest(created))),
             Effect.mapError(
               (error) =>
                 new SourceControlProviderError({

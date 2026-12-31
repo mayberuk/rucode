@@ -8,17 +8,20 @@ import {
   type MessageId,
   type RunAttemptId,
   type RunId,
-  ThreadId,
   type TurnItemId,
+  ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import type { ResponseContextRecord } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
-import type { AsyncResult, Atom } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import type { CommandOutputView } from "@t3tools/client-runtime/state/command-output";
 import type { WorkflowOpening } from "@t3tools/client-runtime/state/subagentRuntime";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { createContext, type MouseEvent, type ReactNode } from "react";
 import { type LegendListRef } from "@legendapp/list/react";
 import type { CodexArtifactTemplate } from "@t3tools/shared/codexArtifactTemplates";
@@ -51,6 +54,10 @@ export interface TimelineRowSharedState {
   onRespondToApproval:
     | ((requestId: RuntimeRequestId, decision: ProviderApprovalDecision) => Promise<unknown>)
     | undefined;
+  onCiteAssistantText:
+    | ((citation: AssistantCitation, sourceAnchor?: AssistantCitationSourceAnchor) => boolean)
+    | undefined;
+  onAskAssistantTextInSideChat: ((citation: AssistantCitation) => boolean) | undefined;
   citationRequest: AssistantCitationTarget | null;
   /** Absent hides "Reply", as in the guest view. */
   onReplyToResponse: ((response: ResponseContextRecord) => boolean) | undefined;
@@ -129,10 +136,16 @@ export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
 
 export const TimelineRowActivityCtx = createContext<TimelineRowActivityState>(null!);
 
+<<<<<<< ours
 /** Content a chat adds under one of its messages; null in a chat that adds none. */
 export const AfterTimelineMessageCtx = createContext<((messageId: string) => ReactNode) | null>(
   null,
 );
+||||||| base
+=======
+/** Rows, and entries of expanded tool groups, that the current text selection covers. */
+export const SelectedTimelineRowIdsCtx = createContext<ReadonlyArray<string>>([]);
+>>>>>>> theirs
 
 export interface WorkGroupViewState {
   scrollPositions: Map<string, WorkGroupScrollAnchor>;

@@ -1,6 +1,6 @@
 import { CommandId, MessageId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { IDLE_COMPACTION_TEXT } from "@t3tools/contracts/orchestrationV2";
-import { scheduledTaskThreadMode } from "@t3tools/contracts/scheduledTask";
+import { type ScheduledTask, scheduledTaskThreadMode } from "@t3tools/contracts/scheduledTask";
 import {
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
@@ -25,15 +25,35 @@ import {
 } from "./IdleCompaction.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+
+function continuesThread(task: ScheduledTask, threadId: ThreadId): boolean {
+  return task.enabled && task.threadId === threadId && scheduledTaskThreadMode(task) === "continue";
+}
+
+/** When this task next continues the thread's conversation, or null. */
+function nextRunInThreadMs(task: ScheduledTask, threadId: ThreadId): number | null {
+  if (!continuesThread(task, threadId) || task.nextRunAt === null) return null;
+  const nextRunMs = Date.parse(task.nextRunAt);
+  return Number.isFinite(nextRunMs) ? nextRunMs : null;
+}
 
 // Newer messages start runs, which push the due time past any older message dropped here.
 const RECENT_USER_MESSAGES = 20;
 
 /**
  * Sends `/compact` to an idle Claude thread shortly before its prompt cache expires, or right
+<<<<<<< ours
  * away when its scheduled task fires again after expiry (Codex's cache never expires). Chief
  * follows `chiefCompactionDueMs` instead, whatever the setting says. Timers live in memory, so a
  * restart skips compactions still waiting, except Chief's.
+||||||| base
+ * away when its scheduled task fires again after expiry (Codex's cache never expires). Timers
+ * live in memory, so a restart skips compactions still waiting.
+=======
+ * away after a scheduled run when the next task to continue it runs after expiry (Codex's cache
+ * never expires). Timers live in memory, so a restart skips compactions still waiting.
+>>>>>>> theirs
  */
 export const make = Effect.gen(function* () {
   const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -42,9 +62,10 @@ export const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const scheduledTasks = yield* ScheduledTaskService.ScheduledTaskService;
   const backgroundCompactions = yield* BackgroundCompactions;
+  const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
 
-  /** When the scheduled task that sent this run fires again in the same session, or null. */
-  const nextScheduledRunMs = Effect.fn("IdleCompactionService.nextScheduledRunMs")(function* (
+  /** When the task behind this message next continues the thread, or null to not compact for it. */
+  const scheduledContinuation = Effect.fn("IdleCompactionService.scheduledContinuation")(function* (
     threadId: ThreadId,
     userMessageId: MessageId,
   ) {
@@ -53,22 +74,22 @@ export const make = Effect.gen(function* () {
     );
     if (message?.scheduledTaskId === undefined) return null;
     const task = yield* scheduledTasks.findSettled(message.scheduledTaskId);
-    if (
-      task === null ||
-      !task.enabled ||
-      task.threadId !== threadId ||
-      scheduledTaskThreadMode(task) !== "continue" ||
-      task.nextRunAt === null
-    )
-      return null;
-    const nextRunMs = Date.parse(task.nextRunAt);
-    return Number.isFinite(nextRunMs) ? nextRunMs : null;
+    // A one-time task can already be gone when its turn completes.
+    if (task === null) return { nextRunMs: null };
+    if (!continuesThread(task, threadId)) return null;
+    const nextRunMs = nextRunInThreadMs(task, threadId);
+    // Only a one-time task is finished without a next run; a webhook can fire again at any time.
+    return nextRunMs === null && task.schedule.type !== "once" ? null : { nextRunMs };
   });
 
   const compactWhenDue = Effect.fn("IdleCompactionService.compactWhenDue")(
     function* (
       threadId: ThreadId,
-      completedRun: { readonly id: RunId; readonly userMessageId: MessageId },
+      completedRun: {
+        readonly id: RunId;
+        readonly userMessageId: MessageId;
+        readonly freshContext?: boolean | undefined;
+      },
     ) {
       let run = completedRun;
       // Loops after the wait or a retarget: the thread may have moved on.
@@ -91,8 +112,18 @@ export const make = Effect.gen(function* () {
           )
         )
           return;
+<<<<<<< ours
         const nextRunMs = isChief ? null : yield* nextScheduledRunMs(threadId, run.userMessageId);
         if (!isChief && mode !== "beforeCacheExpires" && nextRunMs === null) return;
+||||||| base
+        const nextRunMs = yield* nextScheduledRunMs(threadId, run.userMessageId);
+        if (mode !== "beforeCacheExpires" && nextRunMs === null) return;
+=======
+        const scheduled = run.freshContext
+          ? null
+          : yield* scheduledContinuation(threadId, run.userMessageId);
+        if (mode !== "beforeCacheExpires" && scheduled === null) return;
+>>>>>>> theirs
         const activeProviderThreadIds =
           thread.activeProviderThreadId === null ? [] : [thread.activeProviderThreadId];
         const records = yield* projections.getThreadRecords(
@@ -127,9 +158,17 @@ export const make = Effect.gen(function* () {
           resolveLaunchInstance(current, records.thread).instanceId,
         );
         if (
+<<<<<<< ours
           (!isChief &&
             (recordsMode === "off" ||
               (recordsMode !== "beforeCacheExpires" && nextRunMs === null))) ||
+||||||| base
+          recordsMode === "off" ||
+          (recordsMode !== "beforeCacheExpires" && nextRunMs === null) ||
+=======
+          recordsMode === "off" ||
+          (recordsMode !== "beforeCacheExpires" && scheduled === null) ||
+>>>>>>> theirs
           !resolveProjectProviderInstanceEnabled(
             current,
             records.thread.projectId,
@@ -144,6 +183,7 @@ export const make = Effect.gen(function* () {
           continue;
         }
         const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+<<<<<<< ours
         /** After this a compaction is no longer wanted; Chief's never lapses. */
         let closesAtMs = Number.POSITIVE_INFINITY;
         if (isChief) {
@@ -173,6 +213,35 @@ export const make = Effect.gen(function* () {
             continue;
           }
           closesAtMs = window.endMs;
+||||||| base
+        const window = idleCompactionWindow(records, nowMs);
+        if (window?.runId !== run.id) return;
+        // The next scheduled run would miss the cache, so compact while it is warm.
+        const compactNow = nextRunMs !== null && nextRunMs > window.endMs;
+        if (!compactNow && recordsMode !== "beforeCacheExpires") return;
+        if (!compactNow && nowMs < window.startMs) {
+          yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
+          continue;
+=======
+        const window = idleCompactionWindow(records, nowMs);
+        if (window?.runId !== run.id) return;
+        // The next scheduled run would miss the cache, so compact while it is warm, unless
+        // this run's own native background work is still running.
+        let compactNow =
+          scheduled !== null &&
+          (scheduled.nextRunMs === null || scheduled.nextRunMs > window.endMs) &&
+          !window.hasNativeBackgroundWork;
+        if (compactNow) {
+          // Another task may still reuse the warm cache, or be the only one left to continue.
+          const { tasks } = yield* scheduledTasks.list();
+          const nextRuns = tasks.flatMap((task) => nextRunInThreadMs(task, threadId) ?? []);
+          compactNow = nextRuns.length > 0 && nextRuns.every((runMs) => runMs > window.endMs);
+        }
+        if (!compactNow && recordsMode !== "beforeCacheExpires") return;
+        if (!compactNow && nowMs < window.startMs) {
+          yield* Effect.sleep(Duration.millis(window.startMs - nowMs));
+          continue;
+>>>>>>> theirs
         }
         // Dispatch treats the run as busy until its turn-end capture commits, and that commit
         // reports the run again, with its checkpoint, before the capture effect settles.
@@ -189,6 +258,23 @@ export const make = Effect.gen(function* () {
             .settled(records.thread.activeProviderThreadId)
             .pipe(Effect.timeoutOption(Duration.millis(closesAtMs - nowMs)));
           if (Option.isNone(waited) || waited.value) continue;
+        }
+        // An owed wake is about to start its own run; a /compact now would get ahead of it.
+        if (window.hasNativeBackgroundWork) {
+          const providerThread = records.providerThreads.find(
+            (candidate) => candidate.id === records.thread.activeProviderThreadId,
+          );
+          const session =
+            providerThread?.providerSessionId == null
+              ? Option.none()
+              : yield* providerSessions.get(providerThread.providerSessionId);
+          if (
+            providerThread !== undefined &&
+            Option.isSome(session) &&
+            session.value.owesBackgroundWake !== undefined &&
+            (yield* session.value.owesBackgroundWake(providerThread))
+          )
+            return;
         }
         yield* orchestrator.dispatch({
           type: "message.dispatch",

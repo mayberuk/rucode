@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { allowsPreviewTunnel } from "@t3tools/contracts/managedPolicy";
 import type { PreviewRuntime, PreviewSessionSnapshot } from "@t3tools/contracts/preview";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentCatalog } from "~/connection/catalog";
 import { isElectron } from "~/env";

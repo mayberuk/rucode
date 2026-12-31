@@ -41,7 +41,6 @@ function Probe({
     speech,
     disabled: false,
     terminalOpen: false,
-    modelPickerOpen: false,
     ...(targetRef ? { targetRef } : {}),
     ...(editsWhileDictating ? { editsWhileDictating } : {}),
     ...(subscribeKeys ? { subscribeKeys, ownsFocus: () => true } : {}),

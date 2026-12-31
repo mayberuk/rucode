@@ -28,7 +28,7 @@ import {
 } from "@t3tools/shared/mcpApp";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import * as Predicate from "effect/Predicate";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import Constants from "expo-constants";
 import { type M, msg, T, useGT, Var, useMessages } from "gt-react-native";
 import { useNavigation } from "@react-navigation/native";
@@ -151,10 +151,11 @@ export function ThreadMcpApp(props: {
   const [closed, setClosed] = useState(false);
   const [presentedFullscreen, setPresentedFullscreen] = useState(false);
 
-  const { themeId, themeAppearance, themeVariables, systemColorsActive } =
+  const { themeId, customThemes, themeAppearance, themeVariables, systemColorsActive } =
     useAppearancePreferences();
   const theme = mobileHtmlRenderTheme({
     themeId,
+    customThemes,
     appearance: themeAppearance,
     variables: themeVariables,
     systemColors: systemColorsActive,

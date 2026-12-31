@@ -1,5 +1,8 @@
 import { EnvironmentScopeRequiredError } from "@t3tools/contracts/environmentConnectHttp";
-import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
+import {
+  EnvironmentAuthInvalidError,
+  EnvironmentInternalError,
+} from "@t3tools/contracts/environmentHttp";
 import {
   RelayEnvironmentEndpointUnavailableError,
   type RelayProtectedError,
@@ -66,6 +69,20 @@ describe("presentConnectionDiagnosis", () => {
       "tunnel:ok",
       "server:failed",
     ]);
+  });
+
+  it("says the host returned an error when it answered with an internal error", () => {
+    const failure = mapRemoteDpopEnvironmentError(
+      new EnvironmentInternalError({
+        code: "internal_error",
+        reason: "internal_error",
+        traceId: "trace-500",
+      }),
+      "direct",
+    );
+    const diagnosis = diagnose(backoff(failure), "direct");
+    expect(diagnosis?.headline).toBe("RuCode on Mac mini returned an error");
+    expect(diagnosis?.facts).toContainEqual(["HTTP status", "500"]);
   });
 
   it("stops at T3 Connect when this device cannot reach the relay", () => {
@@ -202,7 +219,9 @@ describe("presentConnectionDiagnosis", () => {
       ),
       "direct",
     );
-    expect(proofRejected?.headline).toBe("RuCode on Mac mini rejected this device's sign-in proof");
+    expect(proofRejected?.headline).toBe(
+      "RuCode on Mac mini rejected this device's sign-in proof",
+    );
     expect(proofRejected?.steps.join(" ")).not.toContain("expired or was revoked");
     expect(proofRejected?.steps.join(" ")).toContain("pair this device again");
 

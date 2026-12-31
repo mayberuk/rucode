@@ -10,13 +10,8 @@ import {
 } from "~/lib/assistantTextSelection";
 import { toastManager } from "../ui/toast";
 import { observeResize } from "~/lib/observeResize";
-import {
-  ASSISTANT_CITATION_COMMENT_HIGHLIGHT,
-  ASSISTANT_CITATION_HIGHLIGHT,
-  retainAssistantCitationRange,
-} from "~/lib/assistantCitationHighlights";
-import { TranscriptMarkers, type TranscriptCommentMarker } from "./comments/TranscriptMarkers";
-import type { TranscriptMarkerActions } from "./comments/TranscriptMarkers";
+import { ASSISTANT_CITATION_COMMENT_HIGHLIGHT, ASSISTANT_CITATION_HIGHLIGHT, retainAssistantCitationRange } from "~/lib/assistantCitationHighlights";
+import { TranscriptMarkers, type TranscriptCommentMarker, type TranscriptMarkerActions } from "./comments/TranscriptMarkers";
 
 const CITATION_PULSE_DURATION_MS = 650;
 const CITATION_HIGHLIGHT_HOLD_MS = 1575;
@@ -28,15 +23,32 @@ const CITATION_HIGHLIGHT_PEAK = 1;
 
 export function observeAssistantCitationCommentSource({
   anchor,
+  anchorName,
   citation,
   onUnavailable,
 }: {
   anchor: AssistantCitationSourceAnchor;
+  anchorName: string;
   citation: AssistantCitation;
   onUnavailable: () => void;
 }): () => void {
+<<<<<<< ours
   const { source, range, viewport } = anchor;
   let releaseHighlight: (() => void) | undefined;
+||||||| base
+  const { source, range, viewport } = anchor;
+  const view = source.ownerDocument.defaultView;
+  const registry = view?.CSS?.highlights;
+  const body = source.ownerDocument.body;
+  let highlight: Highlight | null = null;
+=======
+  const { source, viewport } = anchor;
+  const range = "frame" in anchor.range ? null : anchor.range;
+  const view = source.ownerDocument.defaultView;
+  const registry = view?.CSS?.highlights;
+  const body = source.ownerDocument.body;
+  let highlight: Highlight | null = null;
+>>>>>>> theirs
   let stopped = false;
   const observer = new MutationObserver((records) => {
     if (stopped) return;
@@ -47,7 +59,27 @@ export function observeAssistantCitationCommentSource({
     if (stopped) return;
     stopped = true;
     observer.disconnect();
+<<<<<<< ours
     releaseHighlight?.();
+||||||| base
+    if (!highlight) return;
+    highlight.delete(range);
+    if (highlight.size === 0 && registry?.get(COMMENT_HIGHLIGHT_NAME) === highlight) {
+      registry.delete(COMMENT_HIGHLIGHT_NAME);
+      body.removeAttribute(COMMENT_HIGHLIGHT_MARKER);
+    }
+=======
+    // Another citation of this message may have opened its comment box since.
+    if (source.style.getPropertyValue("anchor-name") === anchorName) {
+      source.style.removeProperty("anchor-name");
+    }
+    if (!highlight || !range) return;
+    highlight.delete(range);
+    if (highlight.size === 0 && registry?.get(COMMENT_HIGHLIGHT_NAME) === highlight) {
+      registry.delete(COMMENT_HIGHLIGHT_NAME);
+      body.removeAttribute(COMMENT_HIGHLIGHT_MARKER);
+    }
+>>>>>>> theirs
   };
   const unavailable = () => {
     if (stopped) return;
@@ -59,6 +91,7 @@ export function observeAssistantCitationCommentSource({
       unavailable();
       return false;
     }
+    if (!range) return true;
     if (
       sourceChanged ||
       range.collapsed ||
@@ -83,11 +116,34 @@ export function observeAssistantCitationCommentSource({
   };
 
   if (!validate(false)) return dispose;
+<<<<<<< ours
   releaseHighlight ??= retainAssistantCitationRange(
     source.ownerDocument,
     ASSISTANT_CITATION_COMMENT_HIGHLIGHT,
     range,
   );
+||||||| base
+  if (view?.Highlight && registry) {
+    const existing = registry.get(COMMENT_HIGHLIGHT_NAME);
+    highlight = existing ?? new view.Highlight();
+    highlight.add(range);
+    if (!existing) {
+      registry.set(COMMENT_HIGHLIGHT_NAME, highlight);
+      body.setAttribute(COMMENT_HIGHLIGHT_MARKER, "");
+    }
+  }
+=======
+  source.style.setProperty("anchor-name", anchorName);
+  if (range && view?.Highlight && registry) {
+    const existing = registry.get(COMMENT_HIGHLIGHT_NAME);
+    highlight = existing ?? new view.Highlight();
+    highlight.add(range);
+    if (!existing) {
+      registry.set(COMMENT_HIGHLIGHT_NAME, highlight);
+      body.setAttribute(COMMENT_HIGHLIGHT_MARKER, "");
+    }
+  }
+>>>>>>> theirs
   observer.observe(viewport, { childList: true, subtree: true, characterData: true });
   return dispose;
 }
@@ -114,11 +170,13 @@ function observeAssistantCitationSource(
     itemKey,
     request,
     list,
+    textInFrame,
   }: {
     root: HTMLElement;
     itemKey: string;
     request: AssistantCitationTarget;
     list: LegendListRef;
+    textInFrame: boolean;
   },
   m: M,
 ) {
@@ -224,7 +282,7 @@ function observeAssistantCitationSource(
       ) {
         root.focus({ preventScroll: true });
       }
-      if (!range) {
+      if (!range && !textInFrame) {
         toastManager.add({
           type: "warning",
           title: m(msg("The quoted text has changed")),
@@ -367,8 +425,13 @@ export function AssistantCitationSource({
   itemKey,
   request,
   listRef,
+<<<<<<< ours
   commentMarkers,
   markerActions,
+||||||| base
+=======
+  textInFrame = false,
+>>>>>>> theirs
   children,
 }: {
   messageId: MessageId;
@@ -376,8 +439,14 @@ export function AssistantCitationSource({
   itemKey: string;
   request: AssistantCitationTarget | null;
   listRef: RefObject<LegendListRef | null>;
+<<<<<<< ours
   commentMarkers?: ReadonlyArray<TranscriptCommentMarker> | undefined;
   markerActions?: TranscriptMarkerActions | undefined;
+||||||| base
+=======
+  /** The text sits in a sandboxed frame, where a quote can be neither found nor called changed. */
+  textInFrame?: boolean;
+>>>>>>> theirs
   children: ReactNode;
 }) {
   const m = useMessages();
@@ -387,8 +456,8 @@ export function AssistantCitationSource({
     const root = rootRef.current;
     const list = listRef.current;
     if (!root || !list || !request || request.citation.messageId !== messageId) return;
-    return observeAssistantCitationSource({ root, itemKey, request, list }, m);
-  }, [itemKey, listRef, messageId, request, m]);
+    return observeAssistantCitationSource({ root, itemKey, request, list, textInFrame }, m);
+  }, [itemKey, listRef, messageId, request, textInFrame, m]);
 
   const hasSentMarkers = commentMarkers?.some((marker) => marker.state !== "held");
 

@@ -7,7 +7,7 @@ import type {
   PreviewListResult,
   PreviewSessionSnapshot,
 } from "@t3tools/contracts/preview";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { PREVIEW_RECENT_URL_LIMIT } from "./components/preview/previewConstants";
 import { appAtomRegistry } from "./rpc/atomRegistry";

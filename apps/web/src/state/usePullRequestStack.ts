@@ -3,7 +3,7 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestRef } from "@t3tools/contracts/pullRequest";
 import { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { useMessages } from "gt-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { savedPullRequestStack } from "@t3tools/client-runtime/pull-request-stack";
 import { pullRequestStackView } from "../components/pullRequest/pullRequestStackSnapshot";

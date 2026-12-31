@@ -3,7 +3,7 @@ import { clearSubmittedReview } from "@t3tools/client-runtime/pull-request-revie
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { PullRequestReviewVerdict } from "@t3tools/contracts/pullRequest";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { msg, part, plural, select, type Msg } from "gt-i18n";
 import { useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation, useRoute } from "nitro-ui-navigation";
@@ -131,15 +131,21 @@ export function PullRequestReviewScreen() {
         setError(failure);
         return;
       }
-      store.update((current) =>
-        reviewing
+      let clearedText = false;
+      store.update((current) => {
+        const next = reviewing
           ? clearSubmittedReview(current, submitted)
-          : { ...current, comment: current.comment === submitted.comment ? "" : current.comment },
-      );
+          : { ...current, comment: current.comment === submitted.comment ? "" : current.comment };
+        clearedText = reviewing
+          ? current.summary !== "" && next.summary === ""
+          : current.comment !== "" && next.comment === "";
+        return next;
+      });
       void store.flush();
       appAtomRegistry.refresh(pullRequests.detail(target));
       appAtomRegistry.refresh(pullRequests.activity(target));
-      navigation.goBack();
+      if (navigation.isFocused()) navigation.goBack();
+      else if (clearedText) completions.reset();
     });
   };
 

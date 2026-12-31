@@ -1,43 +1,15 @@
-import { EnvironmentId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
-import {
-  IssueOperationError,
-  IssueTrackerKind,
-  threadIssueKeysEqual,
-  type IssueDetail,
-  type IssueRef,
-} from "@t3tools/contracts/issue";
-import { NoteError } from "@t3tools/contracts/note";
-import type {
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ThreadShell,
-  OrchestrationV2TurnItem,
-} from "@t3tools/contracts/orchestrationV2";
-import type { OrchestratorMcpEnvironmentLink } from "@t3tools/contracts/orchestratorMcp";
-import {
-  isGeneratedNoteKey,
-  NOTES_HOST,
-  NOTES_SCOPE,
-  NOTES_TRACKER_KIND,
-} from "@t3tools/issue-tracker-notes/server/driver";
-import { questionAnswerEntries } from "@t3tools/shared/questionAnswers";
+import { type ProjectId, type ThreadId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { IssueOperationError, threadIssueKeysEqual, type IssueDetail, type IssueRef, IssueTrackerKind } from "@t3tools/contracts/issue";
+import type { OrchestrationV2ThreadShell, OrchestrationV2ConversationMessage, OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Result from "effect/Result";
-import * as Schema from "effect/Schema";
-import type * as Tool from "effect/ai/Tool";
-
 import * as IssueService from "../../../issue/IssueService.ts";
-import * as NoteActions from "../../../notes/NoteActions.ts";
-import * as NoteIntake from "../../../notes/NoteIntake.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
 import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
-import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
-import * as ProjectService from "../../../project/ProjectService.ts";
+import { endedNote } from "../../../sourceControl/mergedListPage.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { loadCaller } from "../../threadAccess.ts";
 import {
   IssueLinkFailedError,
   IssueProjectNotFoundError,
@@ -49,6 +21,20 @@ import {
   IssueThreadRequiredError,
   type ListThreadIssuesResult,
 } from "./tools.ts";
+import { NoteError } from "@t3tools/contracts/note";
+import type { OrchestratorMcpEnvironmentLink } from "@t3tools/contracts/orchestratorMcp";
+import { isGeneratedNoteKey, NOTES_HOST, NOTES_SCOPE, NOTES_TRACKER_KIND } from "@t3tools/issue-tracker-notes/server/driver";
+import { questionAnswerEntries } from "@t3tools/shared/questionAnswers";
+import * as DateTime from "effect/DateTime";
+import * as Result from "effect/Result";
+import * as Schema from "effect/Schema";
+import type * as Tool from "effect/ai/Tool";
+import * as NoteActions from "../../../notes/NoteActions.ts";
+import * as NoteIntake from "../../../notes/NoteIntake.ts";
+import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
+import { loadCaller } from "../../threadAccess.ts";
+
 
 const NOTES_KIND = IssueTrackerKind.make(NOTES_TRACKER_KIND);
 /** As `IssueService.list` names the cursor of the notes folder. */
@@ -320,13 +306,32 @@ const make = Effect.gen(function* () {
       return { ...resolved, url: input.url } satisfies ResolvedTarget;
     }
     if (input.key === undefined) return yield* new IssueTargetIncompleteError();
+<<<<<<< ours
     const scope = yield* requireProjectScope(input.projectId, { key: input.key });
     const key = input.key.trim();
+||||||| base
+    const scope = yield* requireProjectScope(input.projectId, { key: input.key });
+=======
+    // Every tracker's keys are numbers, shown as #7, or case-insensitive like ENG-7; links store them
+    // canonical.
+    const key = input.key
+      .trim()
+      .replace(/^#(?=\d+$)/, "")
+      .toUpperCase();
+    const scope = yield* requireProjectScope(input.projectId, { key });
+>>>>>>> theirs
     return {
       ...scope,
+<<<<<<< ours
       // Other trackers' keys are numbers or case-insensitive like ENG-7, and links store them
       // canonical; a note's key is its lowercase file name.
       key: scope.tracker === NOTES_TRACKER_KIND ? key : key.toUpperCase(),
+||||||| base
+      // Every tracker's keys are numbers or case-insensitive like ENG-7; links store them canonical.
+      key: input.key.trim().toUpperCase(),
+=======
+      key,
+>>>>>>> theirs
       url: null,
       writable: true,
     } satisfies ResolvedTarget;
@@ -351,7 +356,9 @@ const make = Effect.gen(function* () {
   });
 
   const readIssue = (target: ResolvedTarget) =>
-    target.issue === undefined ? issues.detail(refOf(target)) : Effect.succeed(target.issue);
+    target.issue === undefined
+      ? issues.detail({ ...refOf(target), brief: true })
+      : Effect.succeed(target.issue);
 
   /** The files with where each is stored. A note also shows those its joined repeats keep. */
   const attachedFiles = Effect.fn("IssuesToolkit.attachedFiles")(function* (
@@ -387,6 +394,7 @@ const make = Effect.gen(function* () {
     handle: (params: P) => Effect.Effect<A, E, R>,
   ) => McpToolAccess.writesThreads((params: P) => [params.threadId], handle);
 
+<<<<<<< ours
   /** `host` narrows the listing to one tracker; without it every tracker of the project is read. */
   const listEntries = Effect.fn("IssuesToolkit.listEntries")(function* (
     input: Tool.Parameters<typeof IssuesToolkit.tools.list_issues>,
@@ -705,6 +713,98 @@ const make = Effect.gen(function* () {
   return {
     list_issues: McpToolAccess.reads((input) => listEntries(input)),
     list_notes: McpToolAccess.reads(listNotes),
+||||||| base
+  return {
+    list_issues: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const { projectId } = yield* requireProjectScope(input.projectId);
+        const result = yield* issues.list({
+          projectId,
+          state: input.state ?? "open",
+          ...(input.query === undefined ? {} : { query: input.query }),
+          ...(input.limit === undefined ? {} : { limit: input.limit }),
+          ...(input.cursors === undefined ? {} : { cursors: input.cursors }),
+        });
+        return {
+          issues: result.entries.map((entry) => ({
+            projectId: entry.projectId,
+            tracker: entry.tracker,
+            host: entry.host,
+            scope: entry.scope,
+            key: entry.key,
+            url: entry.url,
+            displayKey: entry.displayKey,
+            title: entry.title,
+            state: entry.state,
+            author: entry.author?.login ?? null,
+            assignees: entry.assignees.map((actor) => actor.login),
+            labels: entry.labels.map((label) => label.name),
+            updatedAt: entry.updatedAt,
+            commentCount: entry.commentCount,
+          })),
+          nextCursors: result.nextCursors,
+          errors: result.errors.map((error) => ({
+            projectId: error.projectId,
+            message: error.message,
+          })),
+        };
+      }),
+    ),
+=======
+  return {
+    list_issues: McpToolAccess.reads((input) =>
+      Effect.gen(function* () {
+        const { projectId } = yield* requireProjectScope(input.projectId);
+        const result = yield* issues.list({
+          projectId,
+          state: input.state ?? "open",
+          ...(input.query === undefined ? {} : { query: input.query }),
+          ...(input.limit === undefined ? {} : { limit: input.limit }),
+          cutToLimit: true,
+          ...(input.cursors === undefined ? {} : { cursors: input.cursors }),
+        });
+        return {
+          issues: result.entries.map((entry) => ({
+            projectId: entry.projectId,
+            tracker: entry.tracker,
+            host: entry.host,
+            scope: entry.scope,
+            key: entry.key,
+            url: entry.url,
+            displayKey: entry.displayKey,
+            title: entry.title,
+            state: entry.state,
+            author: entry.author?.login ?? null,
+            assignees: entry.assignees.map((actor) => actor.login),
+            labels: entry.labels.map((label) => label.name),
+            updatedAt: entry.updatedAt,
+            commentCount: entry.commentCount,
+          })),
+          nextCursors: result.nextCursors,
+          errors: [
+            ...result.errors.map((error) => ({
+              projectId: error.projectId,
+              message: error.message,
+            })),
+            ...(result.ended ?? []).map(({ projectId, host, scope }) => ({
+              projectId,
+              message: endedNote({
+                name: scope,
+                rows: "issues",
+                cursorField: Object.keys(result.nextCursors).length === 0 ? null : "nextCursors",
+                searches:
+                  result.trackers.find((tracker) => tracker.host === host)?.capabilities?.search ===
+                  true,
+                query: input.query,
+                state: input.state,
+                limit: input.limit,
+              }),
+            })),
+          ],
+        };
+      }),
+    ),
+>>>>>>> theirs
     read_issue: McpToolAccess.reads((input) =>
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
@@ -796,6 +896,11 @@ const make = Effect.gen(function* () {
             operation: "link",
             detail: `Project ${projectId} has no ${target.host} issue tracker for ${target.scope}.`,
           });
+        }
+        // The linked row already has its name, and linking again changes nothing.
+        const linked = thread.issues?.find((link) => threadIssueKeysEqual(link, target));
+        if (linked !== undefined) {
+          return { ...identityOf(target), url: target.url ?? linked.url, alreadyLinked: true };
         }
         // Reading the issue proves it exists and names it for the thread's row.
         const issue = target.issue ?? (yield* issues.linkMetadata(refOf(target)));

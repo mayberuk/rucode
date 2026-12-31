@@ -3,7 +3,7 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import type { EditorId } from "@t3tools/contracts/editor";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -261,7 +261,7 @@ it("copies a file link path over plain http, which has no async clipboard", asyn
   }
 });
 
-it.each(["link-to-thread"])("rechecks %s after a native context menu returns", async (action) => {
+it.each(["link-to-thread"])("rechecks %s after a context menu returns", async (action) => {
   using _setup = setup();
   state.pullRequests = action === "unlink-from-thread" ? [linkedPullRequest] : [];
   const command = action === "link-to-thread" ? state.link : state.unlink;

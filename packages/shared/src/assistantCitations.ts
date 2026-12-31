@@ -140,6 +140,7 @@ export function assistantCitationsToPlainText(prompt: string): string {
   });
 }
 
+<<<<<<< ours
 function escapeCitationControls(text: string): string {
   return text.replace(
     /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g,
@@ -151,6 +152,38 @@ function trimAfterCitation(text: string): string {
   const trimmed = text.trimStart();
   const lineBreak = text.slice(0, text.length - trimmed.length).lastIndexOf("\n");
   return lineBreak === -1 ? trimmed : text.slice(lineBreak + 1);
+||||||| base
+=======
+const CITATIONS_BLOCK = /<assistant_citations>\n[\s\S]*?\n<\/assistant_citations>/g;
+const QUOTED_CITATION_FIELD = /^\s*"(?:text|prefix|suffix)": "[^\n]*/gm;
+
+/**
+ * agy runs a known slash command found anywhere in the prompt, so a word joiner keeps the ones
+ * quoted in `<assistant_citations>` inert. Paths, URLs and the user's own comments stay as they are.
+ */
+export function neutralizeAssistantCitationSlashCommands(
+  prompt: string,
+  commandNames: ReadonlyArray<string>,
+): string {
+  if (!prompt.includes("<assistant_citations>")) return prompt;
+  const names = commandNames
+    .filter((name) => name.trim() !== "")
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&"))
+    .join("|");
+  if (names === "") return prompt;
+  const commandName = String.raw`(?:${names})(?![\p{L}\p{N}/-]|[._][\p{L}\p{N}])`;
+  const pathChar = String.raw`\\u003[ce]|\\u0026|[\p{L}\p{N}\p{M}!#$%()*+,\-.:;=?@[\]_{}~]`;
+  // `src/[slug]/plan` and `[slug]/plan` are paths; `</b>/goal` and `/goal,/plan` are not.
+  const parentPath = String.raw`(?<!${pathChar}|/)(?:${pathChar})*(?:(?:(?<!\\u003c)/(?!\\u003e|${commandName})(?:${pathChar})*)+(?<![(\[{])|(?<!\\)[\p{L}\p{N}][)\]}_%-]+)`;
+  // The fields are JSON, so an escape such as \n or \u003e can also precede a command.
+  const command = new RegExp(
+    String.raw`/(?=${commandName})(?<=(?:\\[nrt]|\\u003e|\\u0026|(?<![\p{L}\p{N}/.\\]|\b[a-z]:|(?<!~)~))/)(?<!${parentPath}/)`,
+    "giu",
+  );
+  return prompt.replace(CITATIONS_BLOCK, (block) =>
+    block.replace(QUOTED_CITATION_FIELD, (field) => field.replace(command, "/\u2060")),
+  );
+>>>>>>> theirs
 }
 
 export function expandAssistantCitationsForProvider(prompt: string): string {
@@ -185,6 +218,27 @@ export function expandAssistantCitationsForProvider(prompt: string): string {
   const trailing = prompt.slice(cursor);
   if (trailing.trim()) parts.push(trimAfterCitation(trailing));
   return parts.join("\n\n");
+}
+
+// Expansion escapes "<" inside the block, so a match never scans past the next tag.
+const EXPANDED_CITATIONS = /\n\n<assistant_citations>\n[^<[]*(\[[^<]*)<\/assistant_citations>/g;
+const decodeCitationComments = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Array(
+      Schema.Struct({ citation: Schema.Struct({ comment: Schema.optional(Schema.String) }) }),
+    ),
+  ),
+);
+
+/** What the user wrote in an expanded prompt: its citations keep their comments, not their quotes. */
+export function userTextOfExpandedCitations(prompt: string): string {
+  return prompt.replace(EXPANDED_CITATIONS, (source: string, data: string) =>
+    Option.match(decodeCitationComments(data), {
+      onNone: () => source,
+      onSome: (citations) =>
+        citations.map(({ citation }) => `\n\n${citation.comment ?? ""}`).join(""),
+    }),
+  );
 }
 
 export type AssistantTextSelector = {

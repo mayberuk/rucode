@@ -10,7 +10,7 @@ import type {
   OrchestrationV2Subagent,
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-i18n";
 
 import { m as mNow, useMessages } from "../../i18n/messages.ts";
@@ -67,14 +67,14 @@ export function useSubagentStop(props: {
     return null;
   }
 
+  const label =
+    props.subagent?.workflow?.name ??
+    (props.subagent !== null
+      ? resolveSubagentRowPresentation(props.subagent, false, m).title
+      : props.childShell?.title?.trim() || m(msg("Subagent")));
   const stop = async () => {
     setStopPending(stopKey, true);
     try {
-      const label =
-        props.subagent?.workflow?.name ??
-        (props.subagent !== null
-          ? resolveSubagentRowPresentation(props.subagent, false, m).title
-          : props.childShell?.title?.trim() || m(msg("Subagent")));
       const confirmed = await confirmAction({
         title: workflow ? m(msg("Stop workflow?")) : m(msg("Stop agent?")),
         message: workflow
@@ -106,6 +106,9 @@ export function useSubagentStop(props: {
   };
 
   return {
+    accessibilityTitle: workflow
+      ? m(msg`Stop workflow ${{ label }}`)
+      : m(msg`Stop agent ${{ label }}`),
     disabled: busy,
     onPress: () => {
       if (!busy) void stop();

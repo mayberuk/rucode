@@ -85,8 +85,13 @@
       "locked": true
     },
     "keepAwakeWhileAgentsWork": { "value": true, "locked": true },
+<<<<<<< ours
     "linkAddress": { "value": "https://links.example.com", "locked": true },
     "mcpGatewayEnabled": { "value": false, "locked": true },
+||||||| base
+    "mcpGatewayEnabled": { "value": false, "locked": true },
+=======
+>>>>>>> theirs
     "mcpServers": { "value": {}, "locked": true },
     "newWorktreesStartFromOrigin": { "value": true, "locked": true },
     "notesDirectory": { "value": "~/Notes", "locked": true },
@@ -117,8 +122,13 @@
     "sidebarAutoSettleOnMerge": { "value": true, "locked": true },
     "sidebarProfiles": { "value": [], "locked": true },
     "simlockDeviceHosts": { "value": [], "locked": true },
+<<<<<<< ours
     "simlockDeviceHostsEnabled": { "value": false, "locked": true },
     "slack": { "value": { "command": "mcp-gateway" }, "locked": true },
+||||||| base
+    "simlockDeviceHostsEnabled": { "value": false, "locked": true },
+=======
+>>>>>>> theirs
     "snoozeLimitedThreads": { "value": false, "locked": true },
     "snoozePresets": {
       "value": [
@@ -198,6 +208,7 @@
     "previewTunnel": false,
     "worktreeLayoutCommands": false,
     "linkedEnvironments": false,
+    "mcpGateway": false,
     "providers": {
       "allowedDrivers": [
         "codex",
@@ -209,6 +220,7 @@
         "kiro",
         "pi",
         "muse",
+        "githubCopilot",
         "acpRegistry"
       ],
       "instances": {

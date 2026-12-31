@@ -1,12 +1,10 @@
-import { useAtomValue } from "@effect/atom-react";
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-
 import { AuthSettingsWriteScope, EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import type { ProjectId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ProjectScript } from "@t3tools/contracts/project";
-import type { UnifiedSettings, ServerSettings } from "@t3tools/contracts/settings";
+import type { ServerSettings, UnifiedSettings } from "@t3tools/contracts/settings";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,
@@ -15,9 +13,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRef, useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import {
@@ -33,17 +30,17 @@ import {
   releaseClaimedRoles,
 } from "../../projectScripts";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { suggestProjectActions } from "../../state/projectActions";
 import { serverEnvironment } from "../../state/server";
 import { readEnvironmentScope } from "../../state/session";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useProjects } from "../../state/entities";
-import {
-  scriptsAfterUndo,
-  type ProjectActionSuggestionsController,
-} from "../projectActionSuggestions.logic";
 import { type NewProjectScriptInput } from "../ProjectScriptsControl";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { useAtomValue } from "@effect/atom-react";
+import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import { suggestProjectActions } from "../../state/projectActions";
+import { scriptsAfterUndo, type ProjectActionSuggestionsController } from "../projectActionSuggestions.logic";
+
 
 /** Write script settings before reconciling shortcuts in environment keybindings. */
 export function useProjectScriptEditing(input: {

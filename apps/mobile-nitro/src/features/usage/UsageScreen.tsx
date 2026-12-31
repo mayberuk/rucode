@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { toggleUsageProvider } from "@t3tools/client-runtime/state/usage";
 import { usageProgress } from "@t3tools/client-runtime/state/usage-progress";
+import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import {
@@ -34,18 +35,21 @@ import {
   useSyncExternalStore,
 } from "react";
 import { useNavigation } from "nitro-ui-navigation";
+import type { StackNavigationProp } from "nitro-ui-navigation";
 import { ListDataSource, List, type ListRenderers, Text, View } from "nitro-ui-renderer";
-
 import { type MessageResolver, useFormattingLocale, useMessages } from "../../i18n/messages.ts";
+import { useEnvironmentSymbol } from "../../state/environmentSymbol.ts";
 import { environmentPresentations } from "../../state/environments.ts";
-import { useUsage } from "../../state/usage.ts";
+import { usageAccessPendingAtom, useUsage } from "../../state/usage.ts";
+import { useWrappedUnopened } from "../../state/wrappedNotice.ts";
 import { SegmentedControl } from "../../ui/SegmentedControl.tsx";
 import { filterMenu, NavigationBar } from "../../ui/NavigationBar.tsx";
+import { Pressable } from "../../ui/Pressable.tsx";
+import type { UsageRoutes } from "../../routes.ts";
 import { useTheme } from "../../ui/theme.ts";
-import { useRefreshAccounts } from "../../state/accounts.ts";
 import { ProviderIcon } from "../modelPicker/ProviderIcon.tsx";
-import { UsageAccounts } from "./UsageAccounts.tsx";
 import { ManageUsage, selectPresentations, useRefreshLimits } from "./UsageLimits.tsx";
+import { UsageAccessCard } from "./UsageAccessCard.tsx";
 import { buildChartDays, type UsageChartMetric } from "./usageChartData.ts";
 import { UsageDailyChart } from "./UsageDailyChart.tsx";
 import { useProviderColors, useUsageMixColors } from "./usageColors.ts";
@@ -53,6 +57,9 @@ import { toggleUsageEnvironment } from "./usageEnvironmentSelection.ts";
 import { PROVIDER_LABEL, PROVIDER_ORDER } from "./usageProviders.ts";
 import { useListBottomPadding } from "../../ui/bottomInsets.ts";
 import { useSafeArea } from "../../ui/safeArea.ts";
+import { useRefreshAccounts } from "../../state/accounts.ts";
+import { UsageAccounts } from "./UsageAccounts.tsx";
+
 
 type UsageView = UsageChartMetric | "accounts";
 const TOKENS_LABEL = msg({ context: "usage view tab" })`Tokens`;
@@ -97,6 +104,8 @@ function useIsFocused(): boolean {
 
 export function UsageScreen() {
   const theme = useTheme();
+  const navigation = useNavigation<StackNavigationProp<UsageRoutes>>();
+  const isWrappedUnopened = useWrappedUnopened();
   const m = useMessages();
   const windowOptions = WINDOW_OPTIONS.map((option) => ({ ...option, label: m(option.label) }));
   const insets = useSafeArea("left", "right");
@@ -106,11 +115,27 @@ export function UsageScreen() {
     readonly days: number;
     readonly window: ReturnType<typeof makeWindow>;
   } | null>(null);
+<<<<<<< ours
   const showingAccounts = view === "accounts";
+||||||| base
+  const showingLimits = view === "limits";
+=======
+  const showingLimits = view === "limits";
+  const accessPending = useAtomValue(usageAccessPendingAtom);
+  const loadsUsage = !showingLimits || accessPending;
+>>>>>>> theirs
   const resolvedWindowSelection =
+<<<<<<< ours
     !showingAccounts && windowSelection === null
       ? { days: 30, window: makeWindow(30) }
       : windowSelection;
+||||||| base
+    !showingLimits && windowSelection === null
+      ? { days: 30, window: makeWindow(30) }
+      : windowSelection;
+=======
+    loadsUsage && windowSelection === null ? { days: 30, window: makeWindow(30) } : windowSelection;
+>>>>>>> theirs
   const windowDays = resolvedWindowSelection?.days ?? 30;
   const window = resolvedWindowSelection?.window ?? null;
   const isPast24Hours = windowDays === 1;
@@ -123,7 +148,21 @@ export function UsageScreen() {
     window,
     selectedEnvironmentIds,
     hiddenProviders,
+<<<<<<< ours
     !showingAccounts,
+||||||| base
+    !showingLimits,
+=======
+    loadsUsage,
+  );
+  const accessPrompts: UsageAccessPrompt[] = selectedEnvironments.flatMap((environment) =>
+    environment.accessRequests.map(({ instanceId, driver }) => ({
+      environmentId: environment.environmentId,
+      environmentLabel: environment.label,
+      instanceId,
+      driver,
+    })),
+>>>>>>> theirs
   );
   const isFocused = useIsFocused();
   const limits = useRefreshLimits(selectedEnvironmentIds, isFocused && showingAccounts);
@@ -201,6 +240,7 @@ export function UsageScreen() {
       id === null ? null : toggleUsageEnvironment(selected, environments, id),
     );
 
+  const symbolOf = useEnvironmentSymbol();
   const environmentFilter = {
     items: [
       {
@@ -212,8 +252,9 @@ export function UsageScreen() {
       ...environments.map((environment) => ({
         id: `environment:${environment.environmentId}`,
         title: environment.label,
+        systemImage: symbolOf(environment.environmentId),
         group: m(msg("Environments")),
-        on: selectedEnvironmentIds?.has(environment.environmentId) ?? false,
+        on: selectedEnvironmentIds?.has(environment.environmentId) ?? true,
       })),
     ],
     select: (id: string) => {
@@ -260,6 +301,50 @@ export function UsageScreen() {
       </Text>,
     );
 
+  add(
+    "wrapped",
+    <View layout={{ paddingBottom: 12 }}>
+      <Pressable
+        onPress={() => navigation.navigate("Wrapped")}
+        layout={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+          paddingLeft: 16,
+          paddingRight: 16,
+          paddingTop: 14,
+          paddingBottom: 14,
+          gap: 12,
+        }}
+        style={{
+          background: theme.groupedCard,
+          cornerRadius: 24,
+          cornerCurve: "continuous",
+        }}
+      >
+        <View layout={{ flex: 1, gap: 2 }}>
+          <View layout={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text fontSize={12} fontWeight="semibold" color={theme.primaryText}>
+              {m(msg("Wrapped 2026"))}
+            </Text>
+            {isWrappedUnopened ? (
+              <View
+                layout={{ width: 8, height: 8 }}
+                style={{ background: theme.primary, cornerRadius: 4 }}
+              />
+            ) : null}
+          </View>
+          <Text fontSize={15} fontWeight="medium" color={theme.foreground}>
+            {m(msg("See your year across connected machines"))}
+          </Text>
+        </View>
+        <Text fontSize={14} fontWeight="medium" color={theme.tertiary}>
+          ›
+        </Text>
+      </Pressable>
+    </View>,
+  );
+
   const viewBlock = useMemo(
     () => (
       <SegmentedControl
@@ -278,6 +363,7 @@ export function UsageScreen() {
 
   add("view", viewBlock);
 
+<<<<<<< ours
   if (showingAccounts) {
     add(
       "accounts",
@@ -287,6 +373,15 @@ export function UsageScreen() {
         selectedEnvironmentIds={selectedEnvironmentIds}
       />,
     );
+||||||| base
+  if (showingLimits) {
+    for (const block of limitBlocks) blocks.push(block);
+=======
+  if (accessPrompts.length > 0) {
+    add("access", <UsageAccessCard prompts={accessPrompts} />, JSON.stringify(accessPrompts));
+  } else if (showingLimits) {
+    for (const block of limitBlocks) blocks.push(block);
+>>>>>>> theirs
   } else if (window !== null) {
     add(
       "window",

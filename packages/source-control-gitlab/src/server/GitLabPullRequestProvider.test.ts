@@ -120,7 +120,7 @@ it.effect.each(["merge"] as const)(
       yield* provider.searchRepositoryAuthors(reference);
       yield* provider.runAction({ ...reference, action });
 
-      expect(readHosts).toEqual(Array(action === "merge" ? 14 : 13).fill(selectedHost));
+      expect(readHosts).toEqual(Array(action === "merge" ? 15 : 13).fill(selectedHost));
       expect({ url: detail.url, mutatedHosts: mergedHosts }).toEqual({
         url: `https://${selectedHost}/acme/web/-/merge_requests/7`,
         mutatedHosts: [selectedHost],
@@ -626,7 +626,11 @@ describe("merge request reads", () => {
 
       expect(yield* Effect.result(provider.getChangeRequest(reference))).toMatchObject({
         _tag: "Failure",
-        failure: { operation: "getChangeRequest", reason: "not-found" },
+        failure: {
+          operation: "getChangeRequest",
+          reason: "not-found",
+          detail: "GitLab project or resource not found.",
+        },
       });
     }),
   );

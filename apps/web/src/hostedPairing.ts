@@ -80,6 +80,7 @@ export function hasHostedPairingRequest(url: URL = new URL(window.location.href)
   return readHostedPairingRequest(url) !== null;
 }
 
+<<<<<<< ours
 export function buildHostedPairingUrl(input: {
   readonly host: string;
   readonly token: string;
@@ -96,6 +97,25 @@ export function buildHostedPairingUrl(input: {
   return setPairingTokenOnUrl(url, input.token).toString();
 }
 
+||||||| base
+export function buildHostedPairingUrl(input: {
+  readonly host: string;
+  readonly token: string;
+  readonly label?: string | null;
+}): string {
+  const url = new URL("/pair", configuredHostedAppUrl());
+  url.searchParams.set("host", input.host);
+
+  const label = input.label?.trim();
+  if (label) {
+    url.searchParams.set("label", label);
+  }
+
+  return setPairingTokenOnUrl(url, input.token).toString();
+}
+
+=======
+>>>>>>> theirs
 export function buildHostedChannelSelectionUrl(input: {
   readonly channel: HostedAppChannel;
 }): string {

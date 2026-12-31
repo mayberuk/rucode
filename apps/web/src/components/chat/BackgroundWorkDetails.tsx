@@ -5,8 +5,6 @@ import { commandDisplayText } from "@t3tools/client-runtime/work-log/command-lab
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2PendingBackgroundTask } from "@t3tools/contracts/orchestrationV2";
-import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
-import { codexRunThreadId, parseCodexExecCommand } from "@t3tools/shared/codexExecRun";
 import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,
@@ -14,7 +12,6 @@ import {
 import * as DateTime from "effect/DateTime";
 import { T, useGT, useMessages } from "gt-react";
 import { useId, useState, type ComponentProps } from "react";
-
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
@@ -24,13 +21,16 @@ import { useEnvironmentQuery } from "../../state/query";
 import { InlineButton } from "../ui/button";
 import { BackgroundWorkStatus } from "./AgentElapsed";
 import { CommandOutputPanel, useCommandOutputStreaming } from "./CommandOutputPanel";
-import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ShellCommandBlock } from "./ShellCommandBlock";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { useThreadNowDisclosure } from "./ThreadNow";
 import { threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { SubagentTurnItemLink } from "./V2LifecycleRow";
 import { WatchedPullRequests } from "./WatchedPullRequests";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { codexRunThreadId, parseCodexExecCommand } from "@t3tools/shared/codexExecRun";
+import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
+
 
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 
@@ -460,6 +460,7 @@ function BackgroundWorkDetailsContent(
                 other.every((row) => row.task.kind === "command") ? gt`Commands` : gt`Tasks`
               }
             >
+<<<<<<< ours
               {other.map((section, index) => (
                 <BackgroundWorkBranchRow
                   key={section.task.taskId}
@@ -471,6 +472,48 @@ function BackgroundWorkDetailsContent(
                     section={section}
                     outputSize={props.tasks.length > 1 ? "compact" : "full"}
                     onOpenThread={props.onOpenThread}
+||||||| base
+              {other.map(({ task, title, command, commandAsTitle, outputItemId, item }, index) => {
+                const isLast = index === other.length - 1 && watches.length === 0;
+                const waiting = item?.status === "waiting" || backgroundWorkHoldsCompletion([task]);
+                const status = (
+                  <BackgroundWorkStatus
+                    label={
+                      waiting
+                        ? gt({ context: "status of background work" })`Waiting`
+                        : gt({ context: "status of background work" })`Running`
+                    }
+                    timing={
+                      item?.startedAt
+                        ? {
+                            status: waiting && item.status === "running" ? "waiting" : item.status,
+                            startedAt: DateTime.formatIso(item.startedAt),
+                            completedAt: null,
+                          }
+                        : null
+                    }
+=======
+              {other.map(({ task, title, command, commandAsTitle, outputItemId, item }, index) => {
+                const isLast = index === other.length - 1 && watches.length === 0;
+                const waiting = item?.status === "waiting" || backgroundWorkHoldsCompletion([task]);
+                const status = (
+                  <BackgroundWorkStatus
+                    environmentId={props.environmentId}
+                    label={
+                      waiting
+                        ? gt({ context: "status of background work" })`Waiting`
+                        : gt({ context: "status of background work" })`Running`
+                    }
+                    timing={
+                      item?.startedAt
+                        ? {
+                            status: waiting && item.status === "running" ? "waiting" : item.status,
+                            startedAt: DateTime.formatIso(item.startedAt),
+                            completedAt: null,
+                          }
+                        : null
+                    }
+>>>>>>> theirs
                   />
                 </BackgroundWorkBranchRow>
               ))}

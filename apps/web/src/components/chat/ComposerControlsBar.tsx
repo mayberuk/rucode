@@ -1,3 +1,5 @@
+import { useLayoutEffect } from "react";
+import { type StoreApi, useStore } from "zustand";
 import type { ChatComposerProps } from "./ChatComposer";
 import type { PromptUltrathink } from "./TraitsPicker";
 import type { ProviderInstanceEntry } from "../../providerInstances";
@@ -5,8 +7,6 @@ import { type AppModelOption } from "../../modelSelection";
 import { useGT, useMessages } from "gt-react";
 import { CircleAlertIcon } from "lucide-react";
 import { CompactComposerControlsMenu } from "./CompactComposerControlsMenu";
-import { ComposerAccountMenu, type ComposerAccount } from "./ComposerAccountMenu";
-import { ComposerAccountChip, type ComposerAccount as LegacyAccount } from "./ComposerAccountChip";
 import { ComposerControl } from "./ComposerControl";
 import {
   ComposerFooterModeControls,
@@ -14,7 +14,6 @@ import {
   type RuntimeModeOption,
 } from "./ComposerFooterControls";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { isJarvisThread } from "@t3tools/contracts/jarvis";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -31,6 +30,9 @@ import {
 } from "./ComposerModelEffort";
 import type { useComposerProviderModel } from "./useComposerProviderModel";
 import { resolveComposerControlsOwnership } from "./composerControlsOwnership";
+import { ComposerAccountMenu, type ComposerAccount } from "./ComposerAccountMenu";
+import { ComposerAccountChip, type ComposerAccount as LegacyAccount } from "./ComposerAccountChip";
+import { isJarvisThread } from "@t3tools/contracts/jarvis";
 import { useThreadShell } from "../../state/entities";
 
 /**
@@ -85,8 +87,7 @@ export function ComposerControlsBar(props: {
   keybindings: ChatComposerProps["keybindings"];
   modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<AppModelOption>>;
   terminalOpen: boolean;
-  modelPickerOpen: boolean;
-  onModelPickerOpenChange: (open: boolean) => void;
+  modelPickerOpen: StoreApi<boolean>;
   modelPickerIconClassName: string | undefined;
   getModelDisabledReason: ChatComposerProps["getModelDisabledReason"];
   /** Only the model and effort: no permissions, account or overflow. */
@@ -135,12 +136,20 @@ export function ComposerControlsBar(props: {
     modelOptionsByInstance,
     terminalOpen,
     modelPickerOpen,
-    onModelPickerOpenChange,
     modelPickerIconClassName,
     getModelDisabledReason,
     modelOnly = false,
   } = props;
+<<<<<<< ours
   const isJarvis = isJarvisThread({ tags: useThreadShell(routeThreadRef)?.source.tags });
+||||||| base
+=======
+  const pickerOpen = useStore(modelPickerOpen);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dismiss the portaled menu before hidden composer controls paint
+  useLayoutEffect(() => {
+    if (composerControlsHidden && pickerOpen) modelPickerOpen.setState(false);
+  }, [composerControlsHidden, pickerOpen, modelPickerOpen]);
+>>>>>>> theirs
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const pooled = props.account && "menu" in props.account ? props.account : null;
   const account =
@@ -269,7 +278,7 @@ export function ComposerControlsBar(props: {
         />
       }
       terminalOpen={terminalOpen}
-      open={modelPickerOpen}
+      open={pickerOpen && !composerControlsHidden}
       instanceIndicatorBackground={
         composerControlsCollapsed
           ? "color-mix(in srgb, var(--chat-composer-glass-surface) var(--glass-opacity), transparent)"
@@ -278,7 +287,7 @@ export function ComposerControlsBar(props: {
       {...(modelPickerIconClassName
         ? { activeProviderIconClassName: modelPickerIconClassName }
         : {})}
-      onOpenChange={onModelPickerOpenChange}
+      onOpenChange={modelPickerOpen.setState}
       getModelDisabledReason={getModelDisabledReason}
       onOpenProviderSetup={onOpenProviderSetup}
       {...(onAddProvider ? { onAddProvider } : {})}

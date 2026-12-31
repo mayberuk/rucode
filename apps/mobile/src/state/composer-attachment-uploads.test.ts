@@ -196,7 +196,7 @@ import {
   composerAttachmentUploadKey,
 } from "../lib/composerAttachmentUploadQueue";
 import type { DraftComposerAttachment } from "../lib/composerImages";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "./atom-registry";
 import {
   composerAttachmentUploadRequests,
@@ -400,7 +400,9 @@ it.each(["http", "permission"] as const)(
     const queue = worker();
     await queue.settled();
     expect(composerAttachmentUploadBlockReason(sendInput())).toBe(
-      "Retry or remove the failed attachment",
+      failure === "http"
+        ? `Upload failed for '${image.name}' (503).`
+        : "This connection cannot upload attachments.",
     );
     expect([...native.server.values()]).toEqual([]);
   },

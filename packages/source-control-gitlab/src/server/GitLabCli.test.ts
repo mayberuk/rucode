@@ -3,17 +3,18 @@ import { assert, it, afterEach, expect, vi } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
-import * as PlatformError from "effect/PlatformError";
-import { ChildProcessSpawner } from "effect/process";
-
-import { DEFAULT_SERVER_SETTINGS, ServerSettingsError } from "@t3tools/contracts/settings";
-import { VcsProcessSpawnError } from "@t3tools/contracts/vcs";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
+import type * as SourceControlHost from "@t3tools/source-control-core/server/SourceControlHost";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as GitLabCli from "./GitLabCli.ts";
+import * as GitLabIssueTracker from "./GitLabIssueTracker.ts";
+import * as Logger from "effect/Logger";
+import * as PlatformError from "effect/PlatformError";
+import { DEFAULT_SERVER_SETTINGS, ServerSettingsError } from "@t3tools/contracts/settings";
+import { VcsProcessSpawnError } from "@t3tools/contracts/vcs";
+
 
 const mockedRun = vi.fn<SourceControlHost.SourceControlHost["Service"]["process"]["run"]>();
 const layer = it.layer(
@@ -65,7 +66,7 @@ layer("GitLabCli.layer", (it) => {
       const glab = yield* GitLabCli.GitLabCli;
       const result = yield* glab.getMergeRequest({
         cwd: "/repo",
-        reference: "42",
+        reference: "#42\u00a0",
       });
 
       assert.deepStrictEqual(result, {
@@ -104,6 +105,13 @@ layer("GitLabCli.layer", (it) => {
       );
       assert.strictEqual(classifyFailure?.("glab: 404 Project Not Found (HTTP 404)"), "not-found");
       assert.strictEqual(classifyFailure?.("glab: HTTP 404"), "not-found");
+      // GitLab's REST and GraphQL search limits, as glab prints them: neither names HTTP 429.
+      for (const refusal of [
+        "glab: map[message:map[error:This endpoint has been requested too many times. Try again later.]]",
+        "glab: This endpoint has been requested with the search argument too many times. Try again later.",
+      ]) {
+        assert.strictEqual(classifyFailure?.(refusal), "rate-limited");
+      }
       assert.strictEqual(
         classifyFailure?.(
           'Get "https://127.0.0.1:1/api/v4/projects/team404%2Frepo/merge_requests/404": dial tcp 127.0.0.1:1: connect: connection refused',
@@ -124,7 +132,7 @@ layer("GitLabCli.layer", (it) => {
       mockedRun.mockReturnValueOnce(Effect.succeed(processOutput("{}")));
 
       const glab = yield* GitLabCli.GitLabCli;
-      yield* glab.createMergeRequest({
+      const created = yield* glab.createMergeRequest({
         cwd: "/repo",
         baseBranch: "main",
         headSelector: "feature/mr",
@@ -132,6 +140,7 @@ layer("GitLabCli.layer", (it) => {
         bodyFile,
       });
 
+      assert.isUndefined(created);
       const call = mockedRun.mock.calls.at(-1)?.[0];
       expect(call?.args.join(" ")).not.toContain(bodyFile);
       expect(call?.args).toContain("description=@-");
@@ -369,6 +378,7 @@ layer("GitLabCli.layer", (it) => {
       }),
   );
 
+<<<<<<< ours
   const testHost = (saved: Record<string, string> = {}) =>
     TestSourceControlHost.layer({
       settings: { ...DEFAULT_SERVER_SETTINGS, sourceControlHosts: { gitlab: saved } },
@@ -526,6 +536,48 @@ layer("GitLabCli.layer", (it) => {
       assert.deepStrictEqual(spawned(), [command]);
       assert.strictEqual(error._tag, "GitLabCliUnavailableError");
       assert.deepInclude(error, { command: "glab", cause });
+||||||| base
+=======
+  it.effect.each([
+    { saved: "with and without its port", exactToken: "exact", host: "gitlab.example.com:8080" },
+    { saved: "without its port", exactToken: "", host: "gitlab.example.com" },
+  ])("uses the login saved $saved and withholds the default host's token", ({ exactToken, host }) =>
+    Effect.gen(function* () {
+      const environments: Array<unknown> = [];
+      const config = JSON.stringify({
+        hosts: {
+          "gitlab.example.com:8080": { token: exactToken },
+          "gitlab.example.com": { token: "portless", api_host: "gitlab.example.com:8080" },
+        },
+      });
+      const cli = yield* GitLabCli.make.pipe(
+        Effect.provide(
+          Layer.merge(
+            TestSourceControlHost.layer({
+              process: {
+                run: (input) => {
+                  environments.push(input.env);
+                  return Effect.succeed(processOutput(JSON.stringify({ username: "octocat" })));
+                },
+              },
+            }),
+            FileSystem.layerNoop({ readFileString: () => Effect.succeed(config) }),
+          ),
+        ),
+        Effect.provideService(HostProcess.Environment, {
+          GITLAB_HOST: "gitlab.example.com",
+          GITLAB_TOKEN: "default-host-token",
+        }),
+      );
+      const tracker = yield* GitLabIssueTracker.make.pipe(
+        Effect.provideService(GitLabCli.GitLabCli, cli),
+      );
+      yield* tracker.getViewer({ cwd: "/repo", host: "gitlab.example.com:8080" });
+
+      assert.deepStrictEqual(environments, [
+        { GITLAB_HOST: host, GITLAB_TOKEN: "", GITLAB_ACCESS_TOKEN: "", OAUTH_TOKEN: "" },
+      ]);
+>>>>>>> theirs
     }),
   );
 });

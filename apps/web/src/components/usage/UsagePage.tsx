@@ -3,30 +3,26 @@ import { usesChatGptSharing } from "@t3tools/shared/usageLimits";
 import { RefreshIcon } from "~/components/ui/refresh-icon";
 import { useAtomValue } from "@effect/atom-react";
 import type { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
-import { useNavigate } from "@tanstack/react-router";
-import { AccountKey } from "@t3tools/contracts/accounts";
+import * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { UsageProviderKind } from "@t3tools/contracts/usage";
-import { ChevronDownIcon, CircleAlertIcon, SlidersHorizontalIcon } from "lucide-react";
+import { CircleAlertIcon, ChevronDownIcon, SlidersHorizontalIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, plural, part } from "gt-react";
 import { Fragment, useEffect, useEffectEvent, useRef, useState } from "react";
-import * as DateTime from "effect/DateTime";
 import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { environmentIdsKey, refreshUsageLimits } from "@t3tools/client-runtime/state/usage";
-
+import { cn } from "../../lib/utils";
 import {
   handleHighlightedPinKeyDown,
   isPinnedSectionBoundary,
   useSetEnvironmentPinned,
 } from "../../hooks/useEnvironmentPin";
 import { useOrderWhileOpen } from "../../hooks/useOrderWhileOpen";
-import { environmentCatalog } from "../../connection/catalog";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { resolveHour12 } from "../../timestampFormat";
-import { cn } from "../../lib/utils";
-import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentPresentations } from "../../state/presentation";
 import { primaryServerKeybindingsAtom, serverEnvironment } from "../../state/server";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -34,12 +30,11 @@ import { isModelPickerOpen } from "../../modelPickerVisibility";
 import { shortcutLabelForCommand } from "../../keybindings";
 import type { EnvironmentUsageStatus } from "@t3tools/client-runtime/state/usage-selection";
 import { useUsage } from "../../state/usage";
-import { environmentSession } from "../../state/session";
-import { refreshAccountReads, refreshUsageRead, useUsageLedger } from "../../state/usageInsights";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { formatDateTimeShort, formatDayShort, makeWindow } from "@t3tools/shared/usageFormat";
 import { Button, InlineButton } from "../ui/button";
 import { ProjectPinButton } from "../ProjectPinButton";
+import { isLayerOpenAboveAppModal } from "../chat/composerFocusRedirect";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import {
   Menu,
@@ -60,32 +55,29 @@ import {
   WorkspaceBreadcrumbText,
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
-import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
-import { UsageDetailBreadcrumb, UsageDetailView } from "./UsageDetailView";
-import { UsageAccountsView, type AccountsFrame } from "./UsageAccountsView";
-import { UsageAccountSwitches } from "./UsageRecentSwitches";
+import type { UsageAccessPrompt } from "@t3tools/client-runtime/state/usage-access";
+import { UsageAccessQuestion } from "./UsageAccessDialog";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
-import { parseUsageItemRef, type UsageView } from "./usageSearch";
 import { METRIC_OPTIONS, WINDOW_OPTIONS, resolveUsageShortcut } from "./usageShortcuts";
-import {
-  fixedWindowQueries,
-  ledgerQuery,
-  ledgerWindow,
-  type LedgerWindow,
-  type SelectedEnvironment,
-} from "./usageSpend.logic";
-import {
-  UnreadableEnvironments,
-  UsageSpendView,
-  useUsageSearch,
-  type SpendFrame,
-} from "./UsageSpendView";
 import { PROVIDER_ORDER, PROVIDER_PRESENTATION } from "./usageProviders";
 import {
   readUsagePagePreferences,
   saveUsagePagePreferences,
   type UsagePagePreferences,
 } from "./usagePagePreferences";
+import { useNavigate } from "@tanstack/react-router";
+import { AccountKey } from "@t3tools/contracts/accounts";
+import * as DateTime from "effect/DateTime";
+import { environmentCatalog } from "../../connection/catalog";
+import { environmentSession } from "../../state/session";
+import { refreshAccountReads, refreshUsageRead, useUsageLedger } from "../../state/usageInsights";
+import { UsageDetailBreadcrumb, UsageDetailView } from "./UsageDetailView";
+import { UsageAccountsView, type AccountsFrame } from "./UsageAccountsView";
+import { UsageAccountSwitches } from "./UsageRecentSwitches";
+import { parseUsageItemRef, type UsageView } from "./usageSearch";
+import { fixedWindowQueries, ledgerQuery, ledgerWindow, type LedgerWindow, type SelectedEnvironment } from "./usageSpend.logic";
+import { UnreadableEnvironments, UsageSpendView, useUsageSearch, type SpendFrame } from "./UsageSpendView";
+
 
 function isUsageView(value: string | null | undefined): value is UsageView {
   return METRIC_OPTIONS.some((option) => option.value === value);
@@ -313,6 +305,7 @@ export function UsagePage() {
       return;
 
     const command = resolveUsageShortcut(event, keybindings);
+    if (command === null || isLayerOpenAboveAppModal()) return;
     if (command === "usage.open") {
       event.preventDefault();
       event.stopPropagation();
@@ -321,12 +314,26 @@ export function UsagePage() {
     }
     const viewOption = METRIC_OPTIONS.find((option) => option.command === command);
     const periodOption = WINDOW_OPTIONS.find((option) => option.command === command);
+<<<<<<< ours
     if (!viewOption && !periodOption) return;
+||||||| base
+    if (!metricOption && !periodOption) return;
+=======
+    if (!metricOption && (!periodOption || showingLimits)) return;
+>>>>>>> theirs
 
     event.preventDefault();
     event.stopPropagation();
+<<<<<<< ours
     if (viewOption) selectView(viewOption.value);
     if (periodOption && !showingLimits) selectWindow(periodOption.days);
+||||||| base
+    if (metricOption) selectMetric(metricOption.value);
+    if (periodOption && !showingLimits) selectWindow(periodOption.days);
+=======
+    if (metricOption) selectMetric(metricOption.value);
+    if (periodOption) selectWindow(periodOption.days);
+>>>>>>> theirs
   });
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window capture keydown listener for usage view, period, and close shortcuts

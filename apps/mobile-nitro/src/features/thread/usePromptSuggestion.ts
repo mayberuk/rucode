@@ -6,7 +6,8 @@ import type {
   OrchestrationV2PromptSuggestion,
   OrchestrationV2Run,
 } from "@t3tools/contracts/orchestrationV2";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { environmentPresentations } from "../../state/environments.ts";
 import { orchestrationEnvironment } from "../../state/orchestration.ts";

@@ -4,8 +4,8 @@ import { translatableError } from "../errors/translatable.ts";
 import {
   type LiveCloudSpeechProvider,
   SPEECH_STREAM_MAX_CHUNK_BYTES,
-  type SpeechAudioEncoding,
   SpeechStreamEvent,
+  type SpeechAudioEncoding,
   type SpeechStreamText,
   type SpeechTranscriptionOptions,
 } from "@t3tools/contracts/speech";

@@ -3,19 +3,8 @@ import {
   type AssistantCitation,
 } from "@t3tools/contracts/assistantCitations";
 import { T, useGT, Var } from "gt-react";
-import { Trash2Icon } from "lucide-react";
-import {
-  use,
-  useEffect,
-  useId,
-  useImperativeHandle,
-  useRef,
-  useState,
-  type Ref,
-  type RefObject,
-} from "react";
+import { use, useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject, useId } from "react";
 import { flushSync } from "react-dom";
-
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { isMacPlatform } from "~/lib/utils";
 import type { VoiceInputPersistentDraft } from "~/speech/useEnvironmentSpeechInput";
@@ -25,16 +14,15 @@ import {
   useTextFieldSpeech,
 } from "~/speech/useTextFieldSpeech";
 import { textDirection } from "~/textDirection";
-
 import { ComposerContextActionsContext } from "../composerContextActions";
 import { Button } from "../ui/button";
-import { Kbd } from "../ui/kbd";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import {
-  assistantCitationCommentChanged,
-  resolveAssistantCitationCommentDismissal,
-} from "./assistantCitationCommentDismissal";
+import { assistantCitationCommentChanged, resolveAssistantCitationCommentDismissal } from "./assistantCitationCommentDismissal";
 import { ComposerDictationLevel } from "./ComposerSpeechButton";
+import { Trash2Icon } from "lucide-react";
+import { Kbd } from "../ui/kbd";
+
+
 
 /** Lets the popover settle the editor's draft when the popover itself is dismissed. */
 export type AssistantCitationCommentEditorHandle = {
@@ -199,8 +187,17 @@ export function AssistantCitationCommentEditor({
         if (event.nativeEvent.isComposing || event.keyCode === 229) return;
         if (event.key === "Escape") {
           event.preventDefault();
+<<<<<<< ours
           if (heldComment && event.repeat) return;
           if (confirmingDiscard && !heldComment) keepEditing();
+||||||| base
+          if (confirmingDiscard) keepEditing();
+=======
+          if (event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) {
+            return;
+          }
+          if (confirmingDiscard) keepEditing();
+>>>>>>> theirs
           else if (speech.state.phase !== "idle") speech.cancel();
           else cancel();
         }
@@ -244,6 +241,7 @@ export function AssistantCitationCommentEditor({
               event.keyCode !== 229
             ) {
               event.preventDefault();
+              if (event.repeat) return;
               if (event.metaKey || event.ctrlKey) {
                 submit(onSubmitAndSend);
               } else {
@@ -269,7 +267,25 @@ export function AssistantCitationCommentEditor({
               aria-label={gt`Quick starters`}
               className="mb-2 flex flex-wrap gap-1.5"
             >
+<<<<<<< ours
               {starters.map(({ label, text }) => (
+||||||| base
+              <T>Cancel</T>
+            </Button>
+            <SharedTooltipTrigger
+              disabled={commentTooLong}
+              label={gt`Save to composer (${{ shortcut: saveShortcut }})`}
+              render={
+=======
+              <T>Cancel</T>
+            </Button>
+            <SharedTooltipTrigger
+              disabled={commentTooLong}
+              label={gt`Save to composer (${{ shortcut: saveShortcut }})`}
+              // Above, it would cover the comment: Save can open under the pointer that clicked Cite.
+              side="bottom"
+              render={
+>>>>>>> theirs
                 <Button
                   key={label}
                   size="xs-pill"
@@ -361,8 +377,15 @@ export function AssistantCitationCommentEditor({
                 <T>Cancel</T>
               </Button>
               <SharedTooltipTrigger
+<<<<<<< ours
                 disabled={commentTooLong}
                 label={gt`Save to composer (${{ shortcut: saveShortcut }})`}
+||||||| base
+                label={gt`Save and send (${{ shortcut: sendShortcut }})`}
+=======
+                label={gt`Save and send (${{ shortcut: sendShortcut }})`}
+                side="bottom"
+>>>>>>> theirs
                 render={
                   <Button
                     size="xs"

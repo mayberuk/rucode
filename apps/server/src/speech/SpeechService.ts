@@ -776,8 +776,7 @@ const make = Effect.gen(function* () {
               catch: (cause) => speechError("model preparation", cause),
             });
             const vadPath = yield* silenceModelPath(loaded, options, false);
-            const dictionary = normalizeSpeechCustomWords(options.speechCustomWords);
-            const customWords = dictionary.map(({ term }) => term);
+            const customWords = normalizeSpeechCustomWords(options.speechCustomWords).terms;
             const recognitionWords = speechRecognitionWords(options.speechHints, customWords);
             // The vocabulary capability guarantees plain transcription, not translation.
             const vocabularyFor = (inference: LoadedModel) =>
@@ -833,7 +832,7 @@ const make = Effect.gen(function* () {
             );
             const correct = makeSpeechTextCorrector(
               vocabularyFor(inference).length > 0 ? [] : customWords,
-              dictionary,
+              options.speechCustomWords,
             );
             return yield* finalizeTranscript(
               correct(result.text),
@@ -912,8 +911,7 @@ const make = Effect.gen(function* () {
     const definition = selectedModel(settings);
     if (downloading?.modelId === definition.id) return yield* new SpeechBusyError({ operation });
     const language = effectiveSpeechLanguage(definition, options.speechLanguage);
-    const dictionary = normalizeSpeechCustomWords(options.speechCustomWords);
-    const customWords = dictionary.map(({ term }) => term);
+    const customWords = normalizeSpeechCustomWords(options.speechCustomWords).terms;
     const recognitionWords = speechRecognitionWords(options.speechHints, customWords);
     let correct: (text: string) => string = (text) => text;
     const [modelPath, installedVadPath] = yield* Effect.all(
@@ -939,6 +937,7 @@ const make = Effect.gen(function* () {
       translateToEnglish =
         options.speechTranslateToEnglish &&
         !streamModel.supportsStreaming &&
+        definition.supportsTranslation &&
         streamModel.supportsTranslation &&
         language !== "en";
       const vocabulary =
@@ -953,7 +952,7 @@ const make = Effect.gen(function* () {
         ...(vocabulary ? { vocabulary } : {}),
       };
       await streamModel.begin(nativeOptions, options.speechSilenceFiltering, vadPath);
-      correct = makeSpeechTextCorrector(vocabulary ? [] : customWords, dictionary);
+      correct = makeSpeechTextCorrector(vocabulary ? [] : customWords, options.speechCustomWords);
       started = true;
     };
     // Audio already fed is kept only for the final pass or while a CPU restart is still possible.

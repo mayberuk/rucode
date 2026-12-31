@@ -1,11 +1,11 @@
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
-
 import type { OrchestrationProjectShell } from "./orchestrationProject.ts";
 import type {
   OrchestrationV2AppThreadLineage,
   OrchestrationV2ThreadShell,
 } from "./orchestrationV2.ts";
+
 
 /**
  * Opt-in v1 shell wire compaction: omits documented default/derived fields and interns repeated
@@ -78,6 +78,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   handoffLeftOut: "keep",
   workflowRun: "keep",
   handoff: "keep",
+  movedFrom: "keep",
   latestRunId: "null",
   latestRunRequestedAt: "null",
   latestRunStartedAt: "null",
@@ -86,6 +87,7 @@ export const THREAD_SHELL_WIRE_POLICY = {
   latestRunBackgroundWake: { default: false },
   latestRunQuietWake: { default: false },
   latestRunQuiet: { default: false },
+  latestRunPermissionDenied: { default: false },
   activeRunId: "null",
   activityRunStartedAt: "null",
   activityRunStatus: "null",
@@ -133,12 +135,17 @@ export const THREAD_SHELL_WIRE_POLICY = {
   tags: "keep",
   group: "keep",
   toolOverrides: "keep",
+<<<<<<< ours
   accountMode: "keep",
   accountChoice: "keep",
   accountChoiceAt: "keep",
   accountPool: "keep",
   acceptedCrossings: "keep",
   accountWait: "keep",
+||||||| base
+=======
+  lastResultAt: "null",
+>>>>>>> theirs
   lastVisitedAt: "null",
   opens: "null",
   titleRegeneration: "null",

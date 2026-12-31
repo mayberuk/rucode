@@ -13,14 +13,38 @@ import { cn } from "../../lib/utils";
 import { Popover, PopoverPopup, PopoverCreateHandle } from "../ui/popover";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
 import { useChatCanvas } from "./ChatCanvasContext";
-import {
-  THREAD_DETAILS_CARD_GAP,
-  fittingThreadDetailsHeight,
-  resolveThreadDetailsCardDensity,
-} from "./threadDetailsCardLayout";
+import { THREAD_DETAILS_CARD_GAP, resolveThreadDetailsCardDensity, fittingThreadDetailsHeight } from "./threadDetailsCardLayout";
 import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
+
+// Environment and workspace stay visible at compact density so they remain reachable by scrolling
+// without pushing previously compact cards into essential density.
+function compactRetainedWorkspaceHeight(element: HTMLElement) {
+  const ignoredUnits = new Set<HTMLElement>();
+  let total = 0;
+  for (const block of element.querySelectorAll<HTMLElement>(
+    "[data-thread-details-block-id='environment'], [data-thread-details-block-id='workspace']",
+  )) {
+    const unit = block.closest<HTMLElement>("[data-thread-details-unit]");
+    if (unit && ignoredUnits.has(unit)) continue;
+    const hasOtherVisibleBlock =
+      unit !== null &&
+      Array.from(unit.querySelectorAll<HTMLElement>("[data-thread-details-block-id]")).some(
+        (candidate) =>
+          candidate.dataset.threadDetailsBlockId !== "environment" &&
+          candidate.dataset.threadDetailsBlockId !== "workspace" &&
+          candidate.offsetHeight > 0,
+      );
+    if (unit && !hasOtherVisibleBlock) {
+      ignoredUnits.add(unit);
+      total += unit.offsetHeight;
+    } else {
+      total += block.offsetHeight;
+    }
+  }
+  return total;
+}
 
 export function ThreadDetailsCard({
   threadRef,
@@ -100,7 +124,29 @@ export function ThreadDetailsCard({
     const measure = () => {
       const frame = element.closest<HTMLElement>("[data-thread-details-card]");
       const next = element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0);
+<<<<<<< ours
       const fittingHeight = fittingThreadDetailsHeight(element, next);
+||||||| base
+      // PR and issue lists, servers, repositories, tasks, lineage, side chats and automations scroll as they grow.
+      // Counting them toward density would hide the section and workspace controls when the user asks to see more.
+      const lists = element.querySelectorAll<HTMLElement>(
+        "[data-thread-relationships-panel], [data-thread-side-chats-panel], [data-thread-details-pr-list], [data-thread-details-issue-list], [data-thread-automations-panel], [data-thread-details-server-overflow], [data-thread-details-repository-overflow], [data-thread-details-task-list]",
+      );
+      const fittingHeight =
+        next - Array.from(lists).reduce((sum, list) => sum + list.offsetHeight, 0);
+=======
+      // PR and issue lists, servers, repositories, tasks, lineage, side chats and automations scroll as they grow.
+      // Counting them toward density would hide the section and workspace controls when the user asks to see more.
+      const lists = element.querySelectorAll<HTMLElement>(
+        "[data-thread-relationships-panel], [data-thread-side-chats-panel], [data-thread-details-pr-list], [data-thread-details-issue-list], [data-thread-automations-panel], [data-thread-details-server-overflow], [data-thread-details-repository-overflow], [data-thread-details-task-list]",
+      );
+      const fittingHeight = Math.max(
+        0,
+        next -
+          Array.from(lists).reduce((sum, list) => sum + list.offsetHeight, 0) -
+          (density === "compact" ? compactRetainedWorkspaceHeight(element) : 0),
+      );
+>>>>>>> theirs
       setMeasurements((current) => {
         const heights = current.key === measurementKey ? current.heights : { full: 0, compact: 0 };
         return current.key === measurementKey && heights[density] === fittingHeight

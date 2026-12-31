@@ -1,11 +1,11 @@
 import { useRef } from "react";
-
 import { observeResize } from "~/lib/observeResize";
-
 import {
   filterVisibleThreadListThreads,
   type VisibleThreadListThread,
 } from "@t3tools/client-runtime/state/thread-list";
+
+
 
 // AppSidebarLayout owns this so drawer and Settings remounts preserve the chosen project scope.
 // Only route changes may widen that scope; scroll position is lost on remount.
@@ -118,17 +118,35 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
   readonly scopedProjectKeys: ReadonlySet<string> | null;
   readonly delegatedUnderParent: ReadonlySet<string>;
   readonly findThread: (key: string) => T | undefined;
-}): { readonly pendingKey: string | null; readonly widensScope: boolean } {
+}): { readonly pendingKey: string | null; readonly hiddenThread: T | null } {
   const { reveal, routeKey, isSearching, scopedProjectKeys, delegatedUnderParent, findThread } =
     input;
   const pendingKey = pendingSidebarRouteReveal(reveal, routeKey, input.routeKeyInPlace);
   // Search results replace the thread list; the reveal waits for it to return.
   const thread = pendingKey === null || isSearching ? undefined : findThread(pendingKey);
+<<<<<<< ours
   const listing = { delegatedUnderParent, openThreadKey: pendingKey };
   const widensScope =
+||||||| base
+  const widensScope =
+=======
+  const hiddenByScope =
+>>>>>>> theirs
     thread !== undefined &&
     scopedProjectKeys !== null &&
+<<<<<<< ours
     filterVisibleThreadListThreads([thread], { ...listing, scopedProjectKeys }).length === 0 &&
     filterVisibleThreadListThreads([thread], listing).length === 1;
   return { pendingKey, widensScope };
+||||||| base
+    filterVisibleThreadListThreads([thread], { scopedProjectKeys, delegatedUnderParent }).length ===
+      0 &&
+    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
+  return { pendingKey, widensScope };
+=======
+    filterVisibleThreadListThreads([thread], { scopedProjectKeys, delegatedUnderParent }).length ===
+      0 &&
+    filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
+  return { pendingKey, hiddenThread: hiddenByScope ? thread : null };
+>>>>>>> theirs
 }

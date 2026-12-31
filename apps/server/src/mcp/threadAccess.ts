@@ -1,9 +1,5 @@
-import type {
-  ProjectionNativeSessionThreads,
-  ProjectionRecordField,
-  ProjectionRecordFilter,
-} from "../orchestration-v2/ProjectionStore.ts";
-import { CommandId, EnvironmentId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectionRecordField, ProjectionRecordFilter, ProjectionNativeSessionThreads } from "../orchestration-v2/ProjectionStore.ts";
+import { CommandId, EnvironmentId, ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   isProviderNativeSubagentThread,
   type OrchestrationV2ThreadShell,
@@ -30,14 +26,15 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Option from "effect/Option";
-
-import * as LaunchFence from "../launchFence/LaunchFence.ts";
 import type { OrchestratorV2Error } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import { fencingLinkOrigin } from "./linkOrigin.ts";
+import * as ToolFailures from "./ToolFailures.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as LaunchFence from "../launchFence/LaunchFence.ts";
+
 
 const delegatedTaskPrefix = "thread:delegated-task:";
 
@@ -124,6 +121,7 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
   threadId: ThreadId,
   message: string,
 ) {
+  const failure = yield* ToolFailures.ToolCallFailure;
   if ((threadId as string) === (scope.environmentId as string)) {
     return yield* new OrchestratorMcpFailure({
       code: "thread_not_found",
@@ -136,6 +134,7 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
       .get(EnvironmentId.make(threadId))
       .pipe(Effect.orElseSucceed(() => Option.none()));
     if (Option.isSome(linked)) {
+      if (failure) failure.missingThread = "environment_id";
       return yield* new OrchestratorMcpFailure({
         code: "thread_not_found",
         message: `\`${threadId}\` is a linked environment's id, not a thread id. Pass it as \`environmentId\`, and pass the final segment of \`t3-thread://v2/<environmentId>/<threadId>\` as \`threadId\`.`,
@@ -156,6 +155,7 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
       message: `\`${threadId}\` is a thread link, not a thread id. Pass \`${suggested}\` instead.`,
     });
   }
+<<<<<<< ours
   if (suggested === null) {
     const session = yield* threads
       .findThreadsByNativeSession(threadId, SESSION_THREADS_NAMED)
@@ -166,6 +166,15 @@ export const threadNotFound = Effect.fn("OrchestratorMcpService.threadNotFound")
         message: sessionThreadsMessage(scope, threadId, session),
       });
     }
+||||||| base
+=======
+  if (failure && suggested !== null) {
+    failure.missingThread = threadId.startsWith(attachedThreadContextPrefix)
+      ? "context_id"
+      : threadId.startsWith(delegatedTaskPrefix)
+        ? "delegated_encoding"
+        : "missing_prefix";
+>>>>>>> theirs
   }
   const mcpHint = suggested === null ? "" : ` Did you mean \`${suggested}\`?`;
   const caller =
@@ -262,7 +271,7 @@ export const loadCaller = Effect.fn("mcp.loadCaller")(function* () {
   }
   const caller = yield* threads
     .getThreadShell(scope.thread.threadId)
-    .pipe(Effect.mapError(unavailable));
+    .pipe(Effect.mapError(() => ToolFailures.atStage(unavailable(), "caller")));
   if (caller === null || caller.deletedAt !== null) {
     return yield* new OrchestratorMcpFailure({
       code: "thread_not_found",

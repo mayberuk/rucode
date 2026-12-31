@@ -1,6 +1,7 @@
 import { PullRequestContextMetadata } from "@t3tools/contracts/composerContext";
 import { serializeComposerFileLink } from "@t3tools/shared/composerTrigger";
-import { Option, Schema } from "effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import { NOTE_DRAG_MIME, NoteChipRef } from "../../lib/noteContext";
 

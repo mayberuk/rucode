@@ -1,5 +1,4 @@
 import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { isJarvisThread } from "@t3tools/contracts/jarvis";
 import type { OrchestrationV2LinkOrigin } from "@t3tools/contracts/orchestrationV2";
 import {
   OrchestratorMcpEnvironmentTarget,
@@ -16,15 +15,13 @@ import * as Struct from "effect/Struct";
 import type * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import * as McpSchema from "effect/ai/McpSchema";
-import * as Tool from "effect/ai/Tool";
+import type * as Tool from "effect/ai/Tool";
 import type * as Toolkit from "effect/ai/Toolkit";
-
 import {
   DispatchModeLimit,
   type DispatchModeRefusal,
 } from "../orchestration-v2/DispatchModeLimit.ts";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
-import type { CheckedAccountRequest } from "../accounts/switching/accountRequest.ts";
 import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as ToolFailures from "./ToolFailures.ts";
 import {
@@ -33,7 +30,6 @@ import {
   assertSameLink,
   callerLinkOrigin,
 } from "./linkOrigin.ts";
-import { PersonAccountGrant } from "../accounts/ask/accountGrant.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import { resolveInteractionMode, resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import {
@@ -46,6 +42,10 @@ import {
   readCaller,
   unavailable,
 } from "./threadAccess.ts";
+import { isJarvisThread } from "@t3tools/contracts/jarvis";
+import type { CheckedAccountRequest } from "../accounts/switching/accountRequest.ts";
+import { PersonAccountGrant } from "../accounts/ask/accountGrant.ts";
+
 
 /** Private constructors only enforce types; the token also blocks runtime construction. */
 const builtHere: unique symbol = Symbol("t3/mcp/McpToolAccess/builtHere");
@@ -296,7 +296,27 @@ export const writesThreads = <P, A, E, R>(
       Effect.gen(function* () {
         const caller = yield* writingCaller;
         for (const threadId of threads(params)) {
+<<<<<<< ours
           if (threadId !== undefined) yield* assertMayWriteThread(caller, threadId);
+||||||| base
+          if (threadId === undefined || threadId === caller.scope.thread?.threadId) continue;
+          const target = yield* caller.threads
+            .getThreadShell(threadId)
+            .pipe(Effect.mapError(unavailable));
+          if (target !== null && target.deletedAt === null) {
+            yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
+            yield* assertSameLink(caller, target);
+          }
+=======
+          if (threadId === undefined || threadId === caller.scope.thread?.threadId) continue;
+          const target = yield* caller.threads
+            .getThreadShell(threadId)
+            .pipe(Effect.mapError(() => ToolFailures.atStage(unavailable(), "target")));
+          if (target !== null && target.deletedAt === null) {
+            yield* assertTargetWithinLimits(caller.limits, target, caller.scope.client);
+            yield* assertSameLink(caller, target);
+          }
+>>>>>>> theirs
         }
         // Modes can rise after this check; the orchestrator rechecks under lock and records refusal before handlers wrap errors.
         const refused = yield* Ref.make<DispatchModeRefusal | undefined>(undefined);
@@ -583,6 +603,8 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
         const scope = yield* McpInvocationContext.McpInvocationContext;
         const target = PeerForwarding.remoteTarget(scope, environmentId);
         if (target === undefined) return yield* here(params);
+        const failure = yield* ToolFailures.ToolCallFailure;
+        if (failure !== undefined) failure.linked = true;
         if (scope.linkedEnvironments === false) return yield* PeerForwarding.linkedEnvironmentsOff;
         // The target checks the link's capabilities, not this caller's.
         if (capability !== undefined && !scope.capabilities.has(capability))
@@ -619,7 +641,14 @@ const routed = Effect.fn("McpToolAccess.routed")(function* <Tools extends Record
           Effect.fnUntraced(function* (error) {
             const failure = yield* ToolFailures.ToolCallFailure;
             const code = ToolFailures.declaredFailureCode(error);
-            if (failure !== undefined && code !== undefined) failure.code = code;
+            if (failure === undefined || code === undefined) return;
+            failure.code = code;
+            if (
+              code === "orchestration_error" &&
+              (name === "t3_thread_read" || name === "t3_thread_send" || name === "html_preview")
+            ) {
+              failure.stage = ToolFailures.orchestrationStage(error);
+            }
           }),
         ),
       );

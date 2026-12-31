@@ -1,13 +1,13 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   OrchestratorMcpFailure,
-  type OrchestratorMcpEnvironmentLinksResult,
   OrchestratorMcpThreadInterruptInput,
   OrchestratorMcpThreadInterruptResult,
   OrchestratorMcpThreadReadInput,
   OrchestratorMcpThreadReadResult,
   OrchestratorMcpThreadWaitInput,
   OrchestratorMcpThreadWaitResult,
+  type OrchestratorMcpEnvironmentLinksResult,
 } from "@t3tools/contracts/orchestratorMcp";
 import type { PeerLinkError } from "@t3tools/contracts/peerLink";
 import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
@@ -19,11 +19,8 @@ import * as Hex from "effect/encoding/Hex";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import * as Struct from "effect/Struct";
 import type * as Tool from "effect/ai/Tool";
-
-import type { CheckedAccountRequest } from "../accounts/switching/accountRequest.ts";
-import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { runtimeModeRank } from "../mcp/delegatedTaskModes.ts";
 import { assertNotLinked } from "../mcp/linkOrigin.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -37,6 +34,10 @@ import {
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
+import * as Struct from "effect/Struct";
+import type { CheckedAccountRequest } from "../accounts/switching/accountRequest.ts";
+import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
+
 
 type Scope = McpInvocationContext.McpInvocationScope;
 
@@ -96,6 +97,14 @@ export const linkedEnvironmentsOff = new OrchestratorMcpFailure({
     "Linked environments is turned off on this machine by its organization's policy, so no tool can act on another machine. Leave out environmentId to work here.",
 });
 
+/**
+ * The next step for an agent whose machine is not in the list: without it, an
+ * empty list reads as a dead end and agents go looking elsewhere, and an agent
+ * looking for the machine it is on takes that one for unlinked.
+ */
+export const notListedHint = (hereLabel: string) =>
+  `This machine, ${JSON.stringify(hereLabel)}, is left out: you are already running on it. Any other machine not listed is not linked yet: call t3_environment_link with a hint from the user's words.`;
+
 const isRuntimeMode = Schema.is(RuntimeMode);
 
 const linkStorageFailure = (error: PeerLinkError) =>
@@ -107,9 +116,11 @@ export const remoteTarget = (scope: Scope, environmentId: EnvironmentId | undefi
 
 // Older peers reject beforePosition during parameter validation.
 const BEFORE_POSITION_REFUSAL =
-  /^Invalid parameters for tool 't3_thread_read': Unknown arguments? (?:"[^"]+", )*"beforePosition"(?:, "[^"]+")*\. Accepted arguments: /;
-const refusesBeforePosition = (failure: { readonly code: string; readonly message: string }) =>
-  failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
+  /^Invalid parameters for tool 't3_thread_read': (?:Unknown arguments? (?:"[^"]+", )*"beforePosition"(?:, "[^"]+")*\. Accepted arguments: |Expected no excess property\s+at \["beforePosition"\])/;
+export const refusesBeforePosition = (failure: {
+  readonly code: string;
+  readonly message: string;
+}) => failure.code === "invalid_request" && BEFORE_POSITION_REFUSAL.test(failure.message);
 
 const refusesOutline = (failure: { readonly code: string; readonly message: string }) =>
   failure.code === "invalid_request" &&
@@ -141,7 +152,12 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
+<<<<<<< ours
   const messageGate = yield* AgentMessageGate;
+||||||| base
+=======
+  const environment = yield* ServerEnvironment.ServerEnvironment;
+>>>>>>> theirs
 
   /**
    * The caller's own limits and thread, which travel with every forwarded call: the peer sees only the
@@ -342,13 +358,6 @@ const make = Effect.gen(function* () {
     return Effect.andThen(requireEnabled, forwarded);
   };
 
-  /**
-   * The next step for an agent whose machine is not linked: without it, an
-   * empty list reads as a dead end and agents go looking elsewhere.
-   */
-  const NOT_LISTED =
-    "Not listed: not linked yet. Call t3_environment_link with a hint from the user's words.";
-
   const listLinks: PeerForwarding["Service"]["links"] = Effect.fn("PeerForwarding.listLinks")(
     function* (scope) {
       yield* forwardingCaller(scope);
@@ -365,7 +374,7 @@ const make = Effect.gen(function* () {
           lastError: link.lastError,
           ...(link.reason === undefined ? {} : { reason: link.reason }),
         })),
-        notListed: NOT_LISTED,
+        notListed: notListedHint((yield* environment.getDescriptor).label),
       };
     },
   );
