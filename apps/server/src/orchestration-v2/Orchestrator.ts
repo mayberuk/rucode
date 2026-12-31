@@ -158,6 +158,7 @@ import {
   derivePendingBackgroundWork,
   hasPendingBackgroundSubagent,
   pendingBackgroundTurnItems,
+  pullRequestWatchTaskId,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -1008,6 +1009,7 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "thread.question.dismiss":
     case "thread.questions.record":
     case "thread.coordination.sync":
+    case "thread.waits.sync":
     case "checkpoint.rollback":
     case "checkpoint.rollback.fail":
     case "thread.background-work.settle":
@@ -1234,6 +1236,38 @@ function withPullRequestWatch(
   if (watch !== undefined) return { ...rest, watch };
   const ended = previous ?? endedWatch;
   return ended === undefined ? rest : { ...rest, endedWatch: ended };
+}
+
+/**
+ * A top-level chat watches its own open pull request without being asked. Only while it was
+ * never watched, so a stopped watch stays stopped.
+ */
+function withOwnPullRequestWatch(
+  thread: OrchestrationV2AppThread,
+  link: ThreadPullRequestLink,
+  startedAt: string,
+): ThreadPullRequestLink {
+  if (
+    thread.lineage.relationshipToParent === "subagent" ||
+    thread.archivedAt !== null ||
+    link.watch !== undefined ||
+    link.endedWatch !== undefined ||
+    (link.snapshot?.state ?? "open") !== "open"
+  ) {
+    return link;
+  }
+  return withPullRequestWatch(link, {
+    startedAt,
+    headSha: null,
+    failedChecks: [],
+    passed: false,
+    passedChecks: [],
+    conflicting: false,
+    awaitingBaseline: "all",
+    remarksThrough: startedAt,
+    remarkIds: [],
+    wakes: 0,
+  });
 }
 
 function syncedPullRequestWatch(
@@ -4624,6 +4658,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "provider-session.detach" as const,
               providerSessionId: session.id,
               detail: detachReason,
+              ...(freshContext ? { startOver: true as const } : {}),
               ...(canResumeAcrossInstances && activeProviderThread.providerSessionId === session.id
                 ? { handoffProviderThread: activeProviderThread, handoffRunId: queuedRun.id }
                 : {}),
@@ -6091,6 +6126,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             "The pull request watch ended, its thread settled or a push replaced its head while it was read.",
         });
       }
+      // News starts the wait for more news over, or this wake's own turn would end as overdue.
+      const news = new Set(
+        wake === undefined
+          ? []
+          : entries.flatMap(({ link }) =>
+              link === undefined ? [] : [pullRequestWatchTaskId(link)],
+            ),
+      );
+      const waits = (thread.waits ?? []).filter(
+        (wait) => wait.toldAt === undefined || !news.has(wait.taskId),
+      );
+      if (waits.length !== (thread.waits ?? []).length) {
+        // Before the link events, because this payload still holds the old links.
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: thread.id,
+          occurredAt: yield* DateTime.now,
+          payload: { ...thread, waits },
+        });
+      }
       for (const { entry } of entries) {
         const { includesRemarks: _, ...mutation } = entry;
         yield* dispatchThreadMutation(mutation, events, effects);
@@ -7315,7 +7373,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               existing?.source === "stack-dismissed" &&
               command.source !== "stack" &&
               command.source !== "stack-dismissed";
-            if (existing && !undismisses) return thread;
+            const claims = command.source === "agent" || command.source === "created";
+            if (existing && !undismisses) {
+              // Sync or a person may have linked it before the agent claimed it.
+              const claimed = claims
+                ? withOwnPullRequestWatch(thread, existing, DateTime.formatIso(now))
+                : existing;
+              return claimed === existing
+                ? thread
+                : {
+                    ...thread,
+                    pullRequests: links.map((entry) => (entry === existing ? claimed : entry)),
+                    updatedAt: now,
+                  };
+            }
             // A synced link carries the host's URL, whose path can give another key for the
             // same pull request (a forge served under a subpath).
             const url = canonicalizeGitCafePullRequestUrl(command.url);
@@ -7375,7 +7446,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ]
                 : []),
               ...links.filter((entry) => !threadPullRequestKeysEqual(entry, key)),
-              link,
+              claims && !existing
+                ? withOwnPullRequestWatch(thread, link, DateTime.formatIso(now))
+                : link,
             ];
           } else if (command.type === "thread.pull-request.unlink") {
             if (!existing) return thread;
@@ -12136,6 +12209,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               type: "provider-session.detach",
               providerSessionId: session.id,
               detail: FRESH_CONTEXT_DETACH_REASON,
+              startOver: true,
             },
           } satisfies PendingOrchestrationEffectV2,
         ]);
@@ -15855,6 +15929,59 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  const dispatchThreadWaitsSync = Effect.fn("Orchestrator.dispatchThreadWaitsSync")(function* (
+    command: Extract<OrchestrationV2InternalCommand, { readonly type: "thread.waits.sync" }>,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+    effects: Ref.Ref<Array<PendingOrchestrationEffectV2>>,
+  ) {
+    const { thread } = yield* loadProjectionForCommand(command, []);
+    const { before, waits, wake } = command;
+    if (
+      !Equal.equals(thread.waits ?? [], before) ||
+      thread.deletedAt !== null ||
+      (wake !== undefined &&
+        (thread.archivedAt !== null ||
+          thread.settledOverride === "settled" ||
+          thread.settledAt !== null ||
+          thread.handoff?.state === "departing" ||
+          thread.handoff?.state === "departed"))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "The thread's waits changed or the thread closed while they were read.",
+      });
+    }
+    if (!Equal.equals(before, waits)) {
+      yield* emit(
+        events,
+        command,
+      )({
+        type: "thread.metadata-updated",
+        threadId: thread.id,
+        occurredAt: yield* DateTime.now,
+        payload: { ...thread, waits },
+      });
+    }
+    if (wake === undefined) return;
+    yield* dispatchMessage(
+      {
+        type: "message.dispatch",
+        commandId: command.commandId,
+        threadId: command.threadId,
+        messageId: wake.messageId,
+        text: wake.text,
+        notification: wake.notification,
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "agent",
+        creationSource: "server",
+      },
+      events,
+      effects,
+    );
+  });
+
   const dispatchThreadQuestionDismiss = Effect.fn("Orchestrator.dispatchThreadQuestionDismiss")(
     function* (
       command: Extract<
@@ -17289,7 +17416,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     for (const providerThread of input.projection.providerThreads) {
-      if ((providerThread.pendingBackgroundTasks?.length ?? 0) === 0) continue;
+      const roster = providerThread.pendingBackgroundTasks ?? [];
+      // A kept command's watcher removes its entry, and only for a person's Stop.
+      const kept = roster.filter((task) => task.outlivesSession);
+      if (kept.length === roster.length) continue;
       if (providerThread.id === input.stoppedProviderThreadId) {
         // A refused newer start can take ownership and reject the stopped
         // turn's roster clear. Reconcile it without hiding surviving work.
@@ -17302,6 +17432,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         threadId: input.command.threadId,
         driver: providerThread.driver,
         providerInstanceId: providerThread.providerInstanceId,
+        cleanup: true,
         occurredAt: input.now,
         payload: {
           ...providerThread,
@@ -17311,7 +17442,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             providerThread.lastRunOrdinal <= input.throughRunOrdinal
               ? "idle"
               : providerThread.status,
-          pendingBackgroundTasks: [],
+          pendingBackgroundTasks: kept,
           updatedAt: input.now,
         },
       });
@@ -21014,6 +21145,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "thread.coordination.sync":
         yield* dispatchThreadCoordinationSync(command, events);
         break;
+      case "thread.waits.sync":
+        yield* dispatchThreadWaitsSync(command, events, effects);
+        break;
       case "thread.question.dismiss":
         yield* dispatchThreadQuestionDismiss(command, command.questionKey, events);
         break;
@@ -21487,6 +21621,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           command.type === "thread.visit" ||
           command.type === "thread.questions.record" ||
           command.type === "thread.coordination.sync" ||
+          command.type === "thread.waits.sync" ||
           // A read can answer a watch again before a push's reopen lands; nothing is left to clear.
           command.type === "thread.pull-request-watch.checks-reopen" ||
           // Stopping an unlinked or already-stopped watch, or repeating an active watch, changes nothing.

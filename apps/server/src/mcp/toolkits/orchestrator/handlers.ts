@@ -89,6 +89,7 @@ const handlers = {
           taskIds: input.taskIds,
           awaited: input.waiting ?? true,
           needsUserAction: input.needsUserAction === true,
+          ...(input.endsInMinutes === undefined ? {} : { endsInMinutes: input.endsInMinutes }),
         })
         .pipe(
           Effect.mapError((cause) => {
@@ -96,7 +97,9 @@ const handlers = {
               code:
                 cause.reason === "unmatched"
                   ? "task_not_found"
-                  : cause.reason === "unsupported" || cause.reason === "user_action_unsupported"
+                  : cause.reason === "unsupported" ||
+                      cause.reason === "user_action_unsupported" ||
+                      cause.reason === "end_time_needed"
                     ? "invalid_request"
                     : "orchestration_error",
               message: cause.message,

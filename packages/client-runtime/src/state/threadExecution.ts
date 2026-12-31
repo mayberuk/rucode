@@ -544,6 +544,7 @@ export function deriveThreadStructureRuntime(
       activeProviderThreadId: projection.thread.activeProviderThreadId,
       runs: projection.runs,
       pullRequests: projection.thread.pullRequests,
+      waits: projection.thread.waits,
     }),
   );
   // A pull request watch can hold a thread that never ran.
@@ -981,6 +982,7 @@ export function deriveThreadPendingBackgroundTasks(
     hasActiveRun: false,
     runs: projection.runs,
     pullRequests: projection.thread.pullRequests,
+    waits: projection.thread.waits,
   });
 }
 
@@ -1019,14 +1021,18 @@ export function presentPendingBackgroundWork(
         BACKGROUND_WORK_KINDS[left.kind].order - BACKGROUND_WORK_KINDS[right.kind].order,
     );
   const [only] = items;
+  // A watch that holds nothing has nothing running, so its line carries no state word.
+  const idleWatches = !waiting && tasks.every(isPullRequestWatchTask);
   if (items.length === 1 && only !== undefined) {
     const noun = resolve(BACKGROUND_WORK_KINDS[only.kind].singular);
     const named = only.label !== noun;
-    const title = named
-      ? waiting
-        ? resolve(msg`Waiting · ${{ label: only.label }}`)
-        : resolve(msg`Running · ${{ label: only.label }}`)
-      : backgroundWorkSingleTitle(only.kind, waiting, resolve);
+    const title = idleWatches
+      ? only.label
+      : named
+        ? waiting
+          ? resolve(msg`Waiting · ${{ label: only.label }}`)
+          : resolve(msg`Running · ${{ label: only.label }}`)
+        : backgroundWorkSingleTitle(only.kind, waiting, resolve);
     return { title, items, waiting };
   }
   const counts = new Map<BackgroundWorkKind, number>();
@@ -1036,7 +1042,11 @@ export function presentPendingBackgroundWork(
     resolve,
   );
   return {
-    title: waiting ? resolve(msg`Waiting on ${{ groups }}`) : resolve(msg`Running ${{ groups }}`),
+    title: idleWatches
+      ? groups
+      : waiting
+        ? resolve(msg`Waiting on ${{ groups }}`)
+        : resolve(msg`Running ${{ groups }}`),
     items,
     waiting,
   };

@@ -10,6 +10,7 @@ import type {
   ShellSnapshotOptions,
 } from "./ProjectionStore.ts";
 import {
+  RUN_FORCE_STOPPED_BY_USER_REASON,
   canonicalJsonDigest,
   type ChatAttachment,
   CommandId,
@@ -37,6 +38,7 @@ import {
   type OrchestrationV2ThreadShellSnapshot,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadTranscript,
+  type OrchestrationV2ThreadWait,
   type OrchestrationV2TurnItem,
   ProjectId,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
@@ -62,6 +64,7 @@ import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Equal from "effect/Equal";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -416,6 +419,7 @@ export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<Thre
       "unavailable",
       "failed",
       "unmatched",
+      "end_time_needed",
     ]),
     unmatchedKind: Schema.optional(Schema.Literals(["finished", "never_listed"])),
     cause: Schema.optional(Schema.Defect()),
@@ -431,6 +435,8 @@ export class ThreadManagementBackgroundWaitError extends Schema.TaggedError<Thre
         return "This thread has no live provider session.";
       case "failed":
         return "Failed to update the awaited background work.";
+      case "end_time_needed":
+        return "You were already woken because this wait passed its end time. Read the task's output, then stop it or call again with `endsInMinutes`.";
       case "unmatched":
         return "None of these IDs is running background work on this thread, so this request registers no wait for them. If the task already finished, read its output now. Otherwise pass the task ID of a background command or Monitor you started. Subagent, Agent tool, and Workflow runs already keep the thread working until they finish, and delegate_task IDs don't go here either.";
     }
@@ -623,6 +629,8 @@ export interface ThreadManagementServiceShape {
     readonly awaited: boolean;
     /** Only a person can end the awaited work; ignored when unmarking. */
     readonly needsUserAction?: boolean;
+    /** When the thread is woken if the work still runs; without it the default end applies. */
+    readonly endsInMinutes?: number;
   }) => Effect.Effect<
     { readonly matched: ReadonlyArray<string>; readonly unmatched: ReadonlyArray<string> },
     ThreadManagementBackgroundWaitError
@@ -708,7 +716,6 @@ function latestSteerableRun(
 const SETTLE_AFTER_RUN_WAIT_MS = 24 * 60 * 60 * 1_000;
 /** Starts the command id of a thread that settles after its own agent asked for it. */
 export const SETTLE_AFTER_RUN_COMMAND_PREFIX = "server:settle-after-run:";
-const FORCE_STOP_REASON = "Force stopped by user";
 const FORCE_STOP_RELEASE_WAIT = "10 seconds";
 const isForceStopThreadError = Schema.is(OrchestrationV2ForceStopThreadError);
 
@@ -2016,7 +2023,7 @@ const make = Effect.gen(function* () {
                 commandId,
                 threadId: input.threadId,
                 runId: run.id,
-                reason: FORCE_STOP_REASON,
+                reason: RUN_FORCE_STOPPED_BY_USER_REASON,
                 allowAlreadySettled: true,
               })
             : orchestrator.dispatch({
@@ -2025,7 +2032,7 @@ const make = Effect.gen(function* () {
                 threadId: input.threadId,
                 providerThreadId: providerTurn.providerThreadId,
                 providerTurnId: providerTurn.id,
-                reason: FORCE_STOP_REASON,
+                reason: RUN_FORCE_STOPPED_BY_USER_REASON,
               });
       }
       const ownProviderThreadIds = providerThreads.flatMap((providerThread) =>
@@ -2059,7 +2066,11 @@ const make = Effect.gen(function* () {
           );
       const detach = (providerSessionId: ProviderSessionId) =>
         sessions
-          .detach({ providerSessionId, threadId: input.threadId, detail: FORCE_STOP_REASON })
+          .detach({
+            providerSessionId,
+            threadId: input.threadId,
+            detail: RUN_FORCE_STOPPED_BY_USER_REASON,
+          })
           .pipe(
             Effect.catchCause((cause) =>
               Effect.logWarning("orchestration-v2.force-stop-detach-failed", {
@@ -2098,7 +2109,7 @@ const make = Effect.gen(function* () {
             // A promoted follow-up may not have marked its turn busy yet.
             keepIf: laterRunActive(providerSessionId),
             reason: "manual_shutdown",
-            detail: FORCE_STOP_REASON,
+            detail: RUN_FORCE_STOPPED_BY_USER_REASON,
           })
           .pipe(Effect.forkIn(layerScope));
         releases.push({ providerSessionId, fiber });
@@ -2217,6 +2228,36 @@ const make = Effect.gen(function* () {
     (effect, input) => effect.pipe((effect) => threadDispatch.withLock(input.threadId, effect)),
   );
 
+  const changeWaits = Effect.fn("ThreadManagementService.changeWaits")(
+    function* (
+      threadId: ThreadId,
+      change: (
+        waits: ReadonlyArray<OrchestrationV2ThreadWait>,
+        now: DateTime.Utc,
+      ) => ReadonlyArray<OrchestrationV2ThreadWait>,
+    ) {
+      const { thread } = yield* orchestrator.getThreadRecords(threadId, []);
+      const now = yield* DateTime.now;
+      const before = thread.waits ?? [];
+      const waits = change(before, now);
+      if (Equal.equals(before, waits)) return;
+      yield* orchestrator.dispatch({
+        type: "thread.waits.sync",
+        // A refused id stays refused, so a retry over newer waits needs its own.
+        commandId: CommandId.make(
+          `server:waits:${threadId}:${DateTime.toEpochMillis(now)}:${[...before, ...waits]
+            .map((wait) => `${wait.taskId}@${wait.toldAt ?? wait.endsAt ?? wait.since}`)
+            .join(",")}`,
+        ),
+        threadId,
+        before,
+        waits,
+      });
+    },
+    // The sweep can record a wait between the read and the write.
+    Effect.retry({ times: 3 }),
+  );
+
   const awaitBackgroundTasks: ThreadManagementServiceShape["awaitBackgroundTasks"] = Effect.fn(
     "ThreadManagementService.awaitBackgroundTasks",
   )(function* (input) {
@@ -2247,6 +2288,19 @@ const make = Effect.gen(function* () {
       return yield* new ThreadManagementBackgroundWaitError({
         threadId: input.threadId,
         reason: "unsupported",
+      });
+    }
+    const { endsInMinutes } = input;
+    if (
+      input.awaited &&
+      endsInMinutes === undefined &&
+      records.thread.waits?.some(
+        (wait) => wait.toldAt !== undefined && input.taskIds.includes(wait.taskId),
+      )
+    ) {
+      return yield* new ThreadManagementBackgroundWaitError({
+        threadId: input.threadId,
+        reason: "end_time_needed",
       });
     }
     const needsUserAction = input.awaited && input.needsUserAction === true;
@@ -2282,6 +2336,60 @@ const make = Effect.gen(function* () {
       });
     }
     const matchedIds = new Set(matched);
+    const holdsTurn = runtime.value.holdsTurnForBackgroundWait === true;
+    yield* changeWaits(input.threadId, (waits, now) => {
+      if (!input.awaited) {
+        return waits.map((wait) =>
+          matchedIds.has(wait.taskId) ? { ...wait, released: true as const } : wait,
+        );
+      }
+      const chosenEnd =
+        endsInMinutes === undefined
+          ? undefined
+          : DateTime.formatIso(DateTime.add(now, { minutes: endsInMinutes }));
+      const waitFor = (
+        taskId: string,
+        known: OrchestrationV2ThreadWait | undefined,
+      ): OrchestrationV2ThreadWait => {
+        const endsAt = chosenEnd ?? known?.endsAt;
+        const oldEnd = known?.toldAt ?? known?.endsAt;
+        const later =
+          chosenEnd !== undefined &&
+          oldEnd !== undefined &&
+          Date.parse(chosenEnd) > Date.parse(oldEnd);
+        const moved = (known?.moved ?? 0) + (later ? 1 : 0);
+        const name =
+          providerThread.pendingBackgroundTasks
+            ?.find((task) => task.taskId === taskId)
+            ?.description?.trim() || known?.name;
+        return {
+          taskId,
+          since: known?.since ?? DateTime.formatIso(now),
+          ...(endsAt === undefined ? {} : { endsAt }),
+          ...(holdsTurn ? { holdsTurn: true } : {}),
+          ...(name === undefined ? {} : { name }),
+          ...(moved === 0 ? {} : { moved }),
+        };
+      };
+      const known = new Set(waits.map((wait) => wait.taskId));
+      return [
+        ...waits.map((wait) => (matchedIds.has(wait.taskId) ? waitFor(wait.taskId, wait) : wait)),
+        ...(chosenEnd === undefined && !holdsTurn
+          ? []
+          : matched
+              .filter((taskId) => !known.has(taskId))
+              .map((taskId) => waitFor(taskId, undefined))),
+      ];
+    }).pipe(
+      Effect.mapError(
+        (cause) =>
+          new ThreadManagementBackgroundWaitError({
+            threadId: input.threadId,
+            reason: "failed",
+            cause,
+          }),
+      ),
+    );
     return { matched, unmatched: input.taskIds.filter((taskId) => !matchedIds.has(taskId)) };
   });
 

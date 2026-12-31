@@ -3,6 +3,7 @@ import type {
   OrchestrationV2ProviderThread,
   OrchestrationV2Run,
   OrchestrationV2ThreadShell,
+  OrchestrationV2ThreadWait,
   OrchestrationV2TurnItem,
   ThreadId,
   ThreadPullRequestLink,
@@ -90,10 +91,12 @@ export function hasPendingBackgroundSubagent(
 }
 
 export function backgroundWorkHoldsCompletion(
-  tasks: ReadonlyArray<Pick<PendingBackgroundWorkTask, "kind" | "awaited">>,
+  tasks: ReadonlyArray<Pick<PendingBackgroundWorkTask, "kind" | "awaited" | "overdue">>,
 ): boolean {
   return tasks.some(
-    (task) => task.awaited === true || backgroundWorkKindHoldsCompletion(task.kind),
+    (task) =>
+      task.overdue !== true &&
+      (task.awaited === true || backgroundWorkKindHoldsCompletion(task.kind)),
   );
 }
 
@@ -132,7 +135,7 @@ export function monitorHoldsWakeCompletion(
   return (
     thread.latestRunBackgroundWake === true &&
     (thread.pendingBackgroundTasks ?? []).some(
-      (task) => task.kind === "monitor" && !isPullRequestWatchTask(task),
+      (task) => task.kind === "monitor" && task.overdue !== true && !isPullRequestWatchTask(task),
     )
   );
 }
@@ -268,7 +271,22 @@ export function pendingBackgroundTurnItems<Item extends PendingBackgroundWorkTur
   );
 }
 
-export function derivePendingBackgroundWork(input: {
+/** The active provider thread's task list, plus work an earlier session left running. */
+export function pendingTaskRosters<T extends PendingBackgroundWorkProviderThread>(
+  providerThreads: ReadonlyArray<T>,
+  activeProviderThreadId: string | null | undefined,
+): ReadonlyArray<T> {
+  if (activeProviderThreadId === undefined || activeProviderThreadId === null) {
+    return providerThreads;
+  }
+  return providerThreads.flatMap((thread) => {
+    if (thread.id === activeProviderThreadId) return [thread];
+    const left = thread.pendingBackgroundTasks?.filter((task) => task.outlivesSession === true);
+    return left?.length ? [{ ...thread, pendingBackgroundTasks: left }] : [];
+  });
+}
+
+interface PendingBackgroundWorkInput {
   readonly latestRun: PendingBackgroundWorkRun | null | undefined;
   readonly providerThreads: ReadonlyArray<PendingBackgroundWorkProviderThread>;
   readonly turnItems: ReadonlyArray<PendingBackgroundWorkTurnItem>;
@@ -277,7 +295,28 @@ export function derivePendingBackgroundWork(input: {
   /** Excludes rolled-back runs; optional only when the caller already filtered them, as SQL shell reads do. */
   readonly runs?: ReadonlyArray<PendingBackgroundWorkRun>;
   readonly pullRequests?: ReadonlyArray<PendingBackgroundWorkPullRequest> | undefined;
-}): ReadonlyArray<PendingBackgroundWorkTask> {
+}
+
+export function derivePendingBackgroundWork(
+  input: PendingBackgroundWorkInput & {
+    /** Leave out where closing the session would end the work: an overdue wait still runs. */
+    readonly waits?: ReadonlyArray<OrchestrationV2ThreadWait> | undefined;
+  },
+): ReadonlyArray<PendingBackgroundWorkTask> {
+  const tasks = listPendingWork(input);
+  const told = new Set(
+    input.waits?.flatMap((wait) =>
+      wait.toldAt === undefined || wait.released === true ? [] : [wait.taskId],
+    ),
+  );
+  return told.size === 0
+    ? tasks
+    : tasks.map((task) => (told.has(task.taskId) ? { ...task, overdue: true as const } : task));
+}
+
+function listPendingWork(
+  input: PendingBackgroundWorkInput,
+): ReadonlyArray<PendingBackgroundWorkTask> {
   const hasActiveRun =
     input.hasActiveRun ??
     input.runs?.some(
@@ -297,12 +336,10 @@ export function derivePendingBackgroundWork(input: {
 
   const byTaskId = new Map<string, PendingBackgroundWorkTask>();
 
-  const providerThreads =
-    input.activeProviderThreadId === undefined || input.activeProviderThreadId === null
-      ? input.providerThreads
-      : input.providerThreads.filter((thread) => thread.id === input.activeProviderThreadId);
-
-  for (const providerThread of providerThreads) {
+  for (const providerThread of pendingTaskRosters(
+    input.providerThreads,
+    input.activeProviderThreadId,
+  )) {
     for (const task of providerThread.pendingBackgroundTasks ?? []) {
       if (task.taskId.length === 0) {
         continue;

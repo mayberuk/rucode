@@ -55,6 +55,7 @@ import {
   evaluatePullRequestWatch,
   PUSH_GRACE_MS,
   PULL_REQUEST_WATCH_NO_CHECKS_MS,
+  PULL_REQUEST_WATCH_QUIET_CHECKS_MS,
   pullRequestWatchEndMessage,
   pullRequestWatchMessage,
 } from "./pullRequestWatch.ts";
@@ -232,7 +233,10 @@ function planRead(
     ({ watch }) =>
       watch.checksPending === undefined ||
       (watch.checksAwaitedSince != null &&
-        now - Date.parse(watch.checksAwaitedSince) >= PULL_REQUEST_WATCH_NO_CHECKS_MS),
+        now - Date.parse(watch.checksAwaitedSince) >= PULL_REQUEST_WATCH_NO_CHECKS_MS) ||
+      (watch.quietChecks !== undefined &&
+        watch.quietChecks.told !== true &&
+        now - Date.parse(watch.quietChecks.since) >= PULL_REQUEST_WATCH_QUIET_CHECKS_MS),
   );
   if (fingerprint === null) {
     const read =
@@ -281,6 +285,9 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     left.awaitingBaseline === right.awaitingBaseline &&
     left.checksAwaitedSince === right.checksAwaitedSince &&
     left.checksPending === right.checksPending &&
+    left.quietChecks?.since === right.quietChecks?.since &&
+    left.quietChecks?.told === right.quietChecks?.told &&
+    left.quietChecks?.checks.join("\n") === right.quietChecks?.checks.join("\n") &&
     left.until === right.until
   );
 }
@@ -620,10 +627,19 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const finished = (
     groupKey: string,
     target: WatchTarget,
-    detail: Pick<PullRequestDetail, "state" | "baseBranch" | "mergeCommitSha" | "mergedBy">,
+    detail: Pick<PullRequestDetail, "state" | "baseBranch" | "mergeCommitSha" | "mergedBy"> & {
+      readonly mergedAt?: string | null | undefined;
+      readonly closedAt?: string | null | undefined;
+    },
   ) => {
     const reason = detail.state === "merged" ? "merged" : "closed";
-    return endedByAgent(target)
+    const endedAt = detail.state === "merged" ? detail.mergedAt : detail.closedAt;
+    // Linking finished work starts a watch before anything knows it is finished.
+    const endedBeforeFirstRead =
+      target.watch.awaitingBaseline === "all" &&
+      endedAt != null &&
+      Date.parse(endedAt) < Date.parse(target.watch.startedAt);
+    return endedByAgent(target) || endedBeforeFirstRead
       ? record(target, null).pipe(Effect.tap(() => ended(target, reason)))
       : hold({
           groupKey,

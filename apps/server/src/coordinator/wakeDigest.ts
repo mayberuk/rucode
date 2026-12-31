@@ -17,6 +17,9 @@ const keyOf = (item: WakeItem) =>
   `${item.ruleId}\u0000${item.threadId ?? ""}\u0000${item.question?.text ?? ""}`;
 
 export const PERSON_DECISION = "person-decision";
+/** A wait that passed its end. Its chat usually settles that alone, so it only joins another wake. */
+export const WAIT_END_FACT = "wait-end";
+export const startsWake = (item: WakeItem) => item.fact.kind !== WAIT_END_FACT;
 
 /** Every fact of these kinds is about another decision or part, so none may stand in for the rest. */
 const OWN_LINE_KINDS: ReadonlySet<string> = new Set([
@@ -25,6 +28,8 @@ const OWN_LINE_KINDS: ReadonlySet<string> = new Set([
   "gate-failing",
   "part-not-started",
   "driver-plan",
+  WAIT_END_FACT,
+  "wait-moved",
 ]);
 
 export function mergeWakeItems(items: ReadonlyArray<WakeItem>): ReadonlyArray<WakeItem> {

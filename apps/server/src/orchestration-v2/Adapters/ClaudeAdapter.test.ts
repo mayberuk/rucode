@@ -125,6 +125,7 @@ import * as ProviderInstallationGate from "../../provider/ProviderInstallationGa
 import { withInlineContext } from "../ContextHandoffDelivery.ts";
 import { WorkflowAgentTranscriptReadObserver } from "../workflowAgentTranscript.ts";
 import * as AdoptedBackgroundWork from "../AdoptedBackgroundWork.ts";
+import { ProviderSessionBackgroundWorkRef } from "../ProviderSessionManager.ts";
 import * as ClaudeAdapter from "./ClaudeAdapter.ts";
 import {
   ClaudeSdkFrames,
@@ -11923,6 +11924,27 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
           }),
         );
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("keeps a finished job whose wake is still owed when the chat starts over", () =>
+    Effect.gen(function* () {
+      const backgroundWork = yield* Ref.make<"keep" | "kept" | undefined>(undefined);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const h = yield* makeClaudeHarness({
+            taskProcesses: { find: Effect.succeed([]), isAlive: () => Effect.succeed(false) },
+          });
+          yield* h.startTurn("Run build in background.");
+          yield* h.claude.emitAll([wakeTaskStarted, turnOneResult]);
+          yield* h.awaitTerminal(1);
+          yield* h.claude.emitAndWait(wakeNotification);
+          // Ended, so only its wake is owed.
+          assert.equal(h.lastProviderThread().pendingBackgroundTasks?.[0]?.taskId, WAKE_TASK_ID);
+          yield* Ref.set(backgroundWork, "keep");
+        }),
+      ).pipe(Effect.provideService(ProviderSessionBackgroundWorkRef, backgroundWork));
+      assert.equal(yield* Ref.get(backgroundWork), "kept");
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect(
