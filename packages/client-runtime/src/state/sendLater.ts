@@ -12,7 +12,7 @@ import * as Effect from "effect/Effect";
 import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
-import { persistAttachments } from "../operations/commands.ts";
+import { persistAttachments, resendAfterSocketLoss } from "../operations/commands.ts";
 import { requestGuarded } from "../rpc/client.ts";
 import {
   createEnvironmentCommand,
@@ -33,11 +33,14 @@ const scheduleSendLater = Effect.fn("EnvironmentCommands.scheduleSendLater")(fun
 ) {
   const attachments = yield* persistAttachments(input.threadId, input.messageId, input.attachments);
   const context = remapComposerContextAttachments(input.context, input.attachments, attachments);
-  return yield* requestGuarded(WS_METHODS.sendLaterSchedule, {
-    ...input,
-    attachments,
-    ...(context === undefined ? {} : { context }),
-  });
+  // The server keeps one message per id, so asking again after a lost answer is safe.
+  return yield* resendAfterSocketLoss(
+    requestGuarded(WS_METHODS.sendLaterSchedule, {
+      ...input,
+      attachments,
+      ...(context === undefined ? {} : { context }),
+    }),
+  );
 });
 
 /** New attachments are stored under the message's chat before the message changes. */

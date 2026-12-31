@@ -6299,6 +6299,51 @@ it.effect("launchThread hands the launch service a new thread's initial account 
   }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );
 
+const dispatchCommandRpcs = pickWsRpcs([ORCHESTRATION_V2_WS_METHODS.dispatchCommand]);
+
+it.effect("a person's Stop holds the chat's timed messages before it reaches the run", () =>
+  Effect.gen(function* () {
+    const steps: Array<string> = [];
+    const services = Layer.mergeAll(
+      overrideService(ServerRuntimeStartup.ServerRuntimeStartup, {
+        enqueueCommand: () =>
+          Effect.sync(() => steps.push("stop")).pipe(Effect.andThen(Effect.interrupt)),
+      }),
+      overrideService(SendLater.SendLaterService, {
+        holdStopped: (threadId) => Effect.sync(() => void steps.push(`hold ${threadId}`)),
+      }),
+    );
+    const client = yield* RpcTest.makeClient(dispatchCommandRpcs).pipe(
+      Effect.provide(
+        Ws.layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("stop-holds-test"),
+            subject: "stop-holds-test",
+            method: "browser-session-cookie",
+            scopes: [AuthOrchestrationOperateScope],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(
+          Layer.provide(services),
+          Layer.merge(RpcAuthorization.layer([AuthOrchestrationOperateScope])),
+        ),
+      ),
+    );
+    yield* Effect.exit(
+      client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+        type: "run.interrupt",
+        commandId: CommandId.make("command-stop"),
+        threadId: ThreadId.make("thread-stop"),
+        runId: RunId.make("run-stop"),
+      }),
+    );
+    assert.deepEqual(steps, ["hold thread-stop", "stop"]);
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
 const dispatchPreviewRpcs = pickWsRpcs([WS_METHODS.dispatchInstructionPreview]);
 
 it.effect("dispatchInstruction.preview answers from the service the server composes", () =>

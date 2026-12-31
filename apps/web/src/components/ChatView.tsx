@@ -4006,7 +4006,10 @@ export default function ChatView(props: ChatViewProps) {
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   const onComposerSendStable = useStableCallback(onSend);
   const sendFromMessageBox = (...pressed: Parameters<typeof onSend>) => {
-    const line = chief?.takeLine() ?? "message";
+    const sendAt = pressed[6];
+    // Neither a timed message nor an edited one answers the question that is open now.
+    const line =
+      sendAt === undefined && !messageEdit.isEditing ? (chief?.takeLine() ?? "message") : "message";
     if (line === "message") void onSend(...pressed);
     else pressed[0]?.preventDefault();
     return line === "message" || line === "answer";

@@ -691,6 +691,8 @@ export function useQueuedRunEdit(input: {
       readonly submissionIntent: ComposerSubmissionIntent;
       /** A new time for a message that waits for the clock; a queued message has none. */
       readonly sendAt?: string | undefined;
+      /** Puts the permission mode shown in the box on the chat; throws when it could not. */
+      readonly keepRuntimeMode?: (threadId: ThreadId) => Promise<void>;
     },
   ) => {
     if (editing === null || isSaving) return;

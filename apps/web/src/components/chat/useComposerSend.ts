@@ -778,6 +778,16 @@ export function useComposerSend(input: ComposerSendInput) {
     }
   };
 
+  // The server sends later under the chat's stored mode, so what the box shows goes there first.
+  const keepRuntimeMode = async (threadId: ThreadId) => {
+    const result = await persistThreadSettingsForNextTurn({
+      threadId,
+      createdAt: new Date().toISOString(),
+      runtimeMode,
+    });
+    if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+  };
+
   const onSend = async function sendComposerMessage(
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -1289,7 +1299,7 @@ export function useComposerSend(input: ComposerSendInput) {
           replyTo,
         },
         setThreadError,
-        { dispatchMode, submissionIntent, sendAt },
+        { dispatchMode, submissionIntent, sendAt, keepRuntimeMode },
       );
       return;
     }
@@ -1749,6 +1759,7 @@ export function useComposerSend(input: ComposerSendInput) {
 
     if (sendAt !== undefined) {
       const error = await scheduleSend.store(async () => {
+        await keepRuntimeMode(threadIdForSend);
         const attachments = await prepareTurnAttachments({
           environmentId,
           attachments: composerAttachmentsSnapshot,

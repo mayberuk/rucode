@@ -17,23 +17,30 @@ function setStoring(threadKey: string, storing: boolean) {
   appAtomRegistry.set(storingAtom, storing ? { ...rest, [threadKey]: true } : rest);
 }
 
+async function whileStoring(threadKey: string, work: () => Promise<string | null>) {
+  setStoring(threadKey, true);
+  try {
+    return await work();
+  } finally {
+    setStoring(threadKey, false);
+  }
+}
+
 /** Hands a composed message to the server. `store` resolves to why it was not kept, or null. */
 export function useScheduleSend(environmentId: EnvironmentId, threadKey: string) {
   const m = useMessages();
   const schedule = useAtomCommand(sendLaterEnvironment.schedule, { reportFailure: false });
   const isStoring = useAtomValue(storingAtom)[threadKey] === true;
-  const store = async (compose: () => Promise<ScheduleSendLaterInput>) => {
-    setStoring(threadKey, true);
-    const failed = m(msg("Could not schedule the message"));
-    try {
-      const result = await schedule({ environmentId, input: await compose() });
-      if (result._tag === "Success") return null;
-      return thrownErrorMessage(squashAtomCommandFailure(result), m) ?? failed;
-    } catch (error) {
-      return thrownErrorMessage(error, m) ?? failed;
-    } finally {
-      setStoring(threadKey, false);
-    }
-  };
+  const store = (compose: () => Promise<ScheduleSendLaterInput>) =>
+    whileStoring(threadKey, async () => {
+      const failed = m(msg("Could not schedule the message"));
+      try {
+        const result = await schedule({ environmentId, input: await compose() });
+        if (result._tag === "Success") return null;
+        return thrownErrorMessage(squashAtomCommandFailure(result), m) ?? failed;
+      } catch (error) {
+        return thrownErrorMessage(error, m) ?? failed;
+      }
+    });
   return { isStoring, store };
 }
