@@ -2338,24 +2338,47 @@ const make = Effect.gen(function* () {
     const matchedIds = new Set(matched);
     const holdsTurn = runtime.value.holdsTurnForBackgroundWait === true;
     yield* changeWaits(input.threadId, (waits, now) => {
-      if (input.awaited && endsInMinutes === undefined && !holdsTurn) return waits;
-      const kept = waits.filter((wait) => !matchedIds.has(wait.taskId));
-      if (!input.awaited) return kept;
+      if (!input.awaited) {
+        return waits.map((wait) =>
+          matchedIds.has(wait.taskId) ? { ...wait, released: true as const } : wait,
+        );
+      }
+      const chosenEnd =
+        endsInMinutes === undefined
+          ? undefined
+          : DateTime.formatIso(DateTime.add(now, { minutes: endsInMinutes }));
+      const waitFor = (
+        taskId: string,
+        known: OrchestrationV2ThreadWait | undefined,
+      ): OrchestrationV2ThreadWait => {
+        const endsAt = chosenEnd ?? known?.endsAt;
+        const oldEnd = known?.toldAt ?? known?.endsAt;
+        const later =
+          chosenEnd !== undefined &&
+          oldEnd !== undefined &&
+          Date.parse(chosenEnd) > Date.parse(oldEnd);
+        const moved = (known?.moved ?? 0) + (later ? 1 : 0);
+        const name =
+          providerThread.pendingBackgroundTasks
+            ?.find((task) => task.taskId === taskId)
+            ?.description?.trim() || known?.name;
+        return {
+          taskId,
+          since: known?.since ?? DateTime.formatIso(now),
+          ...(endsAt === undefined ? {} : { endsAt }),
+          ...(holdsTurn ? { holdsTurn: true } : {}),
+          ...(name === undefined ? {} : { name }),
+          ...(moved === 0 ? {} : { moved }),
+        };
+      };
+      const known = new Set(waits.map((wait) => wait.taskId));
       return [
-        ...kept,
-        ...matched.map((taskId): OrchestrationV2ThreadWait => {
-          const known = waits.find((wait) => wait.taskId === taskId && wait.toldAt === undefined);
-          const endsAt =
-            endsInMinutes === undefined
-              ? known?.endsAt
-              : DateTime.formatIso(DateTime.add(now, { minutes: endsInMinutes }));
-          return {
-            taskId,
-            since: known?.since ?? DateTime.formatIso(now),
-            ...(endsAt === undefined ? {} : { endsAt }),
-            ...(holdsTurn ? { holdsTurn: true } : {}),
-          };
-        }),
+        ...waits.map((wait) => (matchedIds.has(wait.taskId) ? waitFor(wait.taskId, wait) : wait)),
+        ...(chosenEnd === undefined && !holdsTurn
+          ? []
+          : matched
+              .filter((taskId) => !known.has(taskId))
+              .map((taskId) => waitFor(taskId, undefined))),
       ];
     }).pipe(
       Effect.mapError(

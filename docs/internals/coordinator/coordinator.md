@@ -151,9 +151,10 @@ Each rule here exists because the first day's cost was mostly wakes nobody neede
   result reached its launcher raises no idle alert: those were most of the false alarms.
 - A wait has an end time, because a stuck job held its chat as "working" forever and the alert above
   never fired. When it passes, the chat is woken once and the wait stops holding it, so a chat that
-  then does nothing is reported. The coordinator hears after that turn and not at the end time
-  itself, because the chat usually knows what to do. The default is a flat time and not a rule about
-  silence: a job that writes to a log file looks silent while it works.
+  then does nothing is reported. The coordinator's next wake carries a line about it, but that
+  line starts no wake itself, because the chat usually settles it alone. An end moved back a second
+  time is urgent: a chat could otherwise push it back for ever. The default is a flat time and not a
+  rule about silence, because a job that writes to a log file looks silent while it works.
 - Answering a chat withdraws the queued wakes that repeat, in the same words, a question the
   coordinator was shown. Anything else wakes again: a second wake is cheap, and a question closed
   unseen stops a chat.

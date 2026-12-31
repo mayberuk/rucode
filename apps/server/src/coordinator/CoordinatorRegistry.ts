@@ -17,6 +17,7 @@ import {
   type MessageId,
   type NextExpectedEvent,
   type OrchestrationV2AppThread,
+  type OrchestrationV2ThreadWait,
   type OrchestrationV2Subagent,
   type OverseenLink,
   type OverseenReason,
@@ -111,6 +112,13 @@ export type RegistryChange =
       readonly since: IsoDateTime;
       /** The first, short look, which alerts only when nothing recorded will wake the thread. */
       readonly early?: true;
+    }
+  | {
+      /** A wait passed its end, or `movedAgain`: its end was moved back a second time. */
+      readonly kind: "wait-end";
+      readonly threadId: ThreadId;
+      readonly wait: OrchestrationV2ThreadWait;
+      readonly movedAgain: boolean;
     }
   | { readonly kind: "person-message"; readonly threadId: ThreadId; readonly at: IsoDateTime }
   | {

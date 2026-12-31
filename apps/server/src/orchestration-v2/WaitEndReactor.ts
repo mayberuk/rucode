@@ -27,12 +27,14 @@ import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
-/** Longer than a full check or an overnight run, so one that works normally ends first. */
-export const WAIT_DEFAULT_MINUTES = 12 * 60;
+/** Longer than a full check, and short enough that a job stuck in the evening does not cost the night. */
+export const WAIT_DEFAULT_MINUTES = 4 * 60;
 /** Reviews and merges wait for people, who may answer only the next day. */
 export const PULL_REQUEST_WAIT_DEFAULT_MINUTES = 24 * 60;
 const SWEEP_INTERVAL = "1 minute";
 const NAME_MAX = 200;
+/** A task can be missing from the list after a restart; one gone this long will not return. */
+const TOLD_KEPT_MS = 7 * 24 * 60 * 60_000;
 
 export class WaitEndReactor extends Context.Service<
   WaitEndReactor,
@@ -87,16 +89,24 @@ function currentWaits(
       link.watch === undefined ? [] : [[pullRequestWatchTaskId(link), link.watch.startedAt]],
     ),
   );
-  const kept = before.flatMap((wait) => {
+  const kept = before.flatMap((wait): ReadonlyArray<OrchestrationV2ThreadWait> => {
     const task = present.get(wait.taskId);
     // A restart lists its running work again a moment later, so a missing task keeps its end time.
     if (task === undefined) {
-      return wait.toldAt === undefined && endOf(wait, task) > nowMs ? [wait] : [];
+      const keptUntil =
+        wait.toldAt === undefined ? endOf(wait, task) : Date.parse(wait.toldAt) + TOLD_KEPT_MS;
+      return keptUntil > nowMs ? [wait] : [];
+    }
+    if (wait.released === true) {
+      const { released: _, ...waiting } = wait;
+      return [waiting];
     }
     const watchStart = watchStarts.get(wait.taskId);
     if (watchStart === undefined) return [wait];
     if (wait.toldAt !== undefined) {
-      return Date.parse(watchStart) > Date.parse(wait.toldAt) ? [] : [wait];
+      return Date.parse(watchStart) > Date.parse(wait.toldAt)
+        ? [{ taskId: wait.taskId, since: watchStart, moved: (wait.moved ?? 0) + 1 }]
+        : [wait];
     }
     // Each run is news or a visit, so a watch's wait counts from the last one.
     const lastRun = shell.latestRunCompletedAt;
@@ -262,13 +272,14 @@ const make = Effect.gen(function* () {
 
   const tell = (
     waits: ReadonlyArray<OrchestrationV2ThreadWait>,
-    due: ReadonlyArray<{ readonly wait: OrchestrationV2ThreadWait }>,
+    due: ReadonlyArray<DueWait>,
     now: DateTime.Utc,
   ) => {
-    const told = new Set(due.map(({ wait }) => wait.taskId));
-    return waits.map((wait) =>
-      told.has(wait.taskId) ? { ...wait, toldAt: DateTime.formatIso(now) } : wait,
-    );
+    const names = new Map(due.map(({ wait, name }) => [wait.taskId, name]));
+    return waits.map((wait) => {
+      const name = names.get(wait.taskId);
+      return name === undefined ? wait : { ...wait, name, toldAt: DateTime.formatIso(now) };
+    });
   };
 
   // The held turn is what waits, so it has to end before a message can reach the agent.
@@ -279,6 +290,7 @@ const make = Effect.gen(function* () {
   ) {
     const due = before.flatMap((wait) =>
       wait.holdsTurn === true &&
+      wait.released !== true &&
       wait.toldAt === undefined &&
       endOf(wait, undefined) <= DateTime.toEpochMillis(now)
         ? [{ wait, task: undefined }]
@@ -286,7 +298,7 @@ const make = Effect.gen(function* () {
     );
     if (due.length === 0) return;
     const described = yield* describe(shell, due, now);
-    yield* sync(shell.id, before, tell(before, due, now), now, described);
+    yield* sync(shell.id, before, tell(before, described, now), now, described);
     yield* threads.awaitBackgroundTasks({
       threadId: shell.id,
       taskIds: due.map(({ wait }) => wait.taskId),
@@ -318,13 +330,8 @@ const make = Effect.gen(function* () {
         ? [{ wait, task }]
         : [];
     });
-    yield* sync(
-      threadId,
-      before,
-      tell(waits, due, now),
-      now,
-      due.length === 0 ? [] : yield* describe(shell, due, now),
-    );
+    const described = due.length === 0 ? [] : yield* describe(shell, due, now);
+    yield* sync(threadId, before, tell(waits, described, now), now, described);
   });
 
   const sweep = projections.getWaitingThreadIds().pipe(

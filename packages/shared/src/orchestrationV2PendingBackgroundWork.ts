@@ -305,7 +305,9 @@ export function derivePendingBackgroundWork(
 ): ReadonlyArray<PendingBackgroundWorkTask> {
   const tasks = listPendingWork(input);
   const told = new Set(
-    input.waits?.flatMap((wait) => (wait.toldAt === undefined ? [] : [wait.taskId])),
+    input.waits?.flatMap((wait) =>
+      wait.toldAt === undefined || wait.released === true ? [] : [wait.taskId],
+    ),
   );
   return told.size === 0
     ? tasks

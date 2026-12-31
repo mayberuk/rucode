@@ -1,6 +1,7 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  CommandId,
   EventId,
   MessageId,
   type OrchestrationV2AppThread,
@@ -38,6 +39,7 @@ import { TaskProcessFinder } from "../orchestration-v2/AdoptedBackgroundWork.ts"
 import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as EventStore from "../orchestration-v2/EventStore.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderSessionManager from "../orchestration-v2/ProviderSessionManager.ts";
@@ -108,6 +110,7 @@ const sessionsLayer = Layer.effect(
   ProviderSessionManager.ProviderSessionManagerV2,
   Effect.gen(function* () {
     const sink = yield* EventSink.EventSinkV2;
+    let rosters = 0;
     const runtime = {
       driver,
       awaitBackgroundTasks: ({ taskIds, awaited }) =>
@@ -118,7 +121,7 @@ const sessionsLayer = Layer.effect(
             .write({
               events: [
                 providerThreadUpdatedEvent(
-                  `event:roster:${DateTime.toEpochMillis(now)}`,
+                  `event:roster:${++rosters}`,
                   providerThread(worker, [{ ...job, ...(awaited ? { awaited: true } : {}) }], now),
                 ),
               ],
@@ -274,7 +277,7 @@ const thread = (id: ThreadId): OrchestrationV2AppThread => {
   };
 };
 
-const setup = Effect.gen(function* () {
+const setupWith = Effect.fnUntraced(function* (options: { readonly coordinatorListens: boolean }) {
   const sink = yield* EventSink.EventSinkV2;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const registry = yield* CoordinatorRegistry;
@@ -300,8 +303,10 @@ const setup = Effect.gen(function* () {
     Effect.forkScoped({ startImmediately: true }),
   );
   yield* registry.start();
-  yield* (yield* WakeScheduler).start();
-  yield* (yield* WakeRules).start();
+  if (options.coordinatorListens) {
+    yield* (yield* WakeScheduler).start();
+    yield* (yield* WakeRules).start();
+  }
 
   let markers = 0;
   /** A message in another chat, read after everything written before it. */
@@ -372,9 +377,33 @@ const setup = Effect.gen(function* () {
 
   const threads = yield* ThreadManagement.ThreadManagementService;
   const { sweep } = yield* WaitEndReactor.WaitEndReactor;
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const heard = yield* Heard;
   return {
-    heard: yield* Heard,
+    heard,
+    /** Everything the coordinator was told up to the wake with these words. */
+    hear: Effect.fnUntraced(function* (words: string) {
+      let told = "";
+      while (!told.includes(words)) told += yield* Queue.take(heard);
+      return told;
+    }),
+    caughtUp,
     endTurn,
+    orchestrator,
+    projections,
+    release: threads.awaitBackgroundTasks({ threadId: worker, taskIds: [TASK], awaited: false }),
+    /** What the provider lists as running, as after a restart. */
+    listTasks: (tasks: OrchestrationV2ProviderThread["pendingBackgroundTasks"]) =>
+      Effect.flatMap(DateTime.now, (now) =>
+        sink.write({
+          events: [
+            providerThreadUpdatedEvent(
+              `event:listed:${DateTime.toEpochMillis(now)}`,
+              providerThread(worker, tasks, now),
+            ),
+          ],
+        }),
+      ),
     sweep,
     wait: (endsInMinutes?: number) =>
       threads.awaitBackgroundTasks({
@@ -391,6 +420,10 @@ const setup = Effect.gen(function* () {
   };
 });
 
+const setup = setupWith({ coordinatorListens: true });
+/** Hours pass quickly without the coordinator's 30-second checks. */
+const chatOnly = setupWith({ coordinatorListens: false });
+
 const provideTest = <A, E>(
   test: Effect.Effect<A, E, Layer.Success<typeof testLayer> | Scope.Scope>,
 ) =>
@@ -402,7 +435,7 @@ const provideTest = <A, E>(
 it.effect("a stuck job wakes its chat once at the chosen end, then its coordinator", () =>
   provideTest(
     Effect.gen(function* () {
-      const { heard, endTurn, sweep, wait, wakes, shell } = yield* setup;
+      const { heard, hear, endTurn, sweep, wait, wakes, shell } = yield* setup;
       yield* wait(45);
       yield* endTurn("Tests are running.");
       yield* sweep;
@@ -426,8 +459,7 @@ it.effect("a stuck job wakes its chat once at the chosen end, then its coordinat
       yield* endTurn("Nothing to do here.");
       yield* TestClock.adjust("2 minutes");
       yield* TestClock.adjust("5 seconds");
-      const alert = yield* Queue.take(heard);
-      assert.include(alert, "nothing recorded will wake it");
+      const alert = yield* hear("nothing recorded will wake it");
       assert.include(alert, "Nothing to do here.");
 
       yield* TestClock.adjust("1 hour");
@@ -444,11 +476,11 @@ it.effect("a stuck job wakes its chat once at the chosen end, then its coordinat
 it.effect("a wait without a chosen end cannot hide a chat that waits for its coordinator", () =>
   provideTest(
     Effect.gen(function* () {
-      const { heard, endTurn, sweep, wait, wakes } = yield* setup;
+      const { heard, hear, caughtUp, endTurn, sweep, wait, wakes } = yield* setup;
       yield* wait();
       yield* endTurn("Built. I wait for the coordinator's word.");
       yield* sweep;
-      yield* TestClock.adjust("719 minutes");
+      yield* TestClock.adjust("239 minutes");
       yield* sweep;
       assert.deepStrictEqual(yield* wakes, []);
       yield* TestClock.adjust("1 minute");
@@ -457,7 +489,24 @@ it.effect("a wait without a chosen end cannot hide a chat that waits for its coo
       yield* endTurn("I still wait for the coordinator's word.");
       yield* TestClock.adjust("2 minutes");
       yield* TestClock.adjust("5 seconds");
-      assert.include(yield* Queue.take(heard), "I still wait for the coordinator's word.");
+      const alert = yield* hear("I still wait for the coordinator's word.");
+      assert.include(
+        alert,
+        'its wait for "Full test suite" passed its end, waiting since 2026-12-30 10:00Z, end moved 0 times',
+      );
+
+      yield* wait(30);
+      yield* TestClock.adjust("1 minute");
+      yield* wait(60);
+      yield* caughtUp;
+      yield* TestClock.adjust("5 seconds");
+      yield* hear(
+        'moved the end of its wait for "Full test suite" a second time, waiting since 2026-12-30 10:00Z',
+      );
+      yield* wait(90);
+      yield* caughtUp;
+      yield* TestClock.adjust("10 minutes");
+      assert.deepStrictEqual(yield* Queue.clear(heard), []);
     }),
   ),
 );
@@ -480,6 +529,106 @@ it.effect("a new end time makes the wait hold its chat again", () =>
       yield* TestClock.adjust("1 minute");
       yield* sweep;
       assert.strictEqual((yield* wakes).length, 2);
+    }),
+  ),
+);
+
+it.effect("news on a pull request gives its watch a new end time, its own wake does not", () =>
+  provideTest(
+    Effect.gen(function* () {
+      const { endTurn, listTasks, orchestrator, sweep, wakes, shell } = yield* chatOnly;
+      const key = { host: "github.com", repository: "acme/app", number: 7 };
+      const overdue = Effect.map(shell, (seen) =>
+        seen?.pendingBackgroundTasks?.map((task) => task.overdue === true),
+      );
+      yield* listTasks([]);
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.watch",
+        commandId: CommandId.make("command:watch"),
+        threadId: worker,
+        ...key,
+        watching: true,
+        link: { url: "https://github.com/acme/app/pull/7", source: "agent" },
+      });
+      yield* endTurn("I wait for the review.");
+      yield* sweep;
+      yield* TestClock.adjust("24 hours");
+      yield* sweep;
+      assert.strictEqual((yield* wakes).length, 1);
+      yield* endTurn("Still no review.");
+      yield* sweep;
+      assert.deepStrictEqual(yield* overdue, [true]);
+
+      yield* TestClock.adjust("1 hour");
+      const watch = (yield* shell)?.pullRequests?.[0]?.watch;
+      assert.isDefined(watch);
+      if (watch === undefined) return;
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request-watch.sync",
+        commandId: CommandId.make("command:news"),
+        threadId: worker,
+        ...key,
+        startedAt: watch.startedAt,
+        watch: { ...watch, wakes: 1 },
+        wake: {
+          messageId: MessageId.make("message:news"),
+          text: "A reviewer commented.",
+          includesRemarks: true,
+          notification: {
+            source: { kind: "monitor" },
+            outcome: "updated",
+            summary: "A reviewer commented",
+          },
+        },
+      });
+      yield* endTurn("Pushed. I wait for another review.");
+      assert.deepStrictEqual(yield* overdue, [false]);
+      yield* sweep;
+      yield* TestClock.adjust("23 hours");
+      yield* sweep;
+      assert.strictEqual((yield* wakes).length, 2);
+      yield* TestClock.adjust("1 hour");
+      yield* sweep;
+      assert.include((yield* wakes).at(-1), "no news for 24 h");
+    }),
+  ),
+);
+
+it.effect("a job that is missing from the list for a while does not wake its chat again", () =>
+  provideTest(
+    Effect.gen(function* () {
+      const { endTurn, listTasks, sweep, wait, wakes, shell } = yield* chatOnly;
+      yield* wait(10);
+      yield* endTurn("Waiting.");
+      yield* TestClock.adjust("10 minutes");
+      yield* sweep;
+      yield* endTurn("Leaving it.");
+      const other = { ...job, taskId: "bg-other" };
+      yield* listTasks([other]);
+      yield* sweep;
+      yield* TestClock.adjust("1 minute");
+      yield* listTasks([{ ...job, awaited: true }, other]);
+      yield* sweep;
+      yield* TestClock.adjust("5 hours");
+      yield* sweep;
+      assert.strictEqual((yield* wakes).length, 1);
+      const tasks = (yield* shell)?.pendingBackgroundTasks;
+      assert.strictEqual(tasks?.find(({ taskId }) => taskId === TASK)?.overdue, true);
+    }),
+  ),
+);
+
+it.effect("stopping a wait and starting it again does not hide a moved end", () =>
+  provideTest(
+    Effect.gen(function* () {
+      const { projections, wait, release } = yield* chatOnly;
+      yield* wait(10);
+      for (const minutes of [20, 30]) {
+        yield* release;
+        yield* wait(minutes);
+      }
+      const { thread: seen } = yield* projections.getThreadRecords(worker, []);
+      assert.strictEqual(seen.waits?.[0]?.moved, 2);
     }),
   ),
 );

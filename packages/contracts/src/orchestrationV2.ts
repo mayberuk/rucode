@@ -705,6 +705,12 @@ export const OrchestrationV2ThreadWait = Schema.Struct({
   /** The provider keeps the turn open for this wait, so the wait ends only by releasing it. */
   holdsTurn: Schema.optional(Schema.Literal(true)),
   toldAt: Schema.optional(IsoDateTime),
+  /** What the wait is for, once it is known. */
+  name: Schema.optional(TrimmedNonEmptyString),
+  /** How often the end was moved back. */
+  moved: Schema.optional(NonNegativeInt),
+  /** The agent no longer waits. The entry stays, or stopping and starting would clear `moved`. */
+  released: Schema.optional(Schema.Literal(true)),
 });
 export type OrchestrationV2ThreadWait = typeof OrchestrationV2ThreadWait.Type;
 

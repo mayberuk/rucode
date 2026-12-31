@@ -158,6 +158,7 @@ import {
   derivePendingBackgroundWork,
   hasPendingBackgroundSubagent,
   pendingBackgroundTurnItems,
+  pullRequestWatchTaskId,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
@@ -6091,6 +6092,29 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           commandType: command.type,
           cause:
             "The pull request watch ended, its thread settled or a push replaced its head while it was read.",
+        });
+      }
+      // News starts the wait for more news over, or this wake's own turn would end as overdue.
+      const news = new Set(
+        wake === undefined
+          ? []
+          : entries.flatMap(({ link }) =>
+              link === undefined ? [] : [pullRequestWatchTaskId(link)],
+            ),
+      );
+      const waits = (thread.waits ?? []).filter(
+        (wait) => wait.toldAt === undefined || !news.has(wait.taskId),
+      );
+      if (waits.length !== (thread.waits ?? []).length) {
+        // Before the link events, because this payload still holds the old links.
+        yield* emit(
+          events,
+          command,
+        )({
+          type: "thread.metadata-updated",
+          threadId: thread.id,
+          occurredAt: yield* DateTime.now,
+          payload: { ...thread, waits },
         });
       }
       for (const { entry } of entries) {
