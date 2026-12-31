@@ -532,6 +532,7 @@ import { freshHandoffRequestPrompt } from "@t3tools/shared/threadHandoff";
 import { runFollowsCards } from "@t3tools/shared/agentAwareness";
 import type { ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
 import type { AccountKey, AccountProvider } from "@t3tools/contracts/accounts";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { useCliSessionComposer } from "./chat/CliSessionBanner";
 import type { AssistantCommentSelection } from "./chat/AssistantSelectionToolbar";
 import type { HeldComment } from "./chat/comments/heldComments.logic";
@@ -954,8 +955,11 @@ export default function ChatView(props: ChatViewProps) {
   if (commentSelection && commentSelection.threadKey !== routeThreadKey) {
     setCommentSelection(null);
   }
-  const citeAssistantText = (citation: AssistantCitation) => {
-    const inserted = composerRef.current?.citeAssistantText(citation) ?? false;
+  const citeAssistantText = (
+    citation: AssistantCitation,
+    sourceAnchor?: AssistantCitationSourceAnchor,
+  ) => {
+    const inserted = composerRef.current?.citeAssistantText(citation, sourceAnchor) ?? false;
     if (!inserted) {
       toastManager.add({
         type: "warning",

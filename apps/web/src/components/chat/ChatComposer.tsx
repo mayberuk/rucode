@@ -245,7 +245,9 @@ import {
   shouldUseCompactComposerPrimaryActions,
   shouldUseCompactComposerFooter,
 } from "../composerFooterLayout";
+import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import {
+  type ComposerCitationCommentRequest,
   type ComposerPromptEditorHandle,
   ComposerPromptEditorTiptap as ComposerPromptEditor,
 } from "../ComposerPromptEditorTiptap";
@@ -505,7 +507,10 @@ export interface ChatComposerHandle {
     clipboardData: DataTransfer,
     options: { bypassAutoAttachment: boolean; trusted: boolean },
   ) => boolean;
-  citeAssistantText: (citation: AssistantCitation) => boolean;
+  citeAssistantText: (
+    citation: AssistantCitation,
+    sourceAnchor?: AssistantCitationSourceAnchor,
+  ) => boolean;
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
@@ -2434,6 +2439,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       expandedCursorAfterReplace?: number;
       selectionAfterReplace?: { start: number; end: number };
       focusEditorAfterReplace?: boolean;
+      citationComment?: {
+        start: number;
+        sourceAnchor: AssistantCitationSourceAnchor | undefined;
+        insertedSpaces: ComposerCitationCommentRequest["insertedSpaces"];
+      };
     },
   ): boolean => {
     if (
@@ -2462,6 +2472,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       selection?.start ??
       expandCollapsedComposerCursor(next.text, nextCursor, isLiteralPendingAnswer);
     if (selection) composerEditorRef.current?.requestSelectionRange(next.text, selection);
+    if (options?.citationComment) {
+      composerEditorRef.current?.requestCitationComment({
+        previousValue: currentText,
+        value: next.text,
+        citationStart: options.citationComment.start,
+        sourceAnchor: options.citationComment.sourceAnchor,
+        insertedSpaces: options.citationComment.insertedSpaces,
+      });
+    }
     promptRef.current = next.text;
     pendingPromptCursorRef.current = {
       targetKey: attachmentTargetKeyRef.current,
@@ -3980,6 +3999,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     position: "cursor" | "end" | number,
     options?: {
       ensureLeadingBoundary?: boolean;
+      /** Without an anchor the comment box opens at the quote's chip. */
+      citationComment?: { sourceAnchor: AssistantCitationSourceAnchor | undefined };
       reservedDraftKey?: string;
       clipboardPaste?: PastedComposerClipboard;
       focus?: boolean;
@@ -3988,7 +4009,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (
       text.length === 0 ||
       !acceptsComposerText ||
-      (speechInput.freezesEditor && options?.reservedDraftKey !== attachmentTargetKey)
+      (speechInput.freezesEditor && options?.reservedDraftKey !== attachmentTargetKey) ||
+      (options?.citationComment && !composerEditorRef.current)
     ) {
       return false;
     }
@@ -4018,7 +4040,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       cursor,
       rangeEnd,
       `${boundary}${text}`,
-      options?.focus === false ? { focusEditorAfterReplace: false } : undefined,
+      options?.citationComment
+        ? {
+            citationComment: {
+              start: cursor + boundary.length,
+              sourceAnchor: options.citationComment.sourceAnchor,
+              insertedSpaces: { before: boundary !== "", after: rangeEnd === cursor },
+            },
+            focusEditorAfterReplace: false,
+          }
+        : options?.focus === false
+          ? { focusEditorAfterReplace: false }
+          : undefined,
     );
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
@@ -5037,9 +5070,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return insertComposerTextAtEndStable(paste.text, { clipboardPaste: paste });
       },
-      citeAssistantText: (citation) =>
+      citeAssistantText: (citation, sourceAnchor) =>
         insertComposerTextStable(formatAssistantCitationForComposer(citation), "cursor", {
           ensureLeadingBoundary: true,
+          citationComment: { sourceAnchor },
         }),
       replyToResponse: (response) => {
         // An open question owns the composer, and its answer would not carry the reply.
