@@ -49,9 +49,9 @@ import { threadFingerprint } from "./WorkState.ts";
 const decodeReady = Schema.decodeUnknownEffect(ChiefApplyReadyParameters);
 const here = EnvironmentId.make("desk");
 const ref: ChiefWorkRef = { kind: "thread", environmentId: here, id: "build" };
-const quiet = threadFingerprint(["", ""]);
+const quiet = threadFingerprint("");
 /** The linked chat, once the person has written in it. */
-const wrote = threadFingerprint(["", "1970-01-01T00:00:30.000Z"]);
+const wrote = threadFingerprint("1970-01-01T00:00:30.000Z");
 const at = "1970-01-01T00:01:00.000Z";
 const ask: typeof ChiefAskParameters.Type = {
   workspaceId: null,
@@ -572,32 +572,6 @@ it.effect("sends an agent wake when the person writes in the chat behind an open
       expect(pending?.body.by).toBe("chief");
     }).pipe(Effect.provide(f.build(true)));
   }).pipe(Effect.provide(database)),
-);
-
-it.effect(
-  "keeps a question when another request takes the asked one's place, and when that one leaves",
-  () =>
-    Effect.gen(function* () {
-      const f = yield* fixture;
-      f.state.fingerprint = threadFingerprint(["request-1", ""]);
-      yield* Effect.gen(function* () {
-        const cards = yield* Services.ChiefCards;
-        yield* cards.ask(ask);
-        const next = yield* Stream.runHead(cards.changes).pipe(
-          Effect.forkChild({ startImmediately: true }),
-        );
-        f.state.fingerprint = threadFingerprint(["request-2", ""]);
-        yield* Queue.offer(f.changes, ref);
-        expect(Option.getOrThrow(yield* Fiber.join(next))).toMatchObject({
-          status: "open",
-          checking: true,
-        });
-        f.state.fingerprint = threadFingerprint(["", ""]);
-        yield* Queue.offer(f.changes, ref);
-        yield* TestClock.adjust("1 second");
-        expect(yield* cards.open).toMatchObject([{ status: "open", checking: true }]);
-      }).pipe(Effect.provide(f.build()));
-    }).pipe(Effect.provide(database)),
 );
 
 it.effect("refuses empty meanings, repeated work and a sixth open question", () =>

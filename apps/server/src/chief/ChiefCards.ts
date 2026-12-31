@@ -29,7 +29,7 @@ import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as ReadyToTry from "../questions/ReadyToTry.ts";
-import { threadFingerprint, threadReading, workKey, type WorkChange } from "./WorkState.ts";
+import { lastWrote, workKey, type WorkChange } from "./WorkState.ts";
 import {
   ChiefCards,
   ChiefDirectory,
@@ -444,22 +444,13 @@ const make = Effect.gen(function* () {
       }
       unreached.delete(workKey(ref));
       if (ref.kind !== "thread") return previous ?? state.fingerprint;
-      const latest = threadReading(state.fingerprint);
-      const before = threadReading(previous);
-      if (!latest) return previous ?? state.fingerprint;
-      const [request, wroteAt] = latest;
-      if (!before) {
-        // With no earlier reading at all, the card's own age says whether the message is new.
-        if (previous === null && wroteAt > card.askedAt) unclear = true;
-        return state.fingerprint;
-      }
-      const [asked, seen] = before;
-      // A request can leave unanswered, or behind a newer one, so its going ends no question.
-      if (wroteAt > seen || (asked && request !== asked)) unclear = true;
-      return threadFingerprint([
-        source === "confirm" ? request : asked && request,
-        wroteAt > seen ? wroteAt : seen,
-      ]);
+      const latest = lastWrote(state.fingerprint);
+      if (latest === null) return previous ?? state.fingerprint;
+      const seen = lastWrote(previous);
+      if (seen !== null && latest <= seen) return previous;
+      // With no earlier reading at all, the card's own age says whether the message is new.
+      if (seen !== null || (previous === null && latest > card.askedAt)) unclear = true;
+      return state.fingerprint;
     });
     if (states.some((s) => s.known && s.ended)) {
       const next = { ...card, status: "overtaken" as const, laterUntil: null };

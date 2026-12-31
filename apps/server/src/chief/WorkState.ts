@@ -1,6 +1,3 @@
-// oxlint-disable-next-line effecttsgo/node-builtin-import -- A synchronous digest inside a pure mapping.
-import * as NodeCrypto from "node:crypto";
-
 import {
   ChiefWorkStateResult,
   ThreadId,
@@ -15,13 +12,11 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as CoordinatorCalls from "../coordinator/CoordinatorCalls.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
-import { questionKeyOfRequest } from "../orchestration-v2/needsYouQuestions.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -46,22 +41,12 @@ export const workKey = (ref: ChiefWorkRef) =>
     ref.kind === "pull-request" ? (ref.url ?? ref.id) : ref.id,
   ]);
 
-/** A chat's fingerprint: `requestMark` and when the person last wrote in it, both "" when none. */
-const ThreadReading = Schema.fromJsonString(Schema.Tuple([Schema.String, Schema.String]));
-const decodeReading = Schema.decodeUnknownOption(ThreadReading);
-export const threadFingerprint = Schema.encodeSync(ThreadReading);
-/** Null for a fingerprint in another format, which holds nothing to compare. */
-export const threadReading = (fingerprint: string | null) =>
-  Option.getOrNull(decodeReading(fingerprint));
-
-/**
- * Names the pending request, hashed because ids can be longer than a fingerprint may be. A question
- * written in a reply is left out: Chief takes it over and later replies drop it, both as progress.
- */
-const requestMark = (id: string | undefined) =>
-  id === undefined || questionKeyOfRequest(id) !== null
-    ? ""
-    : NodeCrypto.createHash("sha256").update(id).digest("hex").slice(0, 16);
+const WROTE = "wrote:";
+/** A chat's fingerprint: when the person last wrote in it, or "" when they never did. */
+export const threadFingerprint = (wroteAt: string) => WROTE + wroteAt;
+/** Null for a fingerprint in another format, such as one from an older server. */
+export const lastWrote = (fingerprint: string | null) =>
+  fingerprint?.startsWith(WROTE) ? fingerprint.slice(WROTE.length) : null;
 
 const unknown = (ref: ChiefWorkRef): State => ({ ref, known: false, ended: null, fingerprint: "" });
 const known = (ref: ChiefWorkRef, fingerprint: string, ended: State["ended"] = null): State => ({
@@ -111,16 +96,13 @@ const make = Effect.gen(function* () {
         if (!shell) {
           // A deleted chat has no shell, but its own row still says it was dropped.
           const thread = yield* projections.findThread(ThreadId.make(ref.id));
-          if (thread?.deletedAt) return known(ref, threadFingerprint(["", ""]), "dropped");
+          if (thread?.deletedAt) return known(ref, threadFingerprint(""), "dropped");
           break;
         }
         const wroteAt = shell.latestUserAuthoredMessageAt;
         return known(
           ref,
-          threadFingerprint([
-            requestMark(shell.pendingRuntimeRequest?.id),
-            wroteAt ? DateTime.formatIso(wroteAt) : "",
-          ]),
+          threadFingerprint(wroteAt ? DateTime.formatIso(wroteAt) : ""),
           shell.deletedAt !== null
             ? "dropped"
             : shell.archivedAt !== null || shell.settledOverride === "settled"
