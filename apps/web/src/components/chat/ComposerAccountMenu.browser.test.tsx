@@ -21,6 +21,7 @@ import * as DateTime from "effect/DateTime";
 import { it, expect, onTestFinished, vi } from "vite-plus/test";
 import { mSource } from "gt-react";
 import { page, userEvent } from "vite-plus/test/browser";
+import { createStore } from "zustand";
 import { render } from "../../../test/render";
 import { ComposerAccountMenu, type ComposerAccount } from "./ComposerAccountMenu";
 import * as Cause from "effect/Cause";
@@ -1168,8 +1169,7 @@ it.each([
       composerControlsHidden={expected.hidden}
       providerInstanceEntries={entries}
       account={menu}
-      modelPickerOpen={false}
-      onModelPickerOpenChange={() => {}}
+      modelPickerOpen={createStore(() => false)}
     />,
   );
   await expect

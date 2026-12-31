@@ -108,6 +108,7 @@
     "./threadPullRequest": "./src/threadPullRequest.ts",
     "./threadRecap": "./src/threadRecap.ts",
     "./threadSearch": "./src/threadSearch.ts",
+    "./threadTags": "./src/threadTags.ts",
     "./threadTitle": "./src/threadTitle.ts",
     "./usage": "./src/usage.ts",
     "./usageLedger": "./src/usageLedger.ts",

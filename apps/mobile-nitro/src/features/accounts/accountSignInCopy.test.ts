@@ -44,6 +44,7 @@ vi.mock("app-t3uikit", () => ({
       _controller: unknown,
       title: string,
       _placeholder: string,
+      _fitsContent: boolean,
       _search: unknown,
       dismiss: () => void,
     ) {

@@ -2525,7 +2525,6 @@ export const MERGE_REQUEST_WATCH_FINGERPRINT_GRAPHQL_QUERY = `query($fullPath: I
       notes(filter: ONLY_COMMENTS, last: 100) {
         nodes { lastEditedAt lastEditedBy { username } resolved }
       }
-      approvedBy { nodes { username } }
       activity: notes(filter: ONLY_ACTIVITY, last: 1) { nodes { id } }
     }
   }
@@ -2600,13 +2599,6 @@ const decodeMergeRequestWatchFingerprint = decodeJsonResult(
                   ),
                 ),
               }),
-              approvedBy: Schema.optional(
-                Schema.NullOr(
-                  Schema.Struct({
-                    nodes: Schema.Array(Schema.NullOr(Schema.Struct({ username: Schema.String }))),
-                  }),
-                ),
-              ),
               activity: Schema.optional(
                 Schema.Struct({
                   nodes: Schema.Array(Schema.NullOr(Schema.Struct({ id: Schema.String }))),

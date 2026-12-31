@@ -780,19 +780,27 @@ const ClientSettingsStruct = Schema.Struct({
  * layout of "projects" with no stored folders choice becomes `boringSidebarEnabled: true`; neither
  * key is decoded or encoded, so the next write drops them.
  */
-export const ClientSettingsSchema = Object.assign(
-  Schema.Record(Schema.String, Schema.Unknown).pipe(
-    Schema.decodeTo(ClientSettingsStruct, {
-      decode: SchemaGetter.transform((stored) =>
-        stored.sidebarLayout === "projects" && !Object.hasOwn(stored, "boringSidebarEnabled")
-          ? ({ ...stored, boringSidebarEnabled: true } as typeof ClientSettingsStruct.Encoded)
-          : (stored as typeof ClientSettingsStruct.Encoded),
-      ),
-      encode: SchemaGetter.transform((encoded) => encoded),
-    }),
-  ),
-  { fields: ClientSettingsStruct.fields },
-);
+const storedClientSettings = (struct: typeof ClientSettingsStruct) =>
+  Object.assign(
+    Schema.Record(Schema.String, Schema.Unknown).pipe(
+      Schema.decodeTo(struct, {
+        decode: SchemaGetter.transform((stored) =>
+          stored.sidebarLayout === "projects" && !Object.hasOwn(stored, "boringSidebarEnabled")
+            ? ({ ...stored, boringSidebarEnabled: true } as typeof ClientSettingsStruct.Encoded)
+            : (stored as typeof ClientSettingsStruct.Encoded),
+        ),
+        encode: SchemaGetter.transform((encoded) => encoded),
+      }),
+    ),
+    { fields: struct.fields },
+  );
+
+type ClientSettingsFields = typeof ClientSettingsStruct.fields;
+
+export const ClientSettingsSchema = Object.assign(storedClientSettings(ClientSettingsStruct), {
+  mapFields: (map: (fields: ClientSettingsFields) => ClientSettingsFields) =>
+    storedClientSettings(ClientSettingsStruct.mapFields(map)),
+});
 export type ClientSettings = typeof ClientSettingsSchema.Type;
 
 /** Labs toggles saved on the client. Full telemetry reports the names of those that are on. */

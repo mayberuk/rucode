@@ -11,10 +11,7 @@ const runtimeOptions = runtimeModeOptions.map((mode) => resolveRuntimeModeOption
 const driver = ProviderDriverKind.make("claudeAgent");
 const model = "sonnet";
 type ControlsProps = ComponentProps<typeof ComposerControlsBar>;
-export const composerControlsProps: Omit<
-  ControlsProps,
-  "account" | "modelPickerOpen" | "onModelPickerOpenChange"
-> = {
+export const composerControlsProps: Omit<ControlsProps, "account" | "modelPickerOpen"> = {
   environmentId,
   onAddProvider: undefined,
   workspaceCwd: null,

@@ -223,11 +223,11 @@ vi.mock("../settings/useSettingsWriter", () => ({
     () =>
     async (
       targets: ReadonlyArray<{ readonly environment: { readonly environmentId: string } }>,
-      writes: Write["writes"],
+      plan: (current: typeof targets) => Write["writes"],
     ) => {
       fake.writes.push({
         targets: targets.map((target) => target.environment.environmentId),
-        writes,
+        writes: plan(targets),
       });
     },
 }));

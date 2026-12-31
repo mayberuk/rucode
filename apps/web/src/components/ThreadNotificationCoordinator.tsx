@@ -120,6 +120,7 @@ const NOTHING_ANNOUNCED: ThreadNotificationObservation = {
   settled: false,
   completedAt: null,
   backgroundWake: false,
+  card: null,
 };
 
 interface WatchedEnvironment {

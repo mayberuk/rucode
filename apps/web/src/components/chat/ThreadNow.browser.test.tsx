@@ -20,7 +20,7 @@ const item = (overrides: Partial<ThreadNowItem> = {}): ThreadNowItem => ({
 });
 
 const view = (props: Partial<Parameters<typeof ThreadNow>[0]>) => (
-  <ThreadNow attention={null} work={null} syncPhase={null} goal={null} {...props} />
+  <ThreadNow attention={null} work={null} goal={null} {...props} />
 );
 
 const lines = (container: HTMLElement) => [

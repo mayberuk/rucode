@@ -44,7 +44,7 @@ import { ScrollPage } from "../../ui/ScrollPage.tsx";
 import { useTheme } from "../../ui/theme.ts";
 import { showAlert, showToast } from "../../ui/uikit.ts";
 import { ListMessage } from "../forge/ForgeUI.tsx";
-import { reconnectEnvironment } from "../settings/EnvironmentRows.tsx";
+import { reconnectEnvironment } from "../settings/environmentActions.ts";
 import {
   askedLine,
   earlierLead,

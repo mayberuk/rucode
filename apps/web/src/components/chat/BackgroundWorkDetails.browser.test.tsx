@@ -119,7 +119,6 @@ function codexRunView(command: string, onOpenThread: (threadId: ThreadId) => voi
   return (
     <ThreadNow
       attention={null}
-      syncPhase={null}
       goal={null}
       work={
         backgroundWorkNowItems({
@@ -221,7 +220,6 @@ it("renders a command that is not a Codex run, and a subagent, as before", async
   const view = (command: string) => (
     <ThreadNow
       attention={null}
-      syncPhase={null}
       goal={null}
       work={
         backgroundWorkNowItems({

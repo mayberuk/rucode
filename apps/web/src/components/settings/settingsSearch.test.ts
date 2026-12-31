@@ -100,9 +100,7 @@ describe("searchSettings", () => {
   });
 
   it("lists Chief and coordinators under Connections and finds it by chief, coordinator or machines", () => {
-    const connections = settingsNavGroups(false, false).find(
-      (group) => group.heading === "Connections",
-    );
+    const connections = settingsNavGroups(false).find((group) => group.heading === "Connections");
     expect(connections?.paths).toEqual([
       "/settings/connections",
       "/settings/coordinators",
@@ -130,10 +128,11 @@ describe("searchSettings", () => {
   });
 
   it("lists Accounts under Agents right after Providers and finds it without a scope", () => {
-    const agents = settingsNavGroups(false, false).find((group) => group.heading === "Agents");
+    const agents = settingsNavGroups(false).find((group) => group.heading === "Agents");
     expect(agents?.paths).toEqual([
       "/settings/providers",
       "/settings/accounts",
+      "/settings/tools",
       "/settings/threads",
       "/settings/browser",
       "/settings/devices",

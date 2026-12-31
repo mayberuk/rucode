@@ -25,7 +25,6 @@ import {
   withMessageSenderNote,
 } from "@t3tools/contracts/orchestrationV2";
 import {
-  OrchestratorMcpTaskRole,
   orchestratorMcpOutsideLaunchNext,
   orchestratorMcpQuestionBlocksSend,
   orchestratorMcpQueueSendNext,
@@ -37,7 +36,7 @@ import {
   PreviewAutomationError,
   PreviewAutomationUnavailableError,
 } from "@t3tools/contracts/previewAutomation";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { OrchestratorMcpTaskRole, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { PullRequestOperationError, PullRequestState } from "@t3tools/contracts/pullRequest";
 import { AgentFeedbackMode, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
@@ -189,7 +188,6 @@ const MODELS = {
   "claude-sonnet-5-6": "Sonnet 5.6",
   "claude-opus-5-6": "Opus 5.6",
   "claude-sonnet-5-5": "Sonnet 5.5",
-  "claude-opus-5-6": "Opus 5.6",
   "claude-opus-5-5": "Opus 5.5",
   "claude-haiku-5-5": "Haiku 5.5",
   "gpt-6.1-sol": "GPT-6.1 Sol",
@@ -210,7 +208,6 @@ export const PRICES = {
   "claude-sonnet-5-5": { input: 2, output: 10, cacheWrite: 2.5, cacheRead: 0.2 },
   "claude-haiku-5-5": { input: 0.1, output: 0.5, cacheWrite: 0.125, cacheRead: 0.01 },
   "claude-opus-5-5": { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
-  "claude-opus-5-6": { input: 4, output: 20, cacheWrite: 5, cacheRead: 0.2 },
 };
 type PricedModel = keyof typeof PRICES;
 /** GPT models that can play the shell through CLIProxyAPI, when no Anthropic key is at hand. */

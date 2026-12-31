@@ -202,7 +202,7 @@ import {
   selectAssistantCitationKey,
   useSideChatCitationReveal,
 } from "../lib/assistantCitationNavigation";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+
 import { useStore } from "zustand";
 import { shallow } from "zustand/vanilla/shallow";
 import { useShallow } from "zustand/react/shallow";
@@ -954,11 +954,8 @@ export default function ChatView(props: ChatViewProps) {
   if (commentSelection && commentSelection.threadKey !== routeThreadKey) {
     setCommentSelection(null);
   }
-  const citeAssistantText = (
-    citation: AssistantCitation,
-    sourceAnchor?: AssistantCitationSourceAnchor,
-  ) => {
-    const inserted = composerRef.current?.citeAssistantText(citation, sourceAnchor) ?? false;
+  const citeAssistantText = (citation: AssistantCitation) => {
+    const inserted = composerRef.current?.citeAssistantText(citation) ?? false;
     if (!inserted) {
       toastManager.add({
         type: "warning",

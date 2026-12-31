@@ -78,7 +78,8 @@ it.effect("tells a refused search from a host-wide limit during one", () =>
         );
       }).pipe(
         Effect.provide(
-          GitLabPullRequestCli.layer.pipe(
+          GitLabTransport.layer.pipe(
+            Layer.provide(GitLabPullRequestCli.layer),
             Layer.provide(GitLabCli.layer),
             Layer.provide(
               TestSourceControlHost.layer({

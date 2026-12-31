@@ -322,10 +322,17 @@ export function useSetAutomaticSwitching(): (automatic: boolean) => void {
         writable.map((target) => target.presentation),
         null,
       ),
-      writable.map((target) => ({
-        environmentId: target.environmentId,
-        patch: { accountSwitching: { ...target.settings, automatic } },
-      })),
+      (current) =>
+        current.map(({ environment }) => ({
+          environmentId: environment.environmentId,
+          patch: {
+            accountSwitching: {
+              ...(environment.serverConfig.settings.accountSwitching ??
+                DEFAULT_ACCOUNT_SWITCHING_SETTINGS),
+              automatic,
+            },
+          },
+        })),
     );
   };
 }

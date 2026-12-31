@@ -13,6 +13,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useReducer, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { createStore } from "zustand";
 
 import type { DraftAccountMode } from "../../composerDraftStore";
 import "~/index.css";
@@ -269,7 +270,7 @@ function Composer({
   readonly threadId?: ThreadId;
 }) {
   const [, confirm] = useReducer((count: number) => count + 1, 0);
-  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerOpen] = useState(() => createStore(() => false));
   const [dismissedKey, setDismissedKey] = useState<string | null>(null);
   const chip = useThreadAccountChip({
     kind: "thread",
@@ -294,7 +295,6 @@ function Composer({
         iconOnlyBlockCount={iconOnlyBlockCount}
         account={chip === null ? null : { chip, isDraft: false, onModeChange: changeMode }}
         modelPickerOpen={pickerOpen}
-        onModelPickerOpenChange={setPickerOpen}
       />
     </>
   );

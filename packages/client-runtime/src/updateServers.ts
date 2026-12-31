@@ -112,6 +112,16 @@ export function serverUpdateSkipReason(
     : null;
 }
 
+/** Set while the server already waits to install `targetVersion` on its own once idle. */
+export const waitingForIdleReason = (
+  { updateState }: Pick<UpdatableMachine, "updateState">,
+  targetVersion: string,
+  resolve: M = mSource,
+): string | null =>
+  updateState.status === "waiting" && updateState.targetVersion === targetVersion
+    ? resolve(msg("updates when idle"))
+    : null;
+
 /** Whether the server can install an update itself, or have its desktop app do it. */
 export const supportsServerUpdate = ({
   serverSelfUpdate,
@@ -169,6 +179,7 @@ export async function findServerUpdates(
         if (targetVersion === null) return;
         const reason =
           serverUpdateSkipReason(machine, targetVersion, resolve) ??
+          waitingForIdleReason(machine, targetVersion, resolve) ??
           refusedUpdateReason(machine.serverConfig, targetVersion);
         if (reason === null) plan.push({ environmentId, label, targetVersion });
         else issues.push({ label, reason });
@@ -191,6 +202,7 @@ export const serverUpdatesKey = (machines: ReadonlyArray<UpdatableMachine>): str
               serverConfig.environment.serverVersion,
               canMaintain,
               updateState.status === "running",
+              updateState.status === "waiting" ? updateState.targetVersion : null,
               serverConfig.refusedUpdates ?? null,
               serverConfig.managedPolicy ?? null,
             ],

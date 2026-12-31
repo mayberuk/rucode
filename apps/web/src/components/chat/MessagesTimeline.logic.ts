@@ -1609,6 +1609,7 @@ function deriveTurnFolds(input: {
   runlessWorkActive: boolean;
   liveSubagentEntryIds: ReadonlySet<string>;
   replies: ReturnType<typeof deriveFoldReplies>;
+  chiefQuietRuns: MessagesTimelineRowsInput["chiefQuietRuns"];
   foldBackgroundUpdates: boolean;
   resolve: MessageResolver;
 }): ReadonlyMap<string, TurnFold> {
@@ -1638,6 +1639,7 @@ function deriveTurnFolds(input: {
       input.timelineEntries,
       undefined,
       separateSubagentWakeRunIds(input.latestRun, input.unfoldedRunIds),
+      input.chiefQuietRuns,
       input.foldBackgroundUpdates,
       input.replies.foldTargets,
     );
@@ -2186,6 +2188,7 @@ function deriveTimelineTurnFolds(
       input.chiefQuietRuns,
       input.openQuestions,
     ),
+    chiefQuietRuns: input.chiefQuietRuns,
     foldBackgroundUpdates: input.foldBackgroundUpdates === true,
     resolve: m,
   });
@@ -2334,6 +2337,7 @@ export function deriveMessagesTimelineRows(
           runlessWorkActive,
           liveSubagentEntryIds,
           replies,
+          chiefQuietRuns: input.chiefQuietRuns,
           foldBackgroundUpdates: input.foldBackgroundUpdates === true,
           resolve,
         });

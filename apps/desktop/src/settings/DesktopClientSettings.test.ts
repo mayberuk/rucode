@@ -266,6 +266,15 @@ describe("DesktopClientSettings", () => {
           yield* settings.get,
           Option.some({ ...DEFAULT_CLIENT_SETTINGS, fontSizeInterface: 17 }),
         );
+
+        yield* fileSystem.writeFileString(
+          environment.clientSettingsPath,
+          `{ "fontSizeCode": 19, "sidebarLayout": "projects" }\n`,
+        );
+        assert.deepEqual(
+          yield* settings.get,
+          Option.some({ ...DEFAULT_CLIENT_SETTINGS, boringSidebarEnabled: true }),
+        );
       }),
     ),
   );

@@ -403,6 +403,7 @@ export function openAccountSignInSheet(target: SignInTarget) {
     sheet,
     signInTitle(target.provider, target.machine),
     "",
+    true,
     () => {},
     // Runs for the close button and the swipe alike.
     () => {

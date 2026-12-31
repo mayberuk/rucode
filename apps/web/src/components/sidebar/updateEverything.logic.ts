@@ -2,6 +2,7 @@ import {
   machineUnavailableReason,
   managedMachineUpdateDenial,
   serverUpdateSkipReason,
+  waitingForIdleReason,
   UPDATE_ON_THAT_MACHINE,
   type UpdatableMachine,
 } from "@t3tools/client-runtime/update-servers";
@@ -128,13 +129,9 @@ export function collectServerUpdateTargets(
     }
     const skip = (reason: string) =>
       skipped.push({ environmentId: machine.environmentId, label: machine.label, reason });
-    // A server already waiting for this release installs it on its own once idle.
-    const waits =
-      machine.updateState.status === "waiting" &&
-      machine.updateState.targetVersion === targetVersion;
     const reason =
       serverUpdateSkipReason(machine, targetVersion, resolve) ??
-      (waits ? resolve(msg("updates when idle")) : null);
+      waitingForIdleReason(machine, targetVersion, resolve);
     const selfUpdate = resolveServerSelfUpdateCapability(config);
     if (config === null || selfUpdate === null || reason !== null) {
       skip(reason ?? resolve(msg("not connected")));

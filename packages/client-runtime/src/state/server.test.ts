@@ -91,6 +91,7 @@ function session(client: WsRpcProtocolClient): RpcSession {
     client,
     initialConfig: Effect.succeed(CONFIG),
     subscribeServerConfig: (input = {}) => client.subscribeServerConfig(input),
+    socketOpened: Effect.void,
     ready: Effect.void,
     probe: Effect.void,
     inboundFrames: Effect.succeed(0),

@@ -385,7 +385,6 @@ export function planScopedSettingsPatch(
                 label: environment.label,
                 serverVersion: environment.serverConfig?.environment?.serverVersion,
                 previous,
-                previous,
                 patch: forDestination(
                   previous,
                   environmentWorktreeCleanupPatch(previous, environmentPatch),

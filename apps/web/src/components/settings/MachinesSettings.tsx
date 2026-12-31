@@ -4,6 +4,7 @@ import {
   linkRequestFailureMessage,
   offersLinkedEnvironments,
 } from "@t3tools/client-runtime/link-request";
+import { ENVIRONMENT_MACHINE_KIND_LABELS } from "@t3tools/client-runtime/environment-identity";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthAccessReadScope,
@@ -33,7 +34,7 @@ import { linkSameMachine, sameMachineAtom, sameMachineListAtom } from "~/state/s
 import { useEnvironmentsWithScope } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useCoordinatorFeed } from "../coordinator/useCoordinator";
-import { ENVIRONMENT_MACHINE_KIND_LABELS, EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import { LinkEnvironmentDialog } from "./LinkedEnvironmentsSettings";

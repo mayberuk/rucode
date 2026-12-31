@@ -66,6 +66,11 @@ const make = Effect.gen(function* () {
     getViewerUsername: read(gateway.getViewerUsername, glab.getViewerUsername),
     listMergeRequests: read(gateway.listMergeRequests, glab.listMergeRequests),
     supportsGraphqlList: read(gateway.supportsGraphqlList, glab.supportsGraphqlList),
+    getMergeRequestPreview: read(
+      (input: Parameters<typeof glab.getMergeRequestPreview>[0]) =>
+        gateway.getMergeRequestDetail({ ...input, downstreamChecks: false }),
+      glab.getMergeRequestPreview,
+    ),
     getMergeRequestDetail: read(gateway.getMergeRequestDetail, glab.getMergeRequestDetail),
     getMergeRequestForWrite: glab.getMergeRequestDetail,
     readCheckLogs: read(gateway.readCheckLogs, glab.readCheckLogs),

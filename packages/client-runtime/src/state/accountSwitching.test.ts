@@ -178,6 +178,7 @@ const listThrough = Effect.fn("AccountSwitchingTest.listThrough")(function* (
     client,
     initialConfig: Effect.never,
     subscribeServerConfig: () => Stream.never,
+    socketOpened: Effect.void,
     ready: Effect.void,
     probe: Effect.void,
     inboundFrames: Effect.succeed(0),

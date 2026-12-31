@@ -1,7 +1,13 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
-import { updateServers, updateServersResultText, type UpdatableMachine } from "./updateServers.ts";
+import {
+  findServerUpdates,
+  serverUpdatesKey,
+  updateServers,
+  updateServersResultText,
+  type UpdatableMachine,
+} from "./updateServers.ts";
 
 function machine(
   id: string,
@@ -27,6 +33,33 @@ function machine(
     ...rest,
   };
 }
+
+describe("findServerUpdates", () => {
+  it("leaves out a server that already waits to install this release once idle", async () => {
+    const waiting = (id: string, targetVersion: string) =>
+      machine(id, "2.0.0", {
+        updateState: {
+          status: "waiting",
+          fromVersion: "2.0.0",
+          targetVersion,
+          waitingFor: [],
+          unreadable: false,
+        },
+      });
+    const machines = [waiting("same", "2.1.0"), waiting("older", "2.0.5")];
+
+    const { plan, issues } = await findServerUpdates(machines, {
+      findUpdate: async () => "2.1.0",
+      errorText: String,
+    });
+
+    expect(plan.map(({ label }) => label)).toEqual(["older"]);
+    expect(issues).toEqual([{ label: "same", reason: "updates when idle" }]);
+    expect(serverUpdatesKey([waiting("same", "2.1.0")])).not.toBe(
+      serverUpdatesKey([machine("same", "2.0.0")]),
+    );
+  });
+});
 
 describe("updateServers", () => {
   it("moves each server along its own channel and reports the ones it could not update", async () => {

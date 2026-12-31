@@ -487,6 +487,7 @@ const make = Effect.gen(function* () {
     ).pipe(
       Effect.catchTags({
         GitLabCliCommandError: (error) => summaryRowOnly(error._tag),
+        GitLabCliTimeoutError: (error) => summaryRowOnly(error._tag),
         GitLabMergeRequestReadError: (error) => summaryRowOnly(error._tag),
       }),
     );
@@ -679,6 +680,7 @@ const make = Effect.gen(function* () {
             }),
             Effect.catchTags({
               GitLabCliCommandError: (error) => Effect.succeed(missing(error.detail)),
+              GitLabCliTimeoutError: (error) => Effect.succeed(missing(error.detail)),
             }),
           );
         },

@@ -43,7 +43,7 @@ const decodeSearchPeopleSuccess = Schema.decodeSync(
 const subscribeAccountsRpc = WsRpcGroup.requests.get("accounts.subscribe")!;
 const decodeSubscribeAccountsPayload = Schema.decodeSync(subscribeAccountsRpc.payloadSchema);
 const accountStreamSchema = subscribeAccountsRpc.successSchema;
-const accountStream = isStreamSchema(accountStreamSchema)
+const accountStream = RpcSchema.isStreamSchema(accountStreamSchema)
   ? {
       success: accountStreamSchema.success,
       decodeError: Schema.decodeUnknownSync(accountStreamSchema.error),
@@ -102,7 +102,7 @@ describe("WebSocket RPC contracts", () => {
       expect(WS_METHODS.accountsPoolsSubscribe).toBe("accounts.poolsSubscribe");
       const rpc = WsRpcGroup.requests.get("accounts.poolsSubscribe")!;
       expect(decodePoolPayload.get("accounts.poolsSubscribe")!({})).toStrictEqual({});
-      if (!isStreamSchema(rpc.successSchema)) throw new Error("Expected a pool stream");
+      if (!RpcSchema.isStreamSchema(rpc.successSchema)) throw new Error("Expected a pool stream");
       expect(rpc.successSchema.success).toBe(AccountPoolSnapshot);
     });
 
@@ -313,7 +313,7 @@ describe("WebSocket RPC contracts", () => {
       const decodePayload = Schema.decodeUnknownSync(rpc.payloadSchema);
       expect(decodePayload({ threadId: "thread-1" })).toStrictEqual({ threadId: "thread-1" });
       expect(() => decodePayload({})).toThrow(/threadId/);
-      if (!isStreamSchema(rpc.successSchema))
+      if (!RpcSchema.isStreamSchema(rpc.successSchema))
         throw new Error("reviewAsk.subscribe is not a stream");
       expect(rpc.successSchema.success).toBe(ReviewAskRecord);
       const decodeError = Schema.decodeUnknownSync(rpc.successSchema.error);

@@ -6,6 +6,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useState, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
+import { createStore } from "zustand";
 
 import { act, render } from "../../../test/render";
 import { readComposerDraftPrompt, useComposerDraftStore } from "../../composerDraftStore";
@@ -77,10 +78,7 @@ it("opens the existing permission menu and selects a mode on an ordinary thread"
 const driver = ProviderDriverKind.make("claudeAgent");
 const instanceId = ProviderInstanceId.make("claudeAgent");
 const model = "sonnet";
-type ControlsProps = Omit<
-  ComponentProps<typeof ComposerControlsBar>,
-  "modelPickerOpen" | "onModelPickerOpenChange"
->;
+type ControlsProps = Omit<ComponentProps<typeof ComposerControlsBar>, "modelPickerOpen">;
 const controlsProps: ControlsProps = {
   environmentId: threadRef.environmentId,
   onAddProvider: undefined,
@@ -129,15 +127,8 @@ const controlsProps: ControlsProps = {
 };
 
 function Controls(overrides: Partial<ControlsProps>) {
-  const [open, setOpen] = useState(false);
-  return (
-    <ComposerControlsBar
-      {...controlsProps}
-      {...overrides}
-      modelPickerOpen={open}
-      onModelPickerOpenChange={setOpen}
-    />
-  );
+  const [open] = useState(() => createStore(() => false));
+  return <ComposerControlsBar {...controlsProps} {...overrides} modelPickerOpen={open} />;
 }
 
 function stubShell(tags?: ReadonlyArray<string>) {

@@ -97,7 +97,6 @@ vi.mock("./registry.ts", () => ({
   },
 }));
 vi.mock("./environments.ts", () => ({
-  environmentCatalog: {},
   environmentPresentations: { connectionPhaseAtom: (id: string) => phaseAtoms.get(id) },
   environmentShell: {},
   environmentCatalog: { catalogValueAtom: Atom.make({ entries: new Map() }) },

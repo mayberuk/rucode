@@ -2828,6 +2828,7 @@ function ChatMarkdown({
   });
   const explanationMarkdown = parseOptions(NO_EXTENSIONS, {
     math: componentState.mathEnabled,
+    mathSearch: searching && componentState.mathEnabled && /[$\\]/.test(text),
     localFileLinks: !componentState.sourceControlContent,
     breaks: lineBreaks,
     escapeHtml: !parseRawHtml,
