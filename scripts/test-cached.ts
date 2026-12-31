@@ -22,13 +22,14 @@ const { values, positionals } = NodeUtil.parseArgs({
     concurrency: { type: "string", default: "1" },
     shard: { type: "string" },
     "verify-hits": { type: "string", default: "0" },
+    "times-file": { type: "string" },
     uncached: { type: "string", multiple: true, default: [] },
     help: { type: "boolean", short: "h" },
   },
 });
 if (values.help) {
   console.log(
-    "vp run test:cached [--group-size 1] [--concurrency 1] [--shard index/count] [--uncached file] [test files or directories]",
+    "vp run test:cached [--group-size 1] [--concurrency 1] [--shard index/count] [--uncached file] [--times-file path] [test files or directories]",
   );
   process.exit(0);
 }
@@ -39,6 +40,10 @@ if (!Number.isSafeInteger(verifyHits) || verifyHits < 0)
   throw new Error("Invalid verification count");
 if (![groupSize, concurrency].every((value) => Number.isSafeInteger(value) && value > 0)) {
   throw new Error("Group size and concurrency must be positive integers");
+}
+const timesFile = values["times-file"];
+if (timesFile !== undefined && groupSize !== 1) {
+  throw new Error("--times-file needs --group-size 1");
 }
 if (values.shard && positionals.length !== 1) {
   throw new Error("Sharding requires exactly one test project directory");
@@ -93,7 +98,7 @@ function runCachedTests(requestFile: string) {
   if (result.error) throw result.error;
   const cacheRunMs = performance.now() - started;
   process.exitCode = result.status ?? 1;
-  if (verifyHits > 0) {
+  if (verifyHits > 0 || timesFile !== undefined) {
     const cacheRoot =
       process.env.VITE_CACHE_PATH || NodePath.join(root, "node_modules/.vite/task-cache");
     const summary = readRunSummary(cacheRoot, run);
@@ -108,6 +113,24 @@ function runCachedTests(requestFile: string) {
         )
         .digest("hex");
     const hits = (summary?.tasks ?? []).filter((task) => task.result.CacheHit);
+    if (timesFile !== undefined && summary) {
+      // At one file per task, a task is named by the hash of its file's path.
+      const serverFiles = new Map(
+        files
+          .filter((file) => file.startsWith("apps/server/"))
+          .map((file) => [
+            `test-cache:${NodeCrypto.createHash("sha256").update(file).digest("hex")}`,
+            file.slice("apps/server/".length),
+          ]),
+      );
+      const times = Object.fromEntries(
+        hits.flatMap((task) => {
+          const file = serverFiles.get(task.task_name);
+          return file ? [[file, task.result.CacheHit!.saved_duration_ms / 1000]] : [];
+        }),
+      );
+      NodeFS.writeFileSync(timesFile, `${JSON.stringify(times)}\n`);
+    }
     const verify = hits
       .map((task) => ({ task, rank: rank(task.task_name) }))
       .sort((a, b) => a.rank.localeCompare(b.rank))
@@ -132,7 +155,7 @@ function runCachedTests(requestFile: string) {
         if (audit.status !== 0) process.exitCode = audit.status ?? 1;
       }
     }
-    if (process.env.GITHUB_STEP_SUMMARY) {
+    if (verifyHits > 0 && process.env.GITHUB_STEP_SUMMARY) {
       const remote = hits.filter((task) => task.result.CacheHit?.source === "Remote").length;
       const savedMs = hits.reduce(
         (total, task) => total + (task.result.CacheHit?.saved_duration_ms ?? 0),

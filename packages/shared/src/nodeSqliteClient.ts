@@ -31,6 +31,8 @@ const ATTR_DB_SYSTEM_NAME = "db.system.name";
 
 export interface SqliteClientConfig {
   readonly filename: string;
+  /** Opens the connection for :memory: databases. */
+  readonly openDatabase?: (() => NodeSqlite.DatabaseSync) | undefined;
   readonly readonly?: boolean | undefined;
   readonly spanAttributes?: Record<string, unknown> | undefined;
   /** Ignored for in-memory databases, which cannot share a second connection. */
@@ -966,10 +968,12 @@ const make = Effect.fn("makeWithDatabase")(function* (
     const scope = yield* Effect.scope;
     const db = yield* Effect.try({
       try: () =>
-        new NodeSqlite.DatabaseSync(options.filename, {
-          readOnly: options.readonly ?? false,
-          allowExtension: false,
-        }),
+        options.filename === ":memory:" && options.openDatabase !== undefined
+          ? options.openDatabase()
+          : new NodeSqlite.DatabaseSync(options.filename, {
+              readOnly: options.readonly ?? false,
+              allowExtension: false,
+            }),
       catch: (cause) =>
         new SqlError({
           reason: classifyError(cause, "Failed to open database", "open"),
