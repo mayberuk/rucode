@@ -383,7 +383,7 @@ const make = Effect.gen(function* () {
     if (!urgent) {
       plannedAt = Math.min(plannedAt, promisedAt ?? Infinity);
       // Snoozed messages can ride along with another wake, but cannot trigger one themselves.
-      if (pending.every((item) => item.ruleId === "agent-message")) {
+      if (pending.filter(startsWake).every((item) => item.ruleId === "agent-message")) {
         const rule = Option.getOrNull(
           yield* store
             .getRecord("rule-state", "agent-message")

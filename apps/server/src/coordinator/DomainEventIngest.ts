@@ -46,7 +46,7 @@ import { writtenQuestion } from "./questionBlock.ts";
 
 /** Names one passing, or one second move, of a wait's end. */
 export const waitEndKey = (wait: OrchestrationV2ThreadWait, movedAgain: boolean) =>
-  movedAgain ? `${wait.taskId}:moved:${wait.since}` : `${wait.taskId}:passed:${wait.toldAt}`;
+  movedAgain ? `${wait.taskId}:moved` : `${wait.taskId}:passed:${wait.toldAt}`;
 
 /** The questions the thread's own runs asked. Older child threads still store copies of their parent's. */
 export const ownQuestions = Effect.fnUntraced(function* (
