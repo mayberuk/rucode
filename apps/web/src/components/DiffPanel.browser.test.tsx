@@ -1174,23 +1174,24 @@ it("reopens a sheet at the line it was left on in a file past the first batch", 
   };
   {
     await using _screen = await render(panel());
+    let reportedScrollTop: number | null = null;
     await vi.waitFor(() => {
+      const element = scroller();
+      element.onscroll = () => (reportedScrollTop = element.scrollTop);
       const offset = lineOffset();
-      if (offset === null) scroller().scrollTop = scroller().scrollHeight;
-      else if (offset !== -40) scroller().scrollTop += offset + 40;
+      if (offset === null) element.scrollTop = element.scrollHeight;
+      else if (offset !== -40) element.scrollTop += offset + 40;
       expect(offset).toBe(-40);
+      // The panel saves the position of its last scroll event, which can trail the scroll itself.
+      expect(reportedScrollTop).toBe(element.scrollTop);
     });
   }
   await using _reopened = await render(panel());
-  // RuCode's CI runs on 4 cores, where the viewer can need more than the default second.
-  await vi.waitFor(
-    () => {
-      const offset = lineOffset();
-      expect(offset).not.toBeNull();
-      expect(Math.abs(offset!)).toBeLessThan(20);
-    },
-    { timeout: 4000 },
-  );
+  await vi.waitFor(() => {
+    const offset = lineOffset();
+    expect(offset).not.toBeNull();
+    expect(Math.abs(offset!)).toBeLessThan(20);
+  });
   // A scope change keeps the panel mounted and replaces only its viewer.
   await act(() => useDiffPanelStore.getState().selectGitScope(context.threadRef, "unstaged"));
   await vi.waitFor(() => expect(savedLine()).toBeNull());
