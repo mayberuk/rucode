@@ -602,6 +602,27 @@ describe("server browser element refs", () => {
     expect(result).toBe(1);
   });
 
+  it("stops an expression that never yields, but not the page's own script, on timeout", async () => {
+    await page.setContent(`<script>
+      let running = false;
+      window.cutOff = false;
+      setInterval(() => {
+        cutOff ||= running;
+        running = true;
+        for (const end = performance.now() + 200; performance.now() < end; );
+        running = false;
+      });
+    </script>`);
+    const evaluate = (expression: string, timeoutMs: number) =>
+      ServerBrowserPage.evaluate(page, cdp, { expression }, timeoutMs);
+    await expect(evaluate("new Promise(() => {})", 500)).rejects.toThrow("did not finish");
+    expect(
+      await evaluate("new Promise((resolve) => setTimeout(resolve, 500, cutOff))", 5_000),
+    ).toBe(false);
+    await expect(evaluate("while (true) {}", 500)).rejects.toThrow("did not finish");
+    expect(await evaluate("'free'", 5_000)).toBe("free");
+  });
+
   it("does not rerun an expression whose awaited browser call rejects with a SyntaxError", async () => {
     let posts = 0;
     await page.route("http://preview.test/**", (route) => {
