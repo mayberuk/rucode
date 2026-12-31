@@ -84,6 +84,7 @@ import {
   type OrchestrationV2Actor,
   type OrchestrationV2ProviderCapabilities,
   personChoseThreadAccount,
+  withMessageSenderNote,
 } from "@t3tools/contracts/orchestrationV2";
 import { orchestratorMcpQuestionBlocksSend } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId, type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -760,6 +761,18 @@ function withQueuedContextLinks(
   );
   return missing.length === 0 ? text : `${text}\n\n${missing.map((ref) => ref.source).join(" ")}`;
 }
+
+/** Whether new words in a waiting message would reach Chief as the person's own. */
+const chiefReadsAsPerson = (
+  message: OrchestrationV2ConversationMessage,
+  chiefThreadId: ThreadId | null,
+) =>
+  message.context?.copiedFrom !== undefined ||
+  // A tag counts even when the text no longer links it: an edit could link it again.
+  message.context?.records.some(isChiefCopyRecord) === true ||
+  (message.threadId === chiefThreadId &&
+    // Card answers and RuCode's own messages are stored as an agent's, but name no sender.
+    (message.createdBy === "user" || withMessageSenderNote(message, "text") === "text"));
 
 export interface OrchestratorV2DispatchResult {
   readonly sequence: number;
@@ -17656,16 +17669,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: "A guest's message cannot be edited. Cancel it instead.",
       });
     }
-    // Chief takes these as the person's words. A tag counts even unlinked: an edit could link it.
     if (
       command.keepContextLinks &&
-      (queuedMessage.context?.copiedFrom !== undefined ||
-        queuedMessage.context?.records.some(isChiefCopyRecord))
+      chiefReadsAsPerson(
+        queuedMessage,
+        (yield* serverSettings.getSettings.pipe(Effect.orDie)).chiefThreadId,
+      )
     ) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
         commandType: command.type,
-        cause: "Only the user can edit their message to Chief. Cancel it instead.",
+        cause: "Chief reads this message as the user's own words. Cancel it instead.",
       });
     }
     const text = command.keepContextLinks
