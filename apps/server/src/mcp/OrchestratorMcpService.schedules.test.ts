@@ -7,7 +7,9 @@ import {
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import { McpSchema } from "effect/ai";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
@@ -15,7 +17,8 @@ import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as Schedules from "../scheduledTasks/ScheduledTaskService.ts";
-import type { McpInvocationScope } from "./McpInvocationContext.ts";
+import { McpInvocationContext, type McpInvocationScope } from "./McpInvocationContext.ts";
+import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import * as Mcp from "./OrchestratorMcpService.ts";
 
 const environment = descriptorOf("schedule-test", "Schedule test");
@@ -127,19 +130,53 @@ it.effect("only a full-access chat can give a scheduled task a check", () =>
     yield* schedules.upsert({ ...saved!, runtimeMode: "full-access" });
     expect(yield* set(full, "exit 1")).toBe(true);
     expect(yield* check).toEqual({ script: "exit 1", reportsBroken: true });
-    const attachWatcher = (scope: McpInvocationScope) =>
-      mcp.updateScheduledTask(scope, {
-        scheduledTaskId: id,
-        checkMode: "compare",
-        checkScript: "hourly-check",
-      });
-    expect(Result.isFailure(yield* Effect.result(attachWatcher(supervised)))).toBe(true);
-    const watcher = yield* attachWatcher(full);
-    expect(watcher).toMatchObject({ checkScript: "hourly-check", checkMode: "compare" });
-    expect((yield* schedules.list()).tasks[0]?.checkMode).toBe("compare");
     expect(yield* set(full, null)).toBe(true);
-    expect((yield* schedules.list()).tasks[0]?.checkMode).toBeUndefined();
     expect(yield* check).toEqual({ script: undefined, reportsBroken: undefined });
+  }).pipe(Effect.provide(layerCore)),
+);
+
+it.effect("only Chief or a full-access coordinator can change a scheduled check's mode", () =>
+  Effect.gen(function* () {
+    const { schedules, id } = yield* fixture;
+    const full = yield* chatScope("full-access");
+    const supervised = yield* chatScope("auto-accept-edits");
+    const coordinator = { ...full, coordinatorRole: "coordinator" as const };
+    const chief = { ...full, chiefThreadId: full.thread.threadId };
+    const mcp = yield* Mcp.OrchestratorMcpService.pipe(Effect.provide(Mcp.layer));
+    const set = (scope: McpInvocationScope, checkMode: "compare" | null) =>
+      mcp.updateScheduledTask(scope, { scheduledTaskId: id, checkMode });
+
+    expect(Result.isFailure(yield* Effect.result(set(coordinator, "compare")))).toBe(true);
+    yield* mcp.updateScheduledTask(full, { scheduledTaskId: id, checkScript: "hourly-check" });
+    expect(Result.isFailure(yield* Effect.result(set(full, "compare")))).toBe(true);
+    expect(
+      Result.isFailure(
+        yield* Effect.result(set({ ...supervised, coordinatorRole: "coordinator" }, "compare")),
+      ),
+    ).toBe(true);
+    expect(yield* set(coordinator, "compare")).toMatchObject({
+      checkScript: "hourly-check",
+      checkMode: "compare",
+    });
+    expect((yield* schedules.list()).tasks[0]?.checkMode).toBe("compare");
+    expect(yield* set(chief, null)).toMatchObject({ checkScript: "hourly-check" });
+    expect((yield* schedules.list()).tasks[0]?.checkMode).toBeUndefined();
+  }).pipe(Effect.provide(layerCore)),
+);
+
+it.effect("an ordinary chat is not offered the scheduled check mode tool", () =>
+  Effect.gen(function* () {
+    const full = yield* chatScope("full-access");
+    const enabled = Context.getOrUndefined(
+      OrchestratorToolkit.tools.schedule_task_check_mode.annotations,
+      McpSchema.EnabledWhen,
+    );
+    const offered = (scope: McpInvocationScope) =>
+      Effect.sync(
+        () => enabled?.({ protocolVersion: "2025-06-18", capabilities: {} }) ?? true,
+      ).pipe(Effect.provideService(McpInvocationContext, scope));
+    expect(yield* offered(full)).toBe(false);
+    expect(yield* offered({ ...full, coordinatorRole: "coordinator" })).toBe(true);
   }).pipe(Effect.provide(layerCore)),
 );
 

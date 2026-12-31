@@ -370,7 +370,7 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   /** Omitted: keep the stored command, or none for a new task. Null clears it. */
   gateScript: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
-  checkMode: Schema.optional(ScheduledTaskCheckMode),
+  checkMode: Schema.optional(Schema.NullOr(ScheduledTaskCheckMode)),
   /** Omitted: keep the stored meaning while the command stays the same. */
   gateReportsBroken: Schema.optional(Schema.Boolean),
   createdBy: Schema.optional(OrchestrationV2Actor),

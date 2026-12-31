@@ -839,7 +839,7 @@ describe("CoordinatorsSettings", () => {
           .getByRole("heading", { level: 2 })
           .elements()
           .map((heading) => heading.textContent),
-      ).toEqual(["Chief", "Personal", "Coordinator"]);
+      ).toEqual(["Chief", "Watcher", "Personal", "Coordinator"]);
       for (const name of [
         "Use Chief",
         "Hold agents' messages",
