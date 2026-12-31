@@ -84,6 +84,7 @@ import {
   type OrchestrationV2Actor,
   type OrchestrationV2ProviderCapabilities,
   personChoseThreadAccount,
+  withMessageSenderNote,
 } from "@t3tools/contracts/orchestrationV2";
 import { orchestratorMcpQuestionBlocksSend } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId, type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
@@ -153,6 +154,7 @@ import {
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { ServerActivation, withoutParentSpan } from "../serverActivation.ts";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
+import { isChiefCopyRecord } from "@t3tools/shared/chief/copy";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
   collectComposerContextReferences,
@@ -720,7 +722,7 @@ export type QueuedRunEditCommand = Extract<
   OrchestrationV2Command,
   { readonly type: "queued-run.edit" }
 > & {
-  /** An agent rewords the text without seeing what its links carry, so omitted ones are kept. */
+  /** Every agent edit sets it: agents do not see what links carry, so omitted ones are kept. */
   readonly keepContextLinks?: true;
 };
 type DispatchCommand =
@@ -759,6 +761,18 @@ function withQueuedContextLinks(
   );
   return missing.length === 0 ? text : `${text}\n\n${missing.map((ref) => ref.source).join(" ")}`;
 }
+
+/** Whether new words in a waiting message would reach Chief as the person's own. */
+const chiefReadsAsPerson = (
+  message: OrchestrationV2ConversationMessage,
+  chiefThreadId: ThreadId | null,
+) =>
+  message.context?.copiedFrom !== undefined ||
+  // A tag counts even when the text no longer links it: an edit could link it again.
+  message.context?.records.some(isChiefCopyRecord) === true ||
+  (message.threadId === chiefThreadId &&
+    // Card answers and RuCode's own messages are stored as an agent's, but name no sender.
+    (message.createdBy === "user" || withMessageSenderNote(message, "text") === "text"));
 
 export interface OrchestratorV2DispatchResult {
   readonly sequence: number;
@@ -17653,6 +17667,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: "A guest's message cannot be edited. Cancel it instead.",
+      });
+    }
+    if (
+      command.keepContextLinks &&
+      chiefReadsAsPerson(
+        queuedMessage,
+        (yield* serverSettings.getSettings.pipe(Effect.orDie)).chiefThreadId,
+      )
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Chief reads this message as the user's own words. Cancel it instead.",
       });
     }
     const text = command.keepContextLinks
