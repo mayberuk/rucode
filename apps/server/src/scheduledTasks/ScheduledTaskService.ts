@@ -78,6 +78,8 @@ import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import {
+  encodeWatcherCheckItems,
+  encodeWatcherWakeKeys,
   readWatcherCheckOutput,
   WATCHER_CHECK_OUTPUT_BYTES,
   WATCHER_CHECK_TIMEOUT,
@@ -1543,7 +1545,7 @@ export const layer = Layer.effect(
     const runGateScript = Effect.fn("ScheduledTaskService.runGateScript")(function* (
       task: ScheduledTask,
       script: string,
-      limits: { readonly timeout: string; readonly maxOutputBytes: number },
+      limits: { readonly timeout: Duration.Input; readonly maxOutputBytes: number },
     ) {
       if (Option.isNone(processRunner)) return "Gate scripts cannot run on this server.";
       // A bound run works in its thread's folder, whatever strategy the task saved.
@@ -1652,7 +1654,7 @@ export const layer = Layer.effect(
         if (modeAfterScript === "off") return;
         const mode = initialMode === "compare" ? "compare" : modeAfterScript;
         const items = typeof output === "string" ? output : readWatcherCheckOutput(output);
-        const repeatSince = new Date(checkedAt - 4 * 60 * 60_000).toISOString();
+        const repeatSince = iso(DateTime.makeUnsafe(checkedAt - 4 * 60 * 60_000));
         const recent =
           typeof items === "string" || items.length === 0
             ? []
@@ -1682,14 +1684,17 @@ export const layer = Layer.effect(
             : prompt !== undefined && prompt.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
               ? "The findings do not fit in the scheduled prompt."
               : null;
-        const wakeKeys = error === null ? findings.map(({ key }) => key) : [];
+        const itemsJson = typeof items === "string" ? null : yield* encodeWatcherCheckItems(items);
+        const wakeKeysJson = yield* encodeWatcherWakeKeys(
+          error === null ? findings.map(({ key }) => key) : [],
+        );
         yield* sql`
           INSERT INTO scheduled_task_checks (
             message_id, task_id, started_at, duration_ms, mode, status, error, items_json, wake_keys_json
           ) VALUES (
             ${messageId}, ${task.id}, ${startedAtIso}, ${Math.max(0, checkedAt - before)}, ${mode},
             ${error === null ? "ok" : "broken"}, ${error},
-            ${typeof items === "string" ? null : JSON.stringify(items)}, ${JSON.stringify(wakeKeys)}
+            ${itemsJson}, ${wakeKeysJson}
           )
         `;
         if (error !== null || mode !== "decide" || (yield* readWatcherMode(task)) !== "decide") {

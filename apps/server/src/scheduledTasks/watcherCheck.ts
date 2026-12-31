@@ -24,6 +24,12 @@ const checkItem = Schema.Struct({
 });
 export type WatcherCheckItem = typeof checkItem.Type;
 const decodeItem = Schema.decodeUnknownSync(Schema.fromJsonString(checkItem));
+export const encodeWatcherCheckItems = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(checkItem)),
+);
+export const encodeWatcherWakeKeys = Schema.encodeEffect(
+  Schema.fromJsonString(Schema.Array(Schema.String)),
+);
 
 export function readWatcherCheckOutput(
   output: ProcessRunOutput,

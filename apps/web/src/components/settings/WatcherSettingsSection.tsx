@@ -126,8 +126,9 @@ export function WatcherSettingsSection() {
   const state = useChief();
   const primary = usePrimaryEnvironmentId();
   const { environments } = useEnvironments();
+  const chief = state.status === "ready" ? state.chief : null;
   const environment = environments.find(
-    ({ environmentId }) => environmentId === (state.chief?.environmentId ?? primary),
+    ({ environmentId }) => environmentId === (chief?.environmentId ?? primary),
   );
   return (
     <SettingsSection
@@ -144,7 +145,7 @@ export function WatcherSettingsSection() {
         <WatcherRows
           key={environment.environmentId}
           environmentId={environment.environmentId}
-          chiefThreadId={state.chief?.threadId ?? null}
+          chiefThreadId={chief?.threadId ?? null}
           connected={environment.connection.phase === "connected"}
           settings={environment.serverConfig.settings}
         />
