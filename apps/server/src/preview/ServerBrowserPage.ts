@@ -1741,7 +1741,7 @@ export const evaluate = async (
       reject(
         new ServerBrowserOperationError({
           tag: "PreviewAutomationTimeoutError",
-          message: `Evaluation did not finish within ${timeoutMs}ms and was stopped.`,
+          message: `Evaluation did not finish within ${timeoutMs}ms. Its script may still change the page.`,
         }),
       );
     }, timeoutMs);
