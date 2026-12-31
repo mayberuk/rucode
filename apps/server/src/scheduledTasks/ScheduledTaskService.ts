@@ -2678,7 +2678,7 @@ export const layer = Layer.effect(
         input.gateScript === undefined ? existingTask?.gateScript : input.gateScript;
       const existingCheckMode = existingTask?.checkMode;
       const checkMode =
-        gateScript == null
+        gateScript == null || input.checkMode === null
           ? undefined
           : (input.checkMode ??
             (existingCheckMode === "decide" && gateScript !== existingTask?.gateScript

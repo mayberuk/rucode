@@ -25,6 +25,8 @@ import {
   OrchestratorMcpListScheduledTasksResult,
   OrchestratorMcpSaveScheduledTaskInput,
   OrchestratorMcpScheduleTaskResult,
+  ScheduledTaskCheckMode,
+  ScheduledTaskId,
   OrchestratorMcpTaskCancelInput,
   OrchestratorMcpTaskCancelResult,
   OrchestratorMcpTaskStatusInput,
@@ -198,6 +200,22 @@ const ScheduleTaskTool = Tool.make("schedule_task", {
   .annotate(Tool.Title, "Schedule a task")
   .annotate(Tool.Destructive, true)
   .annotate(Tool.OpenWorld, true);
+
+const ScheduleTaskCheckModeTool = Tool.make("schedule_task_check_mode", {
+  description:
+    "Set the mode of an existing scheduled task's check script. Compare records findings and runs the full task. Decide can skip quiet checks when Watcher is On. Pass null to restore the exit-code check.",
+  parameters: Schema.Struct({
+    scheduledTaskId: ScheduledTaskId,
+    checkMode: Schema.NullOr(ScheduledTaskCheckMode),
+  }),
+  success: OrchestratorMcpScheduleTaskResult,
+  failure: OrchestratorMcpFailure,
+  failureMode: "return",
+  dependencies,
+})
+  .annotate(Tool.Title, "Set scheduled task check mode")
+  .annotate(Tool.Destructive, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.chiefOrCoordinatorOnly);
 
 const ListScheduledTasksTool = Tool.make("list_scheduled_tasks", {
   parameters: OrchestratorMcpListScheduledTasksInput,
@@ -437,6 +455,7 @@ export const OrchestratorToolkit = Toolkit.make(
   WorkflowStopTool,
   BackgroundWaitTool,
   ScheduleTaskTool,
+  ScheduleTaskCheckModeTool,
   ListScheduledTasksTool,
   DeleteScheduledTaskTool,
   RequestSecretTool,

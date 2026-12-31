@@ -309,7 +309,9 @@ export interface OrchestratorMcpServiceShape {
   ) => Effect.Effect<OrchestratorMcpListScheduledTasksResult, OrchestratorMcpFailure>;
   readonly updateScheduledTask: (
     scope: McpInvocationScope,
-    input: OrchestratorMcpUpdateScheduledTaskInput,
+    input: OrchestratorMcpUpdateScheduledTaskInput & {
+      readonly checkMode?: ScheduledTask["checkMode"] | null;
+    },
   ) => Effect.Effect<OrchestratorMcpScheduleTaskResult, OrchestratorMcpFailure>;
   readonly deleteScheduledTask: (
     scope: McpInvocationScope,
@@ -3569,7 +3571,6 @@ const make = Effect.gen(function* () {
         editedFrom: promptEditor(scope),
         ...(commandId === undefined ? {} : { commandId }),
         ...(yield* agentCheck(parent, limits, input.checkScript)),
-        ...(input.checkMode === undefined ? {} : { checkMode: input.checkMode }),
       };
       // A replayed key rewrites the task it created, which its user may since have raised or
       // rebound: that is an edit of the task as it now stands.
@@ -3661,12 +3662,24 @@ const make = Effect.gen(function* () {
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
         const editor = promptEditor(scope);
-        const script =
-          input.checkMode !== undefined && input.checkScript === undefined
-            ? existing.gateScript
-            : input.checkScript;
-        const check = yield* agentCheck(parent, limits, script);
-        if (typeof script === "string") {
+        if (input.checkMode !== undefined) {
+          if (
+            parent === undefined ||
+            limits.runtimeMode !== "full-access" ||
+            (!isChief(scope, scope.chiefThreadId) &&
+              (scope.coordinatorRole !== "coordinator" || scope.thread?.subagent === true))
+          ) {
+            return yield* failure(
+              "invalid_request",
+              "Only a full-access Chief or coordinator can change the check mode.",
+            );
+          }
+          if (existing.gateScript === undefined) {
+            return yield* failure("invalid_request", "This scheduled task has no check script.");
+          }
+        }
+        const check = yield* agentCheck(parent, limits, input.checkScript);
+        if (typeof input.checkScript === "string" || input.checkMode !== undefined) {
           const modes = yield* scheduledTaskRunModes({ ...existing, threadId });
           if (modes.some((mode) => mode.runtimeMode !== "full-access")) {
             return yield* failure(

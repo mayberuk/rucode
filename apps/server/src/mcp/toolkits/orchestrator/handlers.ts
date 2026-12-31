@@ -144,7 +144,6 @@ const handlers = {
         bindToCurrentThread,
         sendMode,
         checkScript,
-        checkMode,
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
@@ -160,10 +159,16 @@ const handlers = {
             bindToCurrentThread,
             sendMode,
             checkScript,
-            checkMode,
           });
         }),
     ),
+  ),
+  schedule_task_check_mode: McpToolAccess.writes((input) =>
+    Effect.gen(function* () {
+      const scope = yield* McpInvocationContext.McpInvocationContext;
+      const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+      return yield* service.updateScheduledTask(scope, input);
+    }),
   ),
   list_scheduled_tasks: McpToolAccess.reads((input) =>
     Effect.gen(function* () {
