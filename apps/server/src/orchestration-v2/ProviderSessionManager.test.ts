@@ -5803,6 +5803,145 @@ it.effect.each([
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect.each(["idle_timeout", "runtime_error", "thread detach"] as const)(
+  "a job taken over after a restart outlives its session's %s and wakes the thread once",
+  (ending) =>
+    Effect.gen(function* () {
+      const jobRuns = yield* Ref.make(true);
+      const stoppedScopes = yield* Ref.make<ReadonlyArray<string>>([]);
+      const offers = yield* Queue.unbounded<string>();
+      const memory = yield* AdoptedBackgroundWork.makeWakeQueue().pipe(
+        Effect.provide(PersistedQueue.layer.pipe(Layer.provide(PersistedQueue.layerStoreMemory))),
+      );
+      const host = Layer.mergeAll(
+        Layer.succeed(AdoptedBackgroundWork.WakeQueue, {
+          ...memory,
+          queue: {
+            ...memory.queue,
+            offer: (wake, options) =>
+              memory.queue
+                .offer(wake, options)
+                .pipe(Effect.tap(() => Queue.offer(offers, wake.notification.detail ?? ""))),
+          },
+        }),
+        Layer.succeed(AdoptedBackgroundWork.TaskProcessFinder, {
+          find: Effect.succeed([]),
+          isAlive: () => Ref.get(jobRuns),
+          stopScope: (unit) => Ref.update(stoppedScopes, (units) => [...units, unit]),
+          readOutputTail: () => Effect.succeed("job finished\n"),
+        }),
+      );
+      const state = yield* Ref.make(emptyState);
+      yield* Effect.gen(function* () {
+        const eventSink = yield* EventSink.EventSinkV2;
+        const idAllocator = yield* IdAllocator.IdAllocatorV2;
+        const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const adoption = yield* AdoptedBackgroundWork.Adoption;
+        const now = yield* DateTime.now;
+        const threadId = ThreadId.make("thread-adopted-job");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* eventSink.write({
+          events: [yield* makeThreadCreatedEvent({ idAllocator, threadId, now })],
+        });
+        const runtime = yield* manager.open({
+          threadId,
+          providerSessionId,
+          modelSelection,
+          runtimePolicy,
+        });
+        const bound = makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now,
+          nativeThreadId: jobSession,
+        });
+        yield* runtime.resumeThread({ providerThread: bound });
+        yield* eventSink.write({
+          events: [
+            {
+              id: yield* idAllocator.allocate.event({ threadId, providerSessionId }),
+              type: "provider-thread.updated",
+              threadId,
+              driver: bound.driver,
+              providerInstanceId: modelSelection.instanceId,
+              occurredAt: now,
+              payload: {
+                ...bound,
+                pendingBackgroundTasks: [
+                  { taskId: "bg-adopted", kind: "command", description: "build" },
+                  { taskId: "bg-own", kind: "command", description: "own shell" },
+                ],
+              },
+            },
+          ],
+        });
+        yield* adoption.adopt([
+          {
+            threadId,
+            providerThreadId: bound.id,
+            taskId: "bg-adopted",
+            kind: "command",
+            description: "build",
+            awaited: true,
+            startedAt: now,
+            itemIds: [],
+            outputPath: "/tmp/bg-adopted.output",
+            processes: [
+              {
+                pid: 4100,
+                startTime: "777",
+                sessionId: jobSession,
+                taskId: "bg-adopted",
+                outputPath: "/tmp/bg-adopted.output",
+                scopeUnit: keptScope,
+              },
+            ],
+          },
+        ]);
+        const listed = projectionStore
+          .getThreadRecords(threadId, ["providerThreads"])
+          .pipe(
+            Effect.map(({ providerThreads }) =>
+              providerThreads.flatMap((thread) =>
+                (thread.pendingBackgroundTasks ?? []).map((task) => task.taskId),
+              ),
+            ),
+          );
+
+        yield* ending === "thread detach"
+          ? manager.detach({ providerSessionId, threadId, detail: "Account switched." })
+          : manager.release({ providerSessionId, reason: ending });
+
+        assert.deepEqual(yield* listed, ["bg-adopted"]);
+        yield* TestClock.adjust("10 seconds");
+        assert.deepEqual(yield* Ref.get(stoppedScopes), []);
+        assert.equal(yield* Queue.size(offers), 0);
+
+        yield* Ref.set(jobRuns, false);
+        yield* TestClock.adjust("10 seconds");
+        const wakes = yield* Queue.clear(offers);
+        assert.lengthOf(wakes, 1);
+        assert.include(wakes[0], 'Background command "build" finished');
+        assert.deepEqual(yield* listed, []);
+      }).pipe(
+        Effect.provide(
+          layerTest({
+            state,
+            capabilities: ExclusiveCapabilities,
+            backgroundTasksEndWithProcess: true,
+            adoptionHost: host,
+          }),
+        ),
+        Effect.scoped,
+      );
+    }),
+);
+
 it.effect(
   "ProviderSessionManagerV2 records work in both the roster and a turn item once on runtime_error",
   () =>
