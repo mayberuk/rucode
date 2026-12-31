@@ -226,6 +226,9 @@ it("keeps workspace variables from overriding the provider's session marker", ()
       },
     }),
   ).toEqual({ PATH: "/bin" });
+});
+
+describe("mergeProviderInstanceEnvironment on Windows", () => {
   it.effect.each([
     { label: "follows the host's PATH", name: "GITLAB_HOST", expected: "C:\\Windows;C:\\glab" },
     { label: "keeps the instance's own PATH", name: "Path", expected: "configured" },
