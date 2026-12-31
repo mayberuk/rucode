@@ -1,11 +1,20 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { CommandId, EventId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  EventId,
+  MessageId,
+  ProjectId,
+  ProviderTurnId,
+  RunAttemptId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
+  type PullRequestCheck,
   type PullRequestComment,
   type PullRequestDetail,
   PullRequestOperationError,
@@ -13,10 +22,15 @@ import {
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
+import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { driver as gitLabDriver } from "@t3tools/source-control-gitlab/server/driver";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
-import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import * as SqlClient from "effect/sql/SqlClient";
+import {
+  backgroundWorkHoldsCompletion,
+  pullRequestWatchTaskId,
+} from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as DateTime from "effect/DateTime";
@@ -40,6 +54,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as PullRequestWatchReactor from "./PullRequestWatchReactor.ts";
 import * as RuntimeLayer from "./runtimeLayer.ts";
+import * as ThreadNews from "./ThreadNews.ts";
 import * as ProjectionReplay from "../../testkit/ProjectionReplay.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import { makePullRequestServiceHarness } from "../../testkit/PullRequestServiceHarness.ts";
@@ -88,6 +103,7 @@ const layerTest = Layer.mergeAll(
   ProjectStore.layer.pipe(Layer.provide(layerDatabase)),
   ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
   layerProjectionReplayTest,
+  layerDatabase,
 ).pipe(Layer.provide(NodeCrypto.layer));
 
 const layerWatchSource = (
@@ -196,6 +212,47 @@ const seedProject = (input: {
       },
     }),
   );
+
+const answerNews = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const engine = yield* Orchestrator.OrchestratorV2;
+  const sink = yield* EventSink.EventSinkV2;
+  const { runs } = yield* engine.getThreadRecords(threadId, ["runs"]);
+  const run = runs.findLast((r) => r.status === "starting");
+  if (!run) return;
+  const now = yield* DateTime.now;
+  const event = {
+    threadId,
+    runId: run.id,
+    providerInstanceId: run.providerInstanceId,
+    occurredAt: now,
+  };
+  yield* sink.write({
+    events: [
+      {
+        ...event,
+        id: EventId.make(`take-${run.id}`),
+        type: "provider-turn.updated",
+        payload: {
+          id: ProviderTurnId.make(`take-${run.id}`),
+          providerThreadId: run.providerThreadId!,
+          nodeId: run.rootNodeId!,
+          runAttemptId: run.activeAttemptId,
+          nativeTurnRef: null,
+          ordinal: run.ordinal,
+          status: "completed",
+          startedAt: now,
+          completedAt: now,
+        },
+      },
+      {
+        ...event,
+        id: EventId.make(`finish-${run.id}`),
+        type: "run.updated",
+        payload: { ...run, status: "completed", completedAt: now },
+      },
+    ],
+  });
+});
 
 it.layer(layerTest)("PullRequestWatchReactor", (it) => {
   it.effect("links an issue, syncs its snapshot, and unlinks it", () =>
@@ -460,7 +517,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
   it.effect("shows a chat as working only while its own pull request's checks run", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const projectId = ProjectId.make("own-working-project");
       yield* seedProject({
         projectId,
@@ -491,10 +547,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
           ),
         ),
       );
-      const sweep = TestClock.adjust("10 minutes").pipe(
-        Effect.andThen(reactor.sweep),
-        Effect.andThen(worker.drain()),
-      );
+      const sweep = TestClock.adjust("10 minutes").pipe(Effect.andThen(reactor.sweep));
 
       for (const [number, end] of [
         [64, "success"],
@@ -548,6 +601,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
           assert.isTrue(yield* working, "within the hour");
           yield* sweep;
           assert.strictEqual(yield* wakes, 1, "after the hour");
+          yield* answerNews(threadId);
           const thread = yield* orchestrator.getThreadShell(threadId);
           assert.strictEqual(thread?.pullRequests?.[0]?.watch?.checksPending, false, end);
           for (let read = 0; read < 7; read++) yield* sweep;
@@ -788,7 +842,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
   it.effect("baselines a new watch across restarts and reports later changes", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const threadId = ThreadId.make("runtime-pull-request-watch-told");
       const projectId = ProjectId.make("pr-watch-told-project");
       yield* seedProject({
@@ -863,7 +916,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
 
       const reactor = yield* PullRequestWatchReactor.makeFromSource.pipe(Effect.provide(host));
       yield* reactor.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       assert.deepEqual(yield* summaries, []);
       const baseline = (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.[0]?.watch;
       assert.equal(baseline?.headSha, headSha);
@@ -871,30 +924,30 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       assert.deepEqual(baseline?.passedChecks, ["lint", "test"]);
       yield* TestClock.adjust("10 minutes");
       yield* reactor.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       assert.deepEqual(yield* summaries, []);
 
       const restarted = yield* PullRequestWatchReactor.makeFromSource.pipe(Effect.provide(host));
       yield* restarted.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       assert.deepEqual(yield* summaries, []);
 
       headSha = "bbbbbbbbbb";
       yield* TestClock.adjust("10 minutes");
       yield* restarted.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       assert.deepEqual(yield* summaries, ["#12: checks passed"]);
 
       yield* watch(false, "stop");
       yield* watch(true, "again");
       yield* restarted.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       assert.deepEqual(yield* summaries, ["#12: checks passed"]);
 
       headSha = "cccccccccc";
       yield* TestClock.adjust("10 minutes");
       yield* restarted.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       assert.deepEqual(yield* summaries, ["#12: checks passed", "#12: checks passed"]);
       yield* watch(false, "end");
     }),
@@ -903,7 +956,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
   it.effect.each(["pending", "action-required"] as const)("recovers %s watches", (initialStatus) =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const threadId = ThreadId.make(`runtime-pull-request-watch-owed-${initialStatus}`);
       const projectId = ProjectId.make(`pr-watch-owed-project-${initialStatus}`);
       yield* seedProject({
@@ -983,10 +1035,10 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       const initial = approval ? ["#12: checks await approval"] : [];
       const reactor = yield* PullRequestWatchReactor.makeFromSource.pipe(Effect.provide(host));
       yield* reactor.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       yield* TestClock.adjust("10 minutes");
       yield* reactor.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       assert.deepEqual(yield* summaries, initial);
 
       assert.deepEqual(
@@ -998,7 +1050,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       // The fresh reactor reloads the nonempty obligation from the persisted watch.
       const restarted = yield* PullRequestWatchReactor.makeFromSource.pipe(Effect.provide(host));
       yield* restarted.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       assert.deepEqual(yield* summaries, initial);
 
       // A new watch on the same pull request knows what the last one told, and that its checks
@@ -1010,7 +1062,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         approval ? undefined : true,
       );
       yield* restarted.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       assert.deepEqual(yield* summaries, initial);
 
       assert.deepEqual(
@@ -1022,11 +1074,11 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       remainingStatus = "success";
       yield* TestClock.adjust("10 minutes");
       yield* restarted.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       assert.deepEqual(yield* summaries, [...initial, "#12: checks passed"]);
       yield* TestClock.adjust("10 minutes");
       yield* restarted.sweep;
-      yield* worker.drain();
+      yield* answerNews(threadId);
       assert.deepEqual(yield* summaries, [...initial, "#12: checks passed"]);
       assert.deepEqual(
         (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.[0]?.watch?.owedChecks,
@@ -1041,7 +1093,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     (kind) =>
       Effect.gen(function* () {
         const orchestrator = yield* Orchestrator.OrchestratorV2;
-        const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
         const threadId = ThreadId.make(`watch-${kind}-checks`);
         const projectId = ProjectId.make(`watch-${kind}-project`);
         const live = kind === "github";
@@ -1157,7 +1208,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         yield* TestClock.adjust("10 seconds");
         yield* setWatching(true);
         yield* TestClock.adjust("33 seconds");
-        yield* worker.drain();
+        yield* answerNews(threadId);
         assert.isTrue((yield* watch)?.checksPending);
         assert.deepEqual(yield* summaries, ["#470: new comments"]);
         assert.equal(probes, live ? 0 : 1);
@@ -1165,7 +1216,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         // Only the commit status changes. At t=60 the detail cached at t=10 is still valid.
         status = "success";
         yield* TestClock.adjust("17 seconds");
-        yield* worker.drain();
+        yield* answerNews(threadId);
         assert.equal((yield* watch)?.checksPending, live);
         assert.deepEqual(
           yield* summaries,
@@ -1604,9 +1655,8 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       if (mode !== "single page") {
         const wake = messages.at(-1);
         assert.include(wake?.text ?? "", overflow ? "4 new comments" : "3 new comments");
-        if (overflow) assert.include(wake?.text ?? "", "Last page.");
-        assert.include(wake?.text ?? "", "Eleventh reply.");
-        assert.include(wake?.text ?? "", "Twelfth reply.");
+        assert.notInclude(wake?.text ?? "", "Eleventh reply.");
+        assert.include(wake?.text ?? "", "reviewer");
       }
       const watch = (yield* orchestrator.getThreadShell(threadId))?.pullRequests?.[0]?.watch;
       assert.equal(watch?.remarksThrough, remark.createdAt);
@@ -1672,6 +1722,956 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
     return { threadId, key, watch, snapshotSyncedAt };
   });
 
+  const watchChat = (number: number) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const sql = yield* SqlClient.SqlClient;
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threadId = ThreadId.make(`runtime-news-${number}`);
+      const projectId = ProjectId.make(`news-project-${number}`);
+      yield* seedProject({
+        projectId,
+        title: "Watch",
+        workspaceRoot: `/workspace/news-${number}`,
+        defaultModelSelection: null,
+        createdAt: "2026-10-01T00:00:00.000Z",
+      });
+      let commands = 0;
+      const next = () => CommandId.make(`news-${number}-${++commands}`);
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: next(),
+        threadId,
+        projectId,
+        title: "Watch",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      const key = (linked: number) => ({
+        threadId,
+        host: "github.com",
+        repository: "acme/app",
+        number: linked,
+      });
+      const link = (linked: number, source: "agent" | "manual") =>
+        orchestrator.dispatch({
+          type: "thread.pull-request.link",
+          commandId: next(),
+          ...key(linked),
+          url: `https://github.com/acme/app/pull/${linked}`,
+          source,
+        });
+      yield* link(number, "agent");
+      const host = {
+        state: "open" as "open" | "merged",
+        checks: "success" as PullRequestCheck["status"],
+        jobs: [] as readonly PullRequestCheck[],
+        mergeability: "mergeable" as "mergeable" | "conflicting",
+        comments: [] as ReadonlyArray<PullRequestComment>,
+        unreadable: false,
+        activityUnreadable: false,
+        reads: 0,
+      };
+      const makeReactor = PullRequestWatchReactor.makeFromSource.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            layerWatchSource({
+              // A changed fingerprint makes the next sweep read, as a host's would.
+              watchFingerprint: () =>
+                Effect.sync(() => ({
+                  status: `${host.state} ${host.checks} ${host.mergeability} ${JSON.stringify(host.jobs)}`,
+                  remarks: String(host.comments.length),
+                })),
+              detail: (reference) =>
+                Effect.suspend(() => {
+                  // Other tests leave watches behind, which this host is asked about too.
+                  const mine = reference.number === number;
+                  if (mine) host.reads++;
+                  if (mine && host.unreadable) {
+                    return Effect.fail(
+                      new PullRequestOperationError({
+                        operation: "detail",
+                        detail: "Unavailable.",
+                        cause: new PullRequestProviderError({
+                          provider: SourceControlProviderKind.make("github"),
+                          operation: "detail",
+                          reason: "failed",
+                          detail: "Unavailable.",
+                        }),
+                      }),
+                    );
+                  }
+                  return Effect.succeed({
+                    ...watchedPullRequestDetail({
+                      projectId,
+                      number: reference.number,
+                      at: "2026-10-02T00:00:00.000Z",
+                    }),
+                    state: mine ? host.state : "open",
+                    mergeability: mine ? host.mergeability : "mergeable",
+                    checks: [
+                      {
+                        name: "lint",
+                        status: mine ? host.checks : "success",
+                        description: null,
+                        url: null,
+                      },
+                      ...(mine ? host.jobs : []),
+                    ],
+                  });
+                }),
+              activity: (reference) =>
+                Effect.suspend(() => {
+                  const mine = reference.number === number;
+                  if (mine && host.activityUnreadable) {
+                    return Effect.fail(
+                      new PullRequestOperationError({ operation: "activity", detail: "Gone." }),
+                    );
+                  }
+                  const comments = mine ? host.comments : [];
+                  return Effect.succeed({
+                    comments,
+                    commentCount: comments.length,
+                    commentsTruncated: false,
+                    reviewThreads: [],
+                    commits: [],
+                  });
+                }),
+            }),
+          ),
+        ),
+      );
+      let reactor = yield* makeReactor;
+      yield* reactor.sweep;
+      const records = orchestrator.getThreadRecords(threadId, ["runs", "messages"]);
+      const wakeMessages = Effect.map(records, ({ messages }) =>
+        messages.filter((message) => message.notification?.source.kind === "monitor"),
+      );
+      const activeRun = Effect.map(records, ({ runs }) =>
+        runs.findLast((run) => run.completedAt === null),
+      );
+      /** The provider accepts the running turn's prompt. */
+      const takeTurn = Effect.gen(function* () {
+        const run = (yield* activeRun)!;
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`news-${number}-${++commands}`),
+              type: "provider-turn.updated",
+              threadId,
+              runId: run.id,
+              providerInstanceId: run.providerInstanceId,
+              occurredAt: now,
+              payload: {
+                id: ProviderTurnId.make(`turn-${run.activeAttemptId}`),
+                providerThreadId: run.providerThreadId!,
+                nodeId: run.rootNodeId!,
+                runAttemptId: run.activeAttemptId,
+                nativeTurnRef: null,
+                ordinal: ++commands,
+                status: "running",
+                startedAt: now,
+                completedAt: null,
+              },
+            },
+          ],
+        });
+      });
+      const endTurn = Effect.gen(function* () {
+        const run = (yield* activeRun)!;
+        const now = yield* DateTime.now;
+        yield* eventSink.write({
+          events: [
+            {
+              id: EventId.make(`news-${number}-${++commands}`),
+              type: "run.updated",
+              threadId,
+              runId: run.id,
+              providerInstanceId: run.providerInstanceId,
+              occurredAt: now,
+              payload: { ...run, status: "completed", completedAt: now },
+            },
+          ],
+        });
+      });
+      return {
+        host,
+        threadId,
+        next,
+        activeRun,
+        eventSink,
+        records,
+        sweeps: (count: number) =>
+          Effect.forEach(
+            Array.from({ length: count }),
+            () =>
+              TestClock.adjust("2 minutes").pipe(
+                Effect.andThen(Effect.suspend(() => reactor.sweep)),
+              ),
+            { discard: true },
+          ),
+        restart: Effect.map(makeReactor, (made) => {
+          reactor = made;
+        }),
+        busy: Effect.suspend(() => {
+          const id = next();
+          return orchestrator.dispatch({
+            type: "message.dispatch",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: id,
+            threadId,
+            messageId: MessageId.make(id),
+            text: "Work.",
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+          });
+        }),
+        takeTurn,
+        /** The provider rejects the prompt of a turn it had announced. */
+        rejectPrompt: Effect.gen(function* () {
+          const run = (yield* activeRun)!;
+          const now = yield* DateTime.now;
+          const turn = (yield* orchestrator.getThreadRecords(threadId, [
+            "providerTurns",
+          ])).providerTurns.find((entry) => entry.runAttemptId === run.activeAttemptId)!;
+          const event = () => ({
+            id: EventId.make(`news-${number}-${++commands}`),
+            threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+          });
+          yield* eventSink.write({
+            events: [
+              {
+                ...event(),
+                type: "provider-turn.updated",
+                payload: { ...turn, status: "failed", completedAt: now, promptDropped: true },
+              },
+              {
+                ...event(),
+                type: "run.updated",
+                payload: { ...run, status: "failed", completedAt: now },
+              },
+            ],
+          });
+        }),
+        endTurn,
+        answer: takeTurn.pipe(Effect.andThen(endTurn)),
+        comment: (id: string, said: { login?: string; reviewState?: string; body?: string } = {}) =>
+          Effect.map(DateTime.now, (now) => {
+            host.comments = [
+              ...host.comments,
+              {
+                id,
+                kind: "review",
+                body: said.body ?? `Please fix ${id}`,
+                author: { login: said.login ?? "reviewer", name: null, avatarUrl: null },
+                createdAt: DateTime.formatIso(now),
+                url: `https://github.com/acme/app/pull/${number}#${id}`,
+                path: null,
+                reviewState: said.reviewState ?? "COMMENTED",
+              },
+            ];
+          }),
+        wakes: Effect.map(wakeMessages, (messages) => messages.length),
+        summaries: Effect.map(wakeMessages, (messages) =>
+          messages.map((message) => message.notification?.summary),
+        ),
+        text: Effect.map(wakeMessages, (messages) =>
+          messages.map((message) => message.text).join("\n"),
+        ),
+        queued: Effect.map(
+          records,
+          ({ runs }) => runs.filter((run) => run.status === "queued").length,
+        ),
+        told: sql<{
+          happening_key: string;
+        }>`SELECT happening_key FROM thread_news WHERE thread_id = ${threadId} AND state = 'told'`,
+        rows: sql<{
+          state: string;
+          tries: number;
+          message_id: string;
+          command_id: string;
+        }>`SELECT * FROM thread_news WHERE thread_id = ${threadId} ORDER BY id`,
+      };
+    });
+
+  it.effect("queues nothing for a chat busy for hours, then tells it once", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(42);
+      yield* chat.busy;
+      yield* chat.takeTurn;
+      chat.host.checks = "failure";
+      yield* TestClock.adjust("3 hours");
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 0);
+      assert.equal(yield* chat.queued, 0);
+      // News that stopped being true while the chat was busy is never told.
+      chat.host.mergeability = "conflicting";
+      yield* chat.sweeps(2);
+      chat.host.mergeability = "mergeable";
+      yield* chat.sweeps(1);
+      yield* chat.endTurn;
+      yield* chat.sweeps(1);
+      assert.deepEqual(yield* chat.summaries, ["#42: checks failed"]);
+      yield* chat.answer;
+      yield* chat.sweeps(4);
+      assert.equal(yield* chat.wakes, 1);
+    }),
+  );
+
+  it.effect("counts news told only once a provider turn exists for its wake", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(43);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.wakes, 1);
+      assert.deepEqual(yield* chat.told, []);
+      // The turn never reaches the provider, again and again.
+      yield* chat.endTurn;
+      yield* chat.sweeps(1);
+      yield* chat.endTurn;
+      yield* chat.sweeps(1);
+      yield* chat.endTurn;
+      assert.equal(yield* chat.wakes, 3);
+      // Past three tries it is paced, not dropped.
+      yield* TestClock.adjust("40 minutes");
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 3);
+      yield* TestClock.adjust("30 minutes");
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 4);
+      assert.deepEqual(yield* chat.told, []);
+      // A turn still running may yet have its prompt rejected.
+      yield* chat.takeTurn;
+      yield* chat.sweeps(1);
+      assert.deepEqual(yield* chat.told, []);
+      yield* chat.endTurn;
+      yield* chat.sweeps(1);
+      assert.equal((yield* chat.told)?.length, 1);
+      yield* TestClock.adjust("2 hours");
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 4);
+    }),
+  );
+
+  it.effect("keeps what a running wake said when more news arrives during it", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(44);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(3);
+      yield* chat.takeTurn;
+      chat.host.mergeability = "conflicting";
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.queued, 0);
+      yield* chat.endTurn;
+      yield* chat.sweeps(3);
+      assert.deepEqual(yield* chat.summaries, ["#44: checks failed", "#44: merge conflict"]);
+    }),
+  );
+
+  it.effect("survives a restart between the news and the wake, and after it", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(45);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      yield* chat.restart;
+      yield* chat.sweeps(3);
+      assert.equal(yield* chat.wakes, 1);
+      yield* chat.answer;
+      // Restarted before a sweep noted the turn that took the wake.
+      yield* chat.restart;
+      yield* chat.sweeps(6);
+      assert.equal(yield* chat.wakes, 1);
+      assert.equal((yield* chat.told)?.length, 1);
+    }),
+  );
+
+  it.effect("retries a dropped prompt and clears only the watch's overdue wait", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(47);
+      const engine = yield* Orchestrator.OrchestratorV2;
+      const { thread } = yield* chat.records;
+      const at = DateTime.formatIso(yield* DateTime.now);
+      const wait = {
+        taskId: pullRequestWatchTaskId(thread.pullRequests![0]!),
+        since: at,
+        toldAt: at,
+      };
+      const other = { ...wait, taskId: "another" };
+      yield* engine.dispatch({
+        type: "thread.waits.sync",
+        commandId: chat.next(),
+        threadId: chat.threadId,
+        before: [],
+        waits: [wait, other],
+      });
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      assert.deepEqual((yield* chat.records).thread.waits, [other]);
+      yield* chat.takeTurn;
+      yield* chat.rejectPrompt;
+      yield* chat.restart;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 2);
+      assert.notInclude(yield* chat.text, "You may have had this already");
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      assert.lengthOf(yield* chat.told, 1);
+    }),
+  );
+
+  it.effect("keeps comment links through a merge even when the last comments read failed", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(48);
+      yield* chat.busy;
+      yield* chat.comment("discussion-7");
+      yield* chat.sweeps(1);
+      chat.host.state = "merged";
+      chat.host.activityUnreadable = true;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.queued, 0);
+      yield* chat.answer;
+      yield* chat.restart;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 1);
+      assert.include(yield* chat.text, "#discussion-7");
+      assert.notInclude(yield* chat.text, "Please fix");
+      assert.include(yield* chat.text, "merged into main");
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      assert.lengthOf(yield* chat.told, 2);
+    }),
+  );
+
+  it.effect("holds delivery and reads after a user Stop until another turn", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(49);
+      const engine = yield* Orchestrator.OrchestratorV2;
+      yield* chat.busy;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      const reads = chat.host.reads;
+      yield* engine.dispatch({
+        type: "run.interrupt",
+        threadId: chat.threadId,
+        commandId: chat.next(),
+        runId: (yield* chat.activeRun)!.id,
+      });
+      yield* (yield* EffectWorker.OrchestrationEffectWorkerV2).drain();
+      yield* chat.sweeps(2);
+      assert.equal(chat.host.reads, reads);
+      assert.equal(yield* chat.wakes, 0);
+      yield* chat.busy;
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 1);
+    }),
+  );
+
+  it.effect("does not settle over pending news, but a manual settlement drops it", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(50);
+      const engine = yield* Orchestrator.OrchestratorV2;
+      yield* chat.busy;
+      chat.host.state = "merged";
+      yield* chat.sweeps(1);
+      yield* chat.answer;
+      const now = yield* DateTime.now;
+      yield* engine
+        .dispatch({
+          type: "thread.auto-settle",
+          commandId: chat.next(),
+          threadId: chat.threadId,
+          snapshotAt: now,
+          settledAt: now,
+        })
+        .pipe(Effect.ignore);
+      assert.isNull((yield* chat.records).thread.settledAt);
+      assert.equal((yield* chat.rows)[0]?.state, "waiting");
+      yield* engine.dispatch({
+        type: "thread.settle",
+        commandId: chat.next(),
+        threadId: chat.threadId,
+      });
+      assert.equal((yield* chat.rows)[0]?.state, "dropped");
+    }),
+  );
+
+  it.effect("rolls back the watch when storing the news fails", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(51);
+      const sql = yield* SqlClient.SqlClient;
+      yield* sql`CREATE TEMP TRIGGER refuse_news BEFORE INSERT ON thread_news BEGIN SELECT RAISE(ABORT,'refused'); END`;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1).pipe(Effect.ensuring(sql`DROP TRIGGER refuse_news`.pipe(Effect.orDie)));
+      assert.deepEqual((yield* chat.records).thread.pullRequests![0]?.watch?.failedChecks, []);
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 1);
+    }),
+  );
+
+  it.effect("two recovery callers reuse the claim after a crash before send", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(52);
+      const sql = yield* SqlClient.SqlClient;
+      yield* chat.busy;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      yield* chat.answer;
+      yield* sql`UPDATE thread_news SET state='sent',tries=1,command_id='claimed-command',message_id='claimed-message' WHERE thread_id=${chat.threadId}`;
+      yield* chat.restart;
+      const delivery = yield* ThreadNews.make.pipe(Effect.provide(NodeCrypto.layer));
+      yield* Effect.all([chat.sweeps(1), delivery.drain()], { concurrency: 2 });
+      assert.equal(yield* chat.wakes, 1);
+      assert.equal((yield* chat.activeRun)?.userMessageId, "claimed-message");
+      assert.lengthOf(
+        yield* sql`SELECT 1 FROM orchestration_command_receipts WHERE command_id='claimed-command'`,
+        1,
+      );
+      yield* chat.restart;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 1);
+      assert.equal((yield* chat.rows)[0]?.state, "sent");
+    }),
+  );
+
+  it.effect(
+    "a resumed attempt can take the message even when a later attempt drops its prompt",
+    () =>
+      Effect.gen(function* () {
+        const chat = yield* watchChat(53);
+        const engine = yield* Orchestrator.OrchestratorV2;
+        chat.host.checks = "failure";
+        yield* chat.sweeps(1);
+        const run = (yield* chat.activeRun)!;
+        const [original] = (yield* engine.getThreadRecords(chat.threadId, ["attempts"])).attempts;
+        const now = yield* DateTime.now;
+        const resume = Effect.fnUntraced(function* (ordinal: number) {
+          const id = RunAttemptId.make(`resume-${ordinal}`);
+          const event = () => ({
+            id: EventId.make(chat.next()),
+            threadId: chat.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: now,
+          });
+          yield* chat.eventSink.write({
+            events: [
+              {
+                ...event(),
+                type: "run-attempt.updated",
+                payload: { ...original!, id, attemptOrdinal: ordinal, reason: "provider_recovery" },
+              },
+              { ...event(), type: "run.updated", payload: { ...run, activeAttemptId: id } },
+            ],
+          });
+        });
+        yield* resume(2);
+        yield* chat.takeTurn;
+        yield* chat.restart;
+        yield* chat.sweeps(1);
+        assert.equal((yield* chat.rows)[0]?.state, "sent");
+        yield* resume(3);
+        yield* chat.takeTurn;
+        yield* chat.rejectPrompt;
+        yield* chat.sweeps(1);
+        assert.equal(yield* chat.wakes, 1);
+        assert.lengthOf(yield* chat.told, 1);
+      }),
+  );
+
+  it.effect("warns before repeating a handoff with no provider receipt", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(54);
+      const engine = yield* Orchestrator.OrchestratorV2;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      const run = (yield* chat.activeRun)!;
+      const [attempt] = (yield* engine.getThreadRecords(chat.threadId, ["attempts"])).attempts;
+      yield* chat.eventSink.write({
+        events: [
+          {
+            type: "run-attempt.updated",
+            id: EventId.make(chat.next()),
+            threadId: chat.threadId,
+            runId: run.id,
+            providerInstanceId: run.providerInstanceId,
+            occurredAt: yield* DateTime.now,
+            payload: { ...attempt!, promptHandoff: "sent" },
+          },
+        ],
+      });
+      yield* chat.endTurn;
+      yield* chat.restart;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 2);
+      assert.match((yield* chat.records).messages.at(-1)!.text, /^You may have had this already/);
+    }),
+  );
+
+  it.effect("a turn starting after the claim leaves all news waiting without spending a try", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(55);
+      yield* chat.busy;
+      chat.host.checks = "failure";
+      chat.host.mergeability = "conflicting";
+      yield* chat.sweeps(1);
+      yield* chat.answer;
+      const engine = yield* Orchestrator.OrchestratorV2;
+      const delivery = yield* ThreadNews.make.pipe(
+        Effect.provide(NodeCrypto.layer),
+        Effect.provideService(
+          Orchestrator.OrchestratorV2,
+          Orchestrator.OrchestratorV2.of({
+            ...engine,
+            dispatch: (command) =>
+              command.type === "message.dispatch" && command.threadId === chat.threadId
+                ? chat.busy.pipe(
+                    Effect.provideService(Orchestrator.NewsClaim, undefined),
+                    Effect.andThen(engine.dispatch(command)),
+                  )
+                : engine.dispatch(command),
+          }),
+        ),
+      );
+      yield* delivery.drain();
+      assert.equal(yield* chat.queued, 0);
+      assert.deepEqual(
+        (yield* chat.rows).map((row) => [row.state, row.tries]),
+        [
+          ["waiting", 0],
+          ["waiting", 0],
+        ],
+      );
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      assert.deepEqual(yield* chat.summaries, ["#55: checks failed, merge conflict"]);
+    }),
+  );
+
+  it.effect("delivers the tenth comment and goodbye once after a busy turn and rejection", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(56);
+      for (let i = 0; i < 9; i++) {
+        yield* chat.comment("note-" + i);
+        yield* chat.sweeps(1);
+        yield* chat.answer;
+      }
+      yield* chat.busy;
+      yield* chat.comment("last-comment");
+      yield* chat.sweeps(1);
+      assert.isUndefined((yield* chat.records).thread.pullRequests![0]?.watch);
+      assert.equal(yield* chat.queued, 0);
+      yield* chat.answer;
+      yield* chat.restart;
+      yield* chat.sweeps(1);
+      yield* chat.takeTurn;
+      yield* chat.rejectPrompt;
+      yield* chat.sweeps(1);
+      const text = (yield* chat.records).messages.at(-1)!.text;
+      assert.include(text, "#last-comment");
+      assert.include(text, "stopped watching after 10");
+      yield* chat.answer;
+      yield* chat.comment("past-limit", { reviewState: "CHANGES_REQUESTED" });
+      chat.host.mergeability = "conflicting";
+      yield* chat.sweeps(1);
+      chat.host.state = "merged";
+      yield* chat.sweeps(1);
+      assert.notInclude(yield* chat.text, "past-limit");
+      assert.equal(yield* chat.wakes, 11);
+      assert.lengthOf(yield* chat.told, 10);
+    }),
+  );
+
+  const job = (name: string, status: PullRequestCheck["status"]) => ({
+    name,
+    status,
+    description: null,
+    url: `https://github.com/acme/app/actions/runs/${name === "build" ? 10 : 20}`,
+  });
+
+  it.effect.each(["passed", "finished"] as const)(
+    "holds a waiting %s report through a brief rerun",
+    (which) =>
+      Effect.gen(function* () {
+        const chat = yield* watchChat(which === "passed" ? 66 : 67);
+        chat.host.checks = "failure";
+        chat.host.jobs = [job("build", "pending")];
+        yield* chat.sweeps(1);
+        yield* chat.answer;
+        yield* chat.busy;
+        if (which === "passed") chat.host.checks = "success";
+        else {
+          chat.host.jobs = [job("build", "pending"), job("test", "failure")];
+          yield* chat.sweeps(1);
+        }
+        const done = [
+          job("build", "success"),
+          ...(which === "finished" ? [job("test", "failure")] : []),
+        ];
+        chat.host.jobs = done;
+        yield* chat.sweeps(1);
+        chat.host.jobs = [job("build", "pending"), ...done.slice(1)];
+        yield* chat.answer;
+        yield* chat.sweeps(1);
+        assert.equal(yield* chat.wakes, 1);
+        assert.equal((yield* chat.rows).at(-1)?.state, "waiting");
+        chat.host.jobs = done;
+        yield* chat.sweeps(1);
+        assert.equal(yield* chat.wakes, 2);
+        const text = (yield* chat.records).messages.at(-1)!.text;
+        assert.include(text, which === "passed" ? "checks passed" : "Every check has finished");
+        if (which === "finished") assert.include(text, "test");
+        yield* chat.answer;
+        yield* chat.sweeps(2);
+        assert.equal(yield* chat.wakes, 2);
+      }),
+  );
+
+  it.effect("tells a new approval for the same workflow after it finished", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(68);
+      for (const status of ["action-required", "success", "action-required"] as const) {
+        chat.host.jobs = [job("build", status)];
+        yield* chat.sweeps(1);
+        if (yield* chat.activeRun) yield* chat.answer;
+      }
+      yield* chat.sweeps(1);
+      const summaries = yield* chat.summaries;
+      assert.lengthOf(
+        summaries.filter((entry) => entry?.includes("approval")),
+        2,
+      );
+    }),
+  );
+
+  it.effect("reports a new hour of stuck checks when only one job is left", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(69);
+      for (const status of ["pending", "success"] as const) {
+        chat.host.jobs = [job("build", "pending"), job("test", status)];
+        yield* chat.sweeps(1);
+        yield* TestClock.adjust("1 hour");
+        yield* chat.sweeps(1);
+        if (yield* chat.activeRun) yield* chat.answer;
+      }
+      yield* chat.sweeps(1);
+      assert.deepEqual(yield* chat.summaries, ["#69: checks stuck", "#69: checks stuck"]);
+    }),
+  );
+
+  it.effect("reports a failure returning on the same commit around its turn", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(57);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      yield* chat.takeTurn;
+      chat.host.checks = "success";
+      yield* chat.sweeps(1);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      yield* chat.endTurn;
+      yield* chat.sweeps(1);
+      assert.deepEqual(yield* chat.summaries, ["#57: checks failed", "#57: checks failed"]);
+      yield* chat.answer;
+      chat.host.checks = "success";
+      yield* chat.sweeps(1);
+      yield* chat.answer;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      assert.deepEqual(yield* chat.summaries, [
+        "#57: checks failed",
+        "#57: checks failed",
+        "#57: checks passed",
+        "#57: checks failed",
+      ]);
+    }),
+  );
+
+  it.effect("a merge and comments first seen in the same read survive a busy chat", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(58);
+      yield* chat.busy;
+      yield* chat.comment("last-words");
+      chat.host.state = "merged";
+      yield* chat.sweeps(1);
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 1);
+      assert.include(yield* chat.text, "#last-words");
+      assert.include(yield* chat.text, "merged into main");
+    }),
+  );
+
+  it.effect("a temporary read failure never ends the watch", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(59);
+      chat.host.unreadable = true;
+      chat.host.checks = "failure";
+      yield* chat.sweeps(12);
+      const reads = chat.host.reads;
+      yield* chat.sweeps(8);
+      assert.equal(chat.host.reads, reads);
+      assert.equal(yield* chat.wakes, 0);
+      assert.isDefined((yield* chat.records).thread.pullRequests![0]?.watch);
+      chat.host.unreadable = false;
+      yield* TestClock.adjust("1 hour");
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 1);
+    }),
+  );
+
+  it.effect("holds a run through restart recovery, even past the retry time", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(60);
+      chat.host.checks = "failure";
+      yield* chat.sweeps(1);
+      const run = (yield* chat.activeRun)!;
+      const update = (held: boolean) =>
+        Effect.gen(function* () {
+          yield* chat.eventSink.write({
+            events: [
+              {
+                id: EventId.make(chat.next()),
+                type: "run.updated",
+                threadId: chat.threadId,
+                runId: run.id,
+                providerInstanceId: run.providerInstanceId,
+                occurredAt: yield* DateTime.now,
+                payload: held
+                  ? { ...run, status: "queued", queueHeld: true, queueHeldByRestart: "maybe-sent" }
+                  : run,
+              },
+            ],
+          });
+        });
+      yield* update(true);
+      yield* chat.restart;
+      yield* TestClock.adjust("2 hours");
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 1);
+      assert.equal((yield* chat.rows)[0]?.state, "sent");
+      yield* update(false);
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      assert.lengthOf(yield* chat.told, 1);
+    }),
+  );
+
+  it.effect("drops waiting comments when the person stops watching", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(61);
+      const engine = yield* Orchestrator.OrchestratorV2;
+      yield* chat.busy;
+      yield* chat.comment("forget-me");
+      yield* chat.sweeps(1);
+      assert.equal((yield* chat.rows)[0]?.state, "waiting");
+      yield* engine.dispatch({
+        type: "thread.pull-request.watch",
+        commandId: chat.next(),
+        threadId: chat.threadId,
+        host: "github.com",
+        repository: "acme/app",
+        number: 61,
+        watching: false,
+      });
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 0);
+      assert.equal((yield* chat.rows)[0]?.state, "dropped");
+    }),
+  );
+
+  it.effect("reports only the latest failure that still holds at delivery", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(62);
+      yield* chat.busy;
+      for (const status of ["failure", "success", "failure"] as const) {
+        chat.host.checks = status;
+        yield* chat.sweeps(1);
+      }
+      yield* chat.answer;
+      yield* chat.sweeps(1);
+      const text = yield* chat.text;
+      assert.lengthOf(text.match(/lint/g) ?? [], 1);
+      assert.isTrue(text.startsWith("Update on pull request #62"));
+    }),
+  );
+
+  it.effect(
+    "combines host reviews, a failure and a conflict, leaving the agent's own review out",
+    () =>
+      Effect.gen(function* () {
+        const chat = yield* watchChat(41);
+        yield* chat.busy;
+        yield* chat.comment("own", { login: "agent-user", reviewState: "CHANGES_REQUESTED" });
+        yield* chat.comment("bot", { login: "reviewer[bot]" });
+        yield* chat.comment("approval", { reviewState: "APPROVED", body: "" });
+        chat.host.checks = "failure";
+        yield* chat.sweeps(1);
+        chat.host.mergeability = "conflicting";
+        yield* chat.sweeps(1);
+        yield* chat.answer;
+        yield* chat.sweeps(1);
+        const text = yield* chat.text;
+        assert.notInclude(text, "#own");
+        assert.include(text, "#bot");
+        assert.include(text, "approved");
+        assert.include(text, "lint");
+        assert.include(text, "conflicts with");
+        yield* chat.answer;
+        yield* chat.sweeps(2);
+        assert.equal(yield* chat.wakes, 1);
+      }),
+  );
+
+  it.effect.each(["thread.archive", "thread.delete"] as const)("drops waiting news on %s", (type) =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(type === "thread.archive" ? 63 : 64);
+      const engine = yield* Orchestrator.OrchestratorV2;
+      yield* chat.busy;
+      yield* chat.comment("gone");
+      yield* chat.sweeps(1);
+      yield* chat.answer;
+      assert.equal((yield* chat.rows)[0]?.state, "waiting");
+      yield* engine.dispatch({ type, commandId: chat.next(), threadId: chat.threadId });
+      assert.equal((yield* chat.rows)[0]?.state, "dropped");
+    }),
+  );
+
+  it.effect("startup keeps recent told keys and expires those older than 90 days", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(65);
+      const sql = yield* SqlClient.SqlClient;
+      for (const id of ["old", "recent"]) {
+        yield* chat.comment(id);
+        yield* chat.sweeps(1);
+        yield* chat.answer;
+        yield* chat.sweeps(1);
+        const days = id === "old" ? 91 : 89;
+        yield* sql`UPDATE thread_news SET finished_at=finished_at-${days * 86400000} WHERE thread_id=${chat.threadId} AND happening_key LIKE ${`%${id}%`}`;
+      }
+      assert.lengthOf(yield* chat.told, 2);
+      const delivery = yield* ThreadNews.make.pipe(Effect.provide(NodeCrypto.layer));
+      yield* delivery.start();
+      yield* TestClock.adjust("1 minute");
+      const rows = yield* chat.told;
+      assert.lengthOf(rows, 1);
+      assert.include(rows[0]?.happening_key, "recent");
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("combines new approvals behind a busy turn only for the same watched head", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
@@ -1723,27 +2723,27 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       const pending = yield* notices;
       assert.deepEqual(
         pending.map((notice) => notice.status),
-        ["starting", "queued"],
+        ["starting"],
       );
       assert.include(pending[0]!.text, "Build");
       assert.notInclude(pending[0]!.text, "Preview");
-      assert.include(pending[1]!.text, "Test");
-      assert.include(pending[1]!.text, "Preview");
-      assert.notInclude(pending[1]!.text, "Build");
-
-      checks = Array.from({ length: 28 }, (_, index) => approval(`Job ${index}`));
+      yield* answerNews(threadId);
       yield* reactor.sweep;
       const batched = yield* notices;
       assert.lengthOf(batched, 2);
-      assert.include(batched[1]!.text, "and 20 more");
-
+      assert.include(batched[1]!.text, "Test");
+      assert.include(batched[1]!.text, "Preview");
+      assert.notInclude(batched[1]!.text, "Build");
+      checks = [approval("Old head")];
+      yield* reactor.sweep;
+      yield* answerNews(threadId);
       headSha = "bbbbbbbbbb";
       checks = [approval("Deploy")];
       yield* reactor.sweep;
       const pushed = yield* notices;
       assert.lengthOf(pushed, 3);
       assert.include(pushed[2]!.text, "Deploy");
-      assert.notInclude(pushed[2]!.text, "Preview");
+      assert.notInclude(pushed[2]!.text, "Old head");
     }),
   );
 
@@ -1957,7 +2957,6 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
   it.effect("wakes for a child pipeline's first failed job, then once more with all of them", () =>
     Effect.gen(function* () {
       const orchestrator = yield* Orchestrator.OrchestratorV2;
-      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const threadId = ThreadId.make("runtime-gitlab-child-pipeline-watch");
       const projectId = ProjectId.make("gitlab-child-pipeline-watch-project");
       yield* seedProject({
@@ -2142,7 +3141,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       const sweep = Effect.gen(function* () {
         yield* TestClock.adjust("2 minutes");
         yield* reactor.sweep;
-        yield* worker.drain();
+        yield* answerNews(threadId);
         return yield* wakes;
       });
 

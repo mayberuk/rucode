@@ -24,6 +24,7 @@ const FORK_LEDGER_RUNS: ReadonlyArray<ReadonlyArray<MigrationRow>> = [
     { id: 183, name: "AccountAsks" },
     { id: 184, name: "SendLater" },
     { id: 185, name: "ScheduledTaskChecks" },
+    { id: 186, name: "ThreadNews" },
   ],
 ];
 export const FORK_LEDGER_ROWS = FORK_LEDGER_RUNS.flat();

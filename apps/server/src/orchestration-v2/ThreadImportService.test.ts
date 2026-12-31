@@ -23,6 +23,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Schema from "effect/Schema";
 
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
@@ -130,6 +131,7 @@ const layerRuntimeFor = (
 
   return Layer.mergeAll(
     baseRuntime,
+    SqlitePersistence.layerMemory,
     ThreadImportService.layer.pipe(
       Layer.provide(Layer.mergeAll(baseRuntime, decoratedThreads)),
       Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-thread-import-" })),
@@ -331,6 +333,62 @@ it.effect("an import writes the conversation as imported history, once", () =>
       assert.notEqual(again.threadId, first.threadId);
       assert.isNull(again.runId);
       assert.equal((yield* Ref.get(dispatched)).length, 2);
+    }).pipe(Effect.provide(layerRuntimeFor(dispatched)));
+  }),
+);
+
+it.effect("a lost handoff reply cannot duplicate pending news or forget a told key", () =>
+  Effect.gen(function* () {
+    const dispatched = yield* Ref.make<ReadonlyArray<Command>>([]);
+    yield* Effect.gen(function* () {
+      const imports = yield* ThreadImportService.ThreadImportService;
+      const sql = yield* SqlClient.SqlClient;
+      const at = "2026-10-02T12:06:00Z";
+      const subject = "example.org/acme/app#7";
+      const moved = {
+        ...request,
+        news: {
+          waiting: [
+            {
+              item: {
+                subject,
+                happeningKey: "comment-7",
+                sentence: "reviewer commented",
+                link: "https://example.org/acme/app/pull/7",
+                happenedAt: at,
+                detail: {
+                  number: 7,
+                  kind: "remarks" as const,
+                  outcome: "updated" as const,
+                  summary: "new comments",
+                  startedAt: at,
+                  headSha: null,
+                },
+              },
+              tries: 1,
+              nextTry: 0,
+              uncertain: true,
+            },
+          ],
+          told: [{ subject, happeningKey: "comment-1", finishedAt: 100 }],
+        },
+      };
+      const first = yield* imports.importThread(moved);
+      const rows = sql<{
+        happening_key: string;
+        state: string;
+        uncertain: number;
+      }>`SELECT happening_key,state,uncertain FROM thread_news WHERE thread_id=${first.threadId} ORDER BY happening_key`;
+      assert.deepEqual(yield* rows, [
+        { happening_key: "comment-1", state: "told", uncertain: 0 },
+        { happening_key: "comment-7", state: "waiting", uncertain: 1 },
+      ]);
+      yield* sql`UPDATE thread_news SET state='told' WHERE thread_id=${first.threadId}`;
+      yield* imports.importThread(moved);
+      assert.deepEqual(
+        (yield* rows).map((row) => row.state),
+        ["told", "told"],
+      );
     }).pipe(Effect.provide(layerRuntimeFor(dispatched)));
   }),
 );

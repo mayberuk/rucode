@@ -20,11 +20,13 @@ import * as Schema from "effect/Schema";
 import type { CapturedTurn } from "../../../testkit/CapturingCodexAdapter.ts";
 import {
   makeThreadHandoffHarness,
+  movedNews,
   type Environment,
   type EnvironmentOptions,
 } from "../../../testkit/ThreadHandoffHarness.ts";
 import { ATTACHMENT_UPLOAD_ROUTE_PREFIX } from "../../assets/AttachmentUpload.ts";
 import * as ThreadImportService from "../../orchestration-v2/ThreadImportService.ts";
+import { addNews } from "../../orchestration-v2/ThreadNewsStore.ts";
 import { descriptorOf } from "../PeerLinks.testkit.ts";
 
 const {
@@ -743,8 +745,14 @@ it.live("a thread moved back continues as itself in the checkout it left", () =>
       const path = yield* Path.Path;
       const trip = yield* makeRoundTrip();
       const { a, b, laptopRepo } = trip;
-
+      yield* addNews(b.sql, trip.boxThreadId, [], movedNews(true));
       const back = yield* moveBack(trip);
+      expect(
+        yield* a.sql`SELECT happening_key,state FROM thread_news WHERE thread_id=${threadId} ORDER BY happening_key`,
+      ).toEqual([
+        { happening_key: "comment-1", state: "told" },
+        { happening_key: "comment-7", state: "waiting" },
+      ]);
       expect(back).toMatchObject({ state: "departed", threadId });
 
       // The laptop's own thread is live again, and its next run starts from the box's work.

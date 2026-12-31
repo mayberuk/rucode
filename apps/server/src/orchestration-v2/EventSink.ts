@@ -9,6 +9,8 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import {
+  type ThreadNewsItem,
+  type ThreadNewsTransfer,
   type OrchestrationV2Run,
   OrchestrationV2DomainEvent,
   type OrchestrationV2ProviderThread,
@@ -18,6 +20,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
 import { ThreadTokenUsageSnapshot } from "@t3tools/contracts/providerRuntime";
+import { addNews } from "./ThreadNewsStore.ts";
 import * as ProviderCommitBatch from "./ProviderCommitBatch.ts";
 import * as ThreadViewers from "./ThreadViewers.ts";
 import * as Context from "effect/Context";
@@ -123,6 +126,7 @@ export interface EventSinkV2Shape {
   ) => Effect.Effect<A, E | EventSinkV2Error, R>;
 
   readonly write: (input: {
+    readonly importedNews?: ThreadNewsTransfer;
     readonly skipUnchangedNode?: boolean;
     /** Every event was just decoded with the domain schema, so the store may skip encoding it again. */
     readonly decoded?: boolean;
@@ -230,6 +234,8 @@ export interface EventSinkV2Shape {
     EventSinkV2Error
   >;
   readonly commitCommand: (input: {
+    readonly news?: readonly ThreadNewsItem[];
+    readonly importedNews?: ThreadNewsTransfer;
     readonly commandId: CommandId;
     readonly threadId: ThreadId;
     readonly commandType: string;
@@ -636,6 +642,29 @@ const layerBase: Layer.Layer<
       /* This helper runs for individual orchestration events; the enclosing operation owns the span. */
       Effect.fnUntraced(function* (storedEvents: ReadonlyArray<OrchestrationV2StoredEvent>) {
         yield* projectionStore.applyStoredEvents(storedEvents);
+        for (const { event } of storedEvents) {
+          if (
+            event.type === "thread.archived" ||
+            event.type === "thread.deleted" ||
+            (event.type === "thread.settled" && event.payload.settledAt !== null)
+          ) {
+            const dropped =
+              yield* sql`UPDATE thread_news SET state='dropped',finished_at=${DateTime.toEpochMillis(event.occurredAt)}
+                  WHERE thread_id=${event.threadId} AND state IN ('waiting','sent') RETURNING id`;
+            if (dropped.length)
+              yield* Effect.logInfo("Dropped pending thread news", {
+                threadId: event.threadId,
+                reason: event.type,
+                count: dropped.length,
+              });
+          }
+          if (
+            event.type === "thread.metadata-updated" &&
+            event.payload.handoff?.state === "departed"
+          ) {
+            yield* sql`DELETE FROM thread_news WHERE thread_id=${event.threadId}`;
+          }
+        }
         // Read lineage here, on the connection this transaction holds; see makeRunOutcomeRecorder.
         return yield* runOutcomes.prepare(storedEvents);
       });
@@ -764,7 +793,7 @@ const layerBase: Layer.Layer<
       input: Parameters<EventSinkV2Shape["writeWithEffects"]>[0] &
         Pick<
           Parameters<EventSinkV2Shape["write"]>[0],
-          "moveTurnItemToEnd" | "skipUnchangedNode" | "decoded"
+          "moveTurnItemToEnd" | "skipUnchangedNode" | "decoded" | "importedNews"
         >,
     ) {
       yield* Effect.annotateCurrentSpan({
@@ -879,6 +908,8 @@ const layerBase: Layer.Layer<
             events: normalized,
           });
           const outcomes = yield* applyStoredEvents(committed);
+          if (input.importedNews && event?.type === "thread.created")
+            yield* addNews(sql, event.threadId, [], input.importedNews);
           yield* effectOutbox.enqueue(input.effects);
           return { committed, outcomes };
         }).pipe(Effect.withTracerEnabled(false)),
@@ -1255,6 +1286,8 @@ const layerBase: Layer.Layer<
             );
           }
           const outcomes = yield* applyStoredEvents(storedEvents);
+          if (input.news || input.importedNews)
+            yield* addNews(sql, input.threadId, input.news ?? [], input.importedNews);
           const cancelledEffectIds = yield* cancelUnsettledEffects(
             input.threadId,
             input.cancelUnsettledEffects,

@@ -218,6 +218,7 @@ const FORK_TABLES = [
   "slack_messages",
   "slack_meta",
   "slack_people",
+  "thread_news",
   "thread_owner_causes",
   "thread_owner_facts",
   "thread_owner_mode",

@@ -8,6 +8,7 @@ import { coordinatorSchema } from "./coordinator.ts";
 import { scheduledTasksSchema } from "./scheduledTasks.ts";
 import { sendLaterSchema } from "./sendLater.ts";
 import { slackLocalCopySchema } from "./slackLocalCopy.ts";
+import { threadNewsSchema } from "./threadNews.ts";
 
 export type ForkSchemaObject =
   | {
@@ -30,6 +31,7 @@ const forkSchemaObjects: ReadonlyArray<ForkSchemaObject> = [
   ...accountsSchema,
   ...scheduledTasksSchema,
   ...sendLaterSchema,
+  ...threadNewsSchema,
 ];
 
 const extendedTables = [

@@ -211,7 +211,9 @@ const fromRemote = (cause: OrchestratorMcpFailure) =>
       ? "Update RuCode on the other machine before moving a No project thread."
       : refusesArgument(cause, "subagentBranches")
         ? "Update RuCode on the other machine before moving a thread with subagent branches."
-        : cause.message,
+        : refusesArgument(cause, "news")
+          ? "Update RuCode on the other machine before moving a thread with pending news."
+          : cause.message,
     cause,
   });
 
@@ -1087,7 +1089,18 @@ const make = Effect.gen(function* () {
       const subagentBranches = extras.flatMap(({ branch, commit }) =>
         commit === null ? [] : [{ branch, commit }],
       );
+      const news = yield* projections.newsForMove(threadId, thread.pullRequests ?? []).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ThreadHandoffError({
+              reason: "failed",
+              message: "The thread's pending news could not be read.",
+              cause,
+            }),
+        ),
+      );
       const importArgs = {
+        ...(news && { news }),
         ...(account && { account }),
         source,
         ...(scratch === undefined ? { projectId } : {}),
@@ -1112,16 +1125,24 @@ const make = Effect.gen(function* () {
             )
             .pipe(Effect.mapError((failure) => (account ? failure : provenMiss(failure)))),
         );
-      const group = thread.group;
-      const sendImport = group
-        ? importWith({ ...importArgs, group }).pipe(
-            Effect.catchIf(
-              (error) =>
-                refusesArgument(error, "group") && !refusesArgument(error, "subagentBranches"),
-              () => importWith(importArgs),
-            ),
-          )
-        : importWith(importArgs);
+      const sendImport = Effect.gen(function* () {
+        const args: typeof importArgs & { group?: ThreadGroup } = {
+          ...importArgs,
+          ...(thread.group && { group: thread.group }),
+        };
+        while (true) {
+          const reply = yield* Effect.result(importWith(args));
+          if (reply._tag === "Success") return reply.success;
+          const error = reply.failure;
+          if (refusesArgument(error, "subagentBranches")) return yield* error;
+          const omitGroup = args.group && refusesArgument(error, "group");
+          const omitNews = args.news && refusesArgument(error, "news");
+          if ((!omitGroup && !omitNews) || (omitNews && args.news?.waiting.length))
+            return yield* error;
+          if (omitGroup) delete args.group;
+          if (omitNews) delete args.news;
+        }
+      });
       // Older importers treated a failed shell lookup as absence. Their workspace
       // refusals need an independent read of this exact move before releasing the source.
       const importThere = sendImport.pipe(

@@ -20,6 +20,7 @@ import { coordinatorSchema } from "./ForkSchema/coordinator.ts";
 import rejudgeThreadOwners from "./ForkSchema/rejudgeThreadOwners.ts";
 import { scheduledTasksSchema } from "./ForkSchema/scheduledTasks.ts";
 import { sendLaterSchema } from "./ForkSchema/sendLater.ts";
+import { threadNewsSchema } from "./ForkSchema/threadNews.ts";
 import { slackLocalCopySchema } from "./ForkSchema/slackLocalCopy.ts";
 import { hasPendingMigrations, migrationManifest, runMigrations } from "./Migrations.ts";
 import OrchestrationV2 from "./Migrations/055_OrchestrationV2.ts";
@@ -534,6 +535,7 @@ const secondRun = [
   "183_AccountAsks",
   "184_SendLater",
   "185_ScheduledTaskChecks",
+  "186_ThreadNews",
 ] as const;
 
 const seedSecondRun = (last: number) =>
@@ -550,6 +552,7 @@ const seedSecondRun = (last: number) =>
       createObjects(accountsSchema.filter((object) => object.name === "account_asks")),
       createObjects(sendLaterSchema),
       createObjects(checks),
+      createObjects(threadNewsSchema),
     ];
     yield* Migrator.make({})({
       loader: Migrator.fromRecord(
@@ -571,10 +574,13 @@ const seedSecondRun = (last: number) =>
     if (last >= 185) {
       yield* sql`INSERT INTO scheduled_task_checks VALUES ('m1', 'task', 'now', 5, 'compare', 'ok', NULL, NULL, '[]', NULL)`;
     }
+    if (last >= 186) {
+      yield* sql`INSERT INTO thread_news VALUES (1, 't1', 'watch', 's', 'k', 'Merged', 'l', 'now', '{}', 'waiting', NULL, NULL, 0, 0, 0, NULL)`;
+    }
   });
 
 describe("fork ledger repair from row 180", () => {
-  it.effect.each([181, 182, 183, 184, 185].map((last) => ({ last })))(
+  it.effect.each([181, 182, 183, 184, 185, 186].map((last) => ({ last })))(
     "a ledger ending at $last keeps its rows and gets upstream's own migrations from 180",
     ({ last }) =>
       Effect.gen(function* () {
@@ -584,6 +590,7 @@ describe("fork ledger repair from row 180", () => {
           ...(last >= 183 ? ["account_asks"] : []),
           ...(last >= 184 ? ["send_later_messages"] : []),
           ...(last >= 185 ? ["scheduled_task_checks"] : []),
+          ...(last >= 186 ? ["thread_news"] : []),
         ];
         const before = yield* tableContents(tables);
 

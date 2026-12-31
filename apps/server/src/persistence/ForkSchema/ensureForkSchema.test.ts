@@ -162,6 +162,24 @@ const LATER_TABLES = {
     "hold_detail",
     "attempt",
   ],
+  thread_news: [
+    "id",
+    "thread_id",
+    "source",
+    "subject",
+    "happening_key",
+    "sentence",
+    "link",
+    "happened_at",
+    "detail_json",
+    "state",
+    "command_id",
+    "message_id",
+    "tries",
+    "next_try",
+    "uncertain",
+    "finished_at",
+  ],
 } as const;
 const FORK_TABLES = { ...SLACK_TABLES, ...COORDINATOR_TABLES, ...LATER_TABLES };
 
@@ -174,6 +192,8 @@ const FORK_INDEXES = {
   coordinator_records_kind_status_time: ["kind", "status", "created_at"],
   send_later_messages_thread: ["thread_id", "send_at"],
   scheduled_task_checks_recent_deliveries: ["task_id", "mode", "delivered_at"],
+  thread_news_open: ["thread_id", "next_try"],
+  thread_news_expiry: ["finished_at"],
 } as const;
 
 const SLACK_OBJECT_NAMES = [
@@ -193,6 +213,8 @@ const LATER_OBJECT_NAMES = [
   ...Object.keys(LATER_TABLES),
   "send_later_messages_thread",
   "scheduled_task_checks_recent_deliveries",
+  "thread_news_open",
+  "thread_news_expiry",
 ];
 const ADDED_COLUMNS = [
   "scheduled_tasks.prompt_editors_json",

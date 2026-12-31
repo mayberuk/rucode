@@ -27,6 +27,7 @@ import {
   isOrchestrationV2WorkActive,
   findProviderHandoffAtRewindBoundary,
   applyOrchestrationV2ThreadVisit,
+  type ThreadNewsTransfer,
   type OrchestrationV2ThreadLinkMetadata,
   type OrchestrationV2SearchThreadInput,
   type OrchestrationV2SearchThreadResult,
@@ -87,6 +88,7 @@ import {
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ProviderRequestKind } from "@t3tools/contracts/providerPolicy";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullRequests.ts";
 import { projectTurnItemForWire } from "./WireProjection.ts";
 import * as Digest from "effect/crypto/Digest";
@@ -128,6 +130,7 @@ import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
+import { stoppedByPerson, transferNews } from "./ThreadNewsStore.ts";
 import type * as Statement from "effect/sql/Statement";
 
 import { MCP_APP_OUTPUT_KEY } from "@t3tools/shared/mcpApp";
@@ -925,6 +928,14 @@ export interface OlderSettledThreadsListing {
 }
 
 export interface ProjectionStoreV2Shape {
+  readonly hasOpenNews: (
+    threadId: ThreadId,
+    commandId?: string,
+  ) => Effect.Effect<boolean, ProjectionStoreV2Error>;
+  readonly newsForMove: (
+    threadId: ThreadId,
+    links: readonly ThreadPullRequestLink[],
+  ) => Effect.Effect<ThreadNewsTransfer | undefined, ProjectionStoreV2Error>;
   readonly searchThreadStream: (
     input: OrchestrationV2SearchThreadInput,
   ) => Stream.Stream<OrchestrationV2SearchThreadResult, ProjectionStoreV2Error>;
@@ -14048,6 +14059,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                   )
                 )
               )
+              AND NOT EXISTS (SELECT 1 FROM thread_news WHERE thread_id=t.thread_id AND state IN ('waiting','sent'))
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_runs active
                 WHERE active.thread_id = t.thread_id
@@ -15478,6 +15490,26 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
       findGuestShareThreadId: readOnReader(findGuestShareThreadId),
       getThread: readOnReader(getThread),
       findThread: readOnReader(findThread),
+      hasOpenNews: Effect.fn("ProjectionStore.hasOpenNews")(function* (
+        threadId: ThreadId,
+        commandId?: string,
+      ) {
+        const rows =
+          yield* sql`SELECT 1 FROM thread_news WHERE thread_id=${threadId} AND state IN ('waiting','sent')
+          ${commandId === undefined ? sql`` : sql`AND command_id=${commandId} AND NOT ${stoppedByPerson(sql, threadId)}`} LIMIT 1`.pipe(
+            Effect.mapError(controlReadError(threadId)),
+          );
+        return rows.length !== 0;
+      }),
+      newsForMove: Effect.fn("ProjectionStore.newsForMove")(function* (
+        threadId: ThreadId,
+        links: readonly ThreadPullRequestLink[],
+      ) {
+        const now = yield* DateTime.now;
+        return yield* sql
+          .withTransaction(transferNews(sql, threadId, links, DateTime.toEpochMillis(now)))
+          .pipe(Effect.mapError(controlReadError(threadId)));
+      }),
       getSettlementCandidates: readOnReader(getSettlementCandidates),
       getThreadsWithPullRequests: readOnReader(getThreadsWithPullRequests),
       getThreadTitles: readOnReader(getThreadTitles),
