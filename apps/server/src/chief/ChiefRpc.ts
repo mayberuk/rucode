@@ -11,11 +11,10 @@ import type {
 } from "@t3tools/contracts/chief";
 import { CoordinatorError } from "@t3tools/contracts/coordinator";
 import type { PlanSubscribeInput } from "@t3tools/contracts/planCheck";
-
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
 import { BehindProjects } from "./behindProjects.ts";
 import * as StopSwitch from "../coordinator/StopSwitch.ts";
