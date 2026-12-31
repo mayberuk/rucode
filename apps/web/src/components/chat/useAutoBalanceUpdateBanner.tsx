@@ -15,14 +15,20 @@ import {
   resolveServerSelfUpdateCapability,
   supportsDesktopAppUpdate,
 } from "~/versionSkew";
-import { ServerUpdateAction, ServerUpdateErrorText, ServerUpdateProgress, ServerUpdatesAction, canUpdateServer, ServerUpdateWaiting } from "../ServerUpdateAction";
+import {
+  ServerUpdateAction,
+  ServerUpdateErrorText,
+  ServerUpdateProgress,
+  ServerUpdatesAction,
+  canUpdateServer,
+  ServerUpdateWaiting,
+} from "../ServerUpdateAction";
 import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import type { ComposerBannerStackItem } from "./ComposerBannerStack";
 import { ComposerServerUpdateIcon } from "./ComposerServerUpdateStatus";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
-
 
 export function useAutoBalanceUpdateBanner(
   environments: readonly EnvironmentPresentation[],
@@ -86,15 +92,9 @@ export function useAutoBalanceUpdateBanner(
     (machine) =>
       machine.connected &&
       machine.remoteUpdate &&
-<<<<<<< ours
+      machine.refusal === null &&
       machine.state.status !== "running" &&
       machine.state.status !== "waiting",
-||||||| base
-    (machine) => machine.connected && machine.remoteUpdate && machine.state.status !== "running",
-=======
-      machine.refusal === null &&
-      machine.state.status !== "running",
->>>>>>> theirs
   );
   const dismissible = machines.filter((machine) => !machine.heldByServer || machine.canMaintain);
   const count = running || failed || machines.length;

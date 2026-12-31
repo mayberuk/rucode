@@ -25,7 +25,13 @@ import {
   PastedTextAttachmentSource,
   SnapShotSource,
 } from "@t3tools/contracts/chatAttachment";
-import { ResponseContextRecord, ElementContextDetails, ThreadContextRecord, EnvironmentContextRecord, SlackContextRecord } from "@t3tools/contracts/composerContext";
+import {
+  ResponseContextRecord,
+  ElementContextDetails,
+  ThreadContextRecord,
+  EnvironmentContextRecord,
+  SlackContextRecord,
+} from "@t3tools/contracts/composerContext";
 import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   PreviewAnnotationPayloadSchema,
@@ -97,8 +103,25 @@ import {
   migrateLegacyTerminalContextPlaceholders,
   normalizeTerminalContextText,
 } from "./lib/terminalContext";
-import { appendInlineContextReference, type ComposerContextReference, ensureInlineContextReferences, formatInlineContextReference, removeInlineContextReference, collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
-import { fileContextReference, previewAnnotationContextId, previewAnnotationContextReference, reviewCommentContextId, reviewCommentContextReference, terminalContextReference, threadContextReference, environmentContextReference, slackContextReference } from "./lib/composerContextRecords";
+import {
+  appendInlineContextReference,
+  type ComposerContextReference,
+  ensureInlineContextReferences,
+  formatInlineContextReference,
+  removeInlineContextReference,
+  collectInlineContextIds,
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import {
+  fileContextReference,
+  previewAnnotationContextId,
+  previewAnnotationContextReference,
+  reviewCommentContextId,
+  reviewCommentContextReference,
+  terminalContextReference,
+  threadContextReference,
+  environmentContextReference,
+  slackContextReference,
+} from "./lib/composerContextRecords";
 import { create } from "zustand";
 import { persist, type PersistStorage, type StorageValue } from "zustand/middleware";
 import { useShallow } from "zustand/react/shallow";
@@ -113,11 +136,14 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { UnifiedSettings } from "@t3tools/contracts/settings";
 import { ReviewCommentContextSchema, type ReviewCommentContext } from "./reviewCommentContext";
-import { ThreadAccountMode, ThreadAccountChoice, CrossingAnswer } from "@t3tools/contracts/accountSwitching";
+import {
+  ThreadAccountMode,
+  ThreadAccountChoice,
+  CrossingAnswer,
+} from "@t3tools/contracts/accountSwitching";
 import { AccountPoolKey } from "@t3tools/contracts/accounts";
 import { slackConversationKey } from "@t3tools/contracts/slack";
 import { isNoteChipRef, NoteChipRef, noteContextId, noteContextReference } from "./lib/noteContext";
-import { DeepMutable } from "effect/Types";
 
 const isElementContextDetails = Schema.is(ElementContextDetails);
 const isRuntimeMode = Schema.is(RuntimeMode);
@@ -796,19 +822,13 @@ interface ComposerDraftStoreState {
     threadRef: ComposerThreadTarget,
     interactionMode: ProviderInteractionMode | null | undefined,
   ) => void;
-<<<<<<< ours
   setDraftAccountChoice: (target: ComposerThreadTarget, update: DraftAccount) => void;
   setDraftAccountMode: (threadRef: ComposerThreadTarget, accountMode: ThreadAccountMode) => void;
-  addImage: (threadRef: ComposerThreadTarget, image: ComposerImageAttachment) => boolean;
-||||||| base
-  addImage: (threadRef: ComposerThreadTarget, image: ComposerImageAttachment) => boolean;
-=======
   addImage: (
     threadRef: ComposerThreadTarget,
     image: ComposerImageAttachment,
     addition?: AttachmentAddition,
   ) => boolean;
->>>>>>> theirs
   addImages: (
     threadRef: ComposerThreadTarget,
     images: ComposerImageAttachment[],
@@ -2551,15 +2571,9 @@ function normalizePersistedDraftsByThreadId(
       ...(reviewComments.length > 0 ? { reviewComments } : {}),
       ...(threadContexts.length > 0 ? { threadContexts } : {}),
       ...(environmentContexts.length > 0 ? { environmentContexts } : {}),
-<<<<<<< ours
       ...(slackContexts.length > 0 ? { slackContexts } : {}),
       ...(noteContexts.length > 0 ? { noteContexts } : {}),
-      ...(replyTo ? { replyTo: replyTo as DeepMutable<ResponseContextRecord> } : {}),
-||||||| base
-      ...(replyTo ? { replyTo: replyTo as DeepMutable<ResponseContextRecord> } : {}),
-=======
       ...(replyTo ? { replyTo: replyTo as Types.DeepMutable<ResponseContextRecord> } : {}),
->>>>>>> theirs
       ...(hasModelData
         ? {
             modelSelectionByProvider: compactModelSelectionByProvider(modelSelectionByProvider),
@@ -3952,7 +3966,6 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             return { draftsByThreadKey: nextDraftsByThreadKey };
           });
         },
-<<<<<<< ours
         setDraftAccountChoice: (target, update) => {
           const key = resolveComposerDraftKey(get(), target);
           if (!key) return;
@@ -4012,12 +4025,7 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
             };
           });
         },
-        addImage: (threadRef, image) => {
-||||||| base
-        addImage: (threadRef, image) => {
-=======
         addImage: (threadRef, image, addition) => {
->>>>>>> theirs
           const threadKey = resolveComposerDraftKey(get(), threadRef);
           const threadId = resolveComposerThreadId(get(), threadRef);
           if (!threadKey || !threadId) {

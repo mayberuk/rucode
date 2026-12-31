@@ -140,16 +140,12 @@ export function ComposerControlsBar(props: {
     getModelDisabledReason,
     modelOnly = false,
   } = props;
-<<<<<<< ours
   const isJarvis = isJarvisThread({ tags: useThreadShell(routeThreadRef)?.source.tags });
-||||||| base
-=======
   const pickerOpen = useStore(modelPickerOpen);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- dismiss the portaled menu before hidden composer controls paint
   useLayoutEffect(() => {
     if (composerControlsHidden && pickerOpen) modelPickerOpen.setState(false);
   }, [composerControlsHidden, pickerOpen, modelPickerOpen]);
->>>>>>> theirs
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const pooled = props.account && "menu" in props.account ? props.account : null;
   const account =

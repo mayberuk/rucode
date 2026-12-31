@@ -1,7 +1,12 @@
 import * as Equal from "effect/Equal";
 import { type M, useMessages, msg, getLocale, plural, part } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { isClearComposerCommand, isForkComposerCommand, parseSideChatCommand, parseHandoffCommand } from "@t3tools/shared/composerTrigger";
+import {
+  isClearComposerCommand,
+  isForkComposerCommand,
+  parseSideChatCommand,
+  parseHandoffCommand,
+} from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
@@ -20,7 +25,7 @@ import {
   makeThreadErrorSetter,
 } from "../ChatView.logic";
 import { isUsageLimitsCommand } from "@t3tools/shared/usageLimits";
-import { skillReloadRefresh, isSkillReloadCommand } from "@t3tools/client-runtime/providerSkills";
+import { skillReloadRefresh } from "@t3tools/client-runtime/providerSkills";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
@@ -75,7 +80,24 @@ import { planAdvanceToNextThread } from "../../advanceToNextThread";
 import { useNewThreadHandler } from "../../hooks/useHandleNewThread";
 import { readPendingWorkspaceDefault } from "../../lib/draftWorkspaceDefaults";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import { beginBackgroundDraftSubmissionByRef, clearBackgroundDraftSubmissionByRef, finalizePromotedDraftThreadByRef, markPromotedDraftThreadByRef, restoreFailedDraftThread, checkoutPullRequestUrlToLink, composerDraftHasUserContent, composerTargetKey, isFollowUpDraft, markFollowUpDraft, type ComposerFileAttachment, type ComposerImageAttachment, type DraftThreadEnvMode, useComposerDraftStore, DraftId, type DraftAccount } from "../../composerDraftStore";
+import {
+  beginBackgroundDraftSubmissionByRef,
+  clearBackgroundDraftSubmissionByRef,
+  finalizePromotedDraftThreadByRef,
+  markPromotedDraftThreadByRef,
+  restoreFailedDraftThread,
+  checkoutPullRequestUrlToLink,
+  composerDraftHasUserContent,
+  composerTargetKey,
+  isFollowUpDraft,
+  markFollowUpDraft,
+  type ComposerFileAttachment,
+  type ComposerImageAttachment,
+  type DraftThreadEnvMode,
+  useComposerDraftStore,
+  DraftId,
+  type DraftAccount,
+} from "../../composerDraftStore";
 import type { TerminalContextDraft } from "../../lib/terminalContext";
 import {
   collectInlineContextIds,
@@ -89,7 +111,11 @@ import {
   previewAnnotationContextReference,
   responseContextReference,
 } from "../../lib/composerContextRecords";
-import { environmentServerConfigsAtom, serverEnvironment, primaryServerSettingsAtom } from "../../state/server";
+import {
+  environmentServerConfigsAtom,
+  serverEnvironment,
+  primaryServerSettingsAtom,
+} from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { vcsEnvironment } from "../../state/vcs";
@@ -97,7 +123,21 @@ import { runMobileComposerTransition } from "./draftHeroTransition";
 import { useClientSettingsHydrated } from "../../hooks/useSettings";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { environmentPresentations } from "../../state/presentation";
-import { approvalRedirectNotice, composerDraftContentChanged, loadBalancingSendWarning, multipleModelSendBlock, referencedThreadContexts, linkSentNotes, type NoteSendPreparation, noteSendFailureCopy, prepareNoteSend, skippedNoteFilesCopy, referencedNoteContexts, type SentNote, type SkippedNoteFile } from "./composerSend.logic";
+import {
+  approvalRedirectNotice,
+  composerDraftContentChanged,
+  loadBalancingSendWarning,
+  multipleModelSendBlock,
+  referencedThreadContexts,
+  linkSentNotes,
+  type NoteSendPreparation,
+  noteSendFailureCopy,
+  prepareNoteSend,
+  skippedNoteFilesCopy,
+  referencedNoteContexts,
+  type SentNote,
+  type SkippedNoteFile,
+} from "./composerSend.logic";
 import { useMultipleModelSend } from "./useMultipleModelSend";
 import type { SideChatMessage } from "./useSideChat";
 import {
@@ -105,7 +145,15 @@ import {
   type ComposerDispatchMode,
   type ForkLatest,
 } from "@t3tools/client-runtime/state/composer-dispatch";
-import { getUploadedAttachments, refreshExpiredAttachmentUploads, readAttachmentUpload, releaseDraftAttachments, retryAttachmentUpload, startAttachmentUpload, awaitAttachmentUploads } from "../../lib/attachmentUploadQueue";
+import {
+  getUploadedAttachments,
+  refreshExpiredAttachmentUploads,
+  readAttachmentUpload,
+  releaseDraftAttachments,
+  retryAttachmentUpload,
+  startAttachmentUpload,
+  awaitAttachmentUploads,
+} from "../../lib/attachmentUploadQueue";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
 import {
   countPreparingComposerImages,
@@ -159,9 +207,19 @@ import type { ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
 import type { ChatFileAttachment, ChatImageAttachment } from "@t3tools/contracts/chatAttachment";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { readActiveProfileState } from "../sidebar/profiles/activeProfile";
-import { saveNewThreadProfile, type SaveNewThreadProfileInput } from "../sidebar/profiles/saveNewThreadProfile";
+import {
+  saveNewThreadProfile,
+  type SaveNewThreadProfileInput,
+} from "../sidebar/profiles/saveNewThreadProfile";
 import { type NoteChipRef, noteChipRefsEqual } from "../../lib/noteContext";
-import { fetchNoteSnapshot, fetchNoteText, linkNoteToThread, NOTE_SNAPSHOT_DEADLINE_MS, readNoteLinkMetadata, noteEnvironment } from "../../state/notes";
+import {
+  fetchNoteSnapshot,
+  fetchNoteText,
+  linkNoteToThread,
+  NOTE_SNAPSHOT_DEADLINE_MS,
+  readNoteLinkMetadata,
+  noteEnvironment,
+} from "../../state/notes";
 import { decideNoteCommand } from "./noteCommand";
 import { NOTE_BODY_MAX, NOTE_MAX_FILES } from "../issue/noteCapture.logic";
 import { noteLinkOptions } from "../notes/notesSearch.logic";
@@ -175,7 +233,6 @@ import { buildAnswersBlock } from "./confirmBlock/confirmBlock.logic";
 import { useHeldAnswersStore } from "./confirmBlock/heldAnswersStore";
 import { answerableConfirmMessageIdAtom } from "./confirmBlock/useSentAnswers";
 import type { useScheduleSend } from "./sendLater/useScheduleSend";
-
 
 const ENVIRONMENT_UNAVAILABLE_SEND_TOAST_TRAIL_SIZE = 3;
 
@@ -2275,7 +2332,6 @@ export function useComposerSend(input: ComposerSendInput) {
         failure = startResult;
       } else {
         turnStartSucceeded = true;
-<<<<<<< ours
         if (isLocalDraftThread) {
           void saveNewThreadProfile({
             environmentId,
@@ -2295,28 +2351,6 @@ export function useComposerSend(input: ComposerSendInput) {
             answerStore.clear(routeThreadKey);
           }
         }
-        if (isSkillReloadCommand(trimmed)) {
-          void refreshProviders({
-            environmentId,
-            input: {
-              instanceId: ctxSelectedModelSelection.instanceId,
-              cwd: activeThread.worktreePath ?? activeProject.workspaceRoot,
-              fresh: true,
-            },
-          });
-        }
-||||||| base
-        if (isSkillReloadCommand(trimmed)) {
-          void refreshProviders({
-            environmentId,
-            input: {
-              instanceId: ctxSelectedModelSelection.instanceId,
-              cwd: activeThread.worktreePath ?? activeProject.workspaceRoot,
-              fresh: true,
-            },
-          });
-        }
-=======
         const skillRefresh = skillReloadRefresh({
           prompt: trimmed,
           environmentId,
@@ -2324,7 +2358,6 @@ export function useComposerSend(input: ComposerSendInput) {
           cwd: activeThread.worktreePath ?? activeProject.workspaceRoot,
         });
         if (skillRefresh) void refreshProviders(skillRefresh);
->>>>>>> theirs
         if (checkoutPullRequestUrl) {
           linkCheckoutPullRequest(
             scopeThreadRef(environmentId, threadIdForSend),
@@ -2629,11 +2662,11 @@ export function useComposerSend(input: ComposerSendInput) {
     if (result) return onSendLatest(...args);
   };
   const sendWithEnvironmentRefreshLatest = useStableCallback(sendWithEnvironmentRefresh);
-<<<<<<< ours
   // Set while the composer's own submit runs after dictation, which cannot pass it as an argument.
   const pressedWorkspaceRef = useRef<OpenWorkspace | null>(null);
   const onSendWithRouting = async (...pressed: Parameters<typeof onSend>) => {
     pressed[0]?.preventDefault();
+    toastManager.close(notSentToastId);
     const [
       event,
       dispatchMode,
@@ -2654,14 +2687,6 @@ export function useComposerSend(input: ComposerSendInput) {
     ];
     // Only an existing chat schedules, so there is no new chat to route.
     if (sendAt !== undefined) return onSend(...args);
-||||||| base
-  const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
-    args[0]?.preventDefault();
-=======
-  const onSendWithRouting = async (...args: Parameters<typeof onSend>) => {
-    args[0]?.preventDefault();
-    toastManager.close(notSentToastId);
->>>>>>> theirs
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);

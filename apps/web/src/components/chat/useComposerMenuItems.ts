@@ -61,9 +61,7 @@ import { NOTES_TRACKER } from "../issue/noteCapture.logic";
 import { noteDayKey } from "../notes/noteGrouping.logic";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useIssueList, type IssueListTarget } from "~/state/issues";
-import { isMultiWordNoteQuery } from "./notePicker/noteMentionTrigger";
 import { noteQueryWords, noteTitleMatches } from "./notePicker/noteSearch";
-
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
@@ -225,25 +223,13 @@ export function useComposerMenuItems({
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
   const isPathTrigger = composerTriggerKind === "path";
-  const multiWordNoteQuery = isMultiWordNoteQuery(composerTrigger);
-  const searchOtherMentions = isPathTrigger && !multiWordNoteQuery;
-  const environmentThreadShells = useVisibleThreadShells(searchOtherMentions);
+  const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
   const projects = useProjects();
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
-<<<<<<< ours
-  useThreadSearch(
-    searchOtherMentions ? [environmentId, ...linkedEnvironments.keys()] : [],
-    searchOtherMentions ? pathTriggerQuery : "",
-||||||| base
-  useThreadSearch(
-    isPathTrigger ? [environmentId, ...linkedEnvironments.keys()] : [],
-    pathTriggerQuery,
-=======
   const { isPending: isThreadSearchPending } = useThreadSearch(
     isPathTrigger ? [environmentId, ...linkedEnvironments.keys()] : [],
     pathTriggerQuery,
->>>>>>> theirs
     { titlesOnly: true },
   );
   // The user's machines feed `@` machine matches; the catalog summary is cheap and stable.
@@ -251,7 +237,7 @@ export function useComposerMenuItems({
   const environmentMachines = useEnvironmentMachines();
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
   const serverConfigs = useServerConfigs();
-  const noteQuery = isPathTrigger ? pathTriggerQuery.trim() : "";
+  const noteQuery = composerTrigger?.kind === "path" ? composerTrigger.query.trim() : "";
   const noteSearchWord = composerNoteSearchWord(noteQuery);
   // The last settled word keeps the menu's notes on screen while the next keystrokes are typed.
   const debouncedNoteSearchWord = useDebouncedValue(noteSearchWord, 180);
@@ -275,8 +261,8 @@ export function useComposerMenuItems({
   const workspaceEntries = useComposerPathSearch(
     {
       environmentId,
-      cwd: searchOtherMentions ? gitCwd : null,
-      query: searchOtherMentions ? pathTriggerQuery : null,
+      cwd: isPathTrigger ? gitCwd : null,
+      query: isPathTrigger ? pathTriggerQuery : null,
     },
     messages,
   );
@@ -357,7 +343,6 @@ export function useComposerMenuItems({
               now: new Date(`${nowMinute}:00Z`),
             })
           : [];
-      if (multiWordNoteQuery) return notes;
       return [
         ...matchComposerThreadItems(
           {
@@ -634,13 +619,22 @@ export function useComposerMenuItems({
     }
     return [];
   })();
-  const { items, trigger: settledTrigger } = settleComposerSearch({
+  const settled = settleComposerSearch({
     trigger: composerTrigger,
     results,
-    isPending: workspaceEntries.isPending || isThreadSearchPending,
+    isPending: workspaceEntries.isPending || isThreadSearchPending || noteListPending,
   });
+  // A note matches its title's words in any order, which the shared name check would drop.
+  const notesPastSpace =
+    composerTrigger?.kind === "path" &&
+    /\s/u.test(composerTrigger.query) &&
+    results.some((item) => item.type === "note");
+  const items = notesPastSpace
+    ? results.filter((item) => item.type === "note" || settled.items.includes(item))
+    : settled.items;
+  const settledTrigger = notesPastSpace ? (settled.trigger ?? composerTrigger) : settled.trigger;
   const isLoading =
-    (searchOtherMentions && workspaceEntries.isPending) ||
+    (isPathTrigger && workspaceEntries.isPending) ||
     noteListPending ||
     (noteListTargets.length > 0 &&
       noteSearchWord !== "" &&

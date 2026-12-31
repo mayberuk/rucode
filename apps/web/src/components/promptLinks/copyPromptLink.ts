@@ -20,8 +20,6 @@ import { draftModelSelectionApplies } from "~/lib/chatThreadActions";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import { getMessages, msg } from "gt-react";
 
-
-
 /** A shareable link that opens a prompt at `origin`, or null when the prompt cannot fit in one. */
 export function promptLinkFor(
   prompt: string,
@@ -60,16 +58,8 @@ export function composerPromptLink(input: {
     ? (input.providers.find((candidate) => candidate.instanceId === selection.instanceId)?.driver ??
       null)
     : null;
-<<<<<<< ours
   return promptLinkFor(prompt, input.origin, {
-    repository: promptLinkRepositoryOf(input.project),
-||||||| base
-  return promptLinkFor(prompt, {
-    repository: promptLinkRepositoryOf(input.project),
-=======
-  return promptLinkFor(prompt, {
     repository: promptLinkRepositoryOf(input.project?.repositoryIdentity),
->>>>>>> theirs
     provider,
     model: provider === null ? null : (selection?.model ?? null),
   });

@@ -410,12 +410,8 @@ export const ProviderModelPicker = memo(function ProviderModelPicker(props: {
 
   const picker = (
     <ModelPickerContent
-<<<<<<< ours
       accountInput={props.accountInput}
-||||||| base
-=======
       preparing={preparing}
->>>>>>> theirs
       searchInputRef={searchInputRef}
       environmentId={props.environmentId}
       // Reading the workspace refresh atom can start a scan even before effects mount.

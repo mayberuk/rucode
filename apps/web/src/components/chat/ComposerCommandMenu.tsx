@@ -10,7 +10,16 @@ import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts
 import type { ProjectEntry } from "@t3tools/contracts/project";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderSkill, ServerProviderSlashCommand } from "@t3tools/contracts/server";
-import { BlocksIcon, FolderIcon, MessagesSquareIcon, PackageIcon, SettingsIcon, UserRoundIcon, type LucideIcon, NotebookPenIcon } from "lucide-react";
+import {
+  BlocksIcon,
+  FolderIcon,
+  MessagesSquareIcon,
+  PackageIcon,
+  SettingsIcon,
+  UserRoundIcon,
+  type LucideIcon,
+  NotebookPenIcon,
+} from "lucide-react";
 import { LegendList } from "@legendapp/list/react";
 import { msg, useGT, useMessages, type Msg } from "gt-react";
 import {
@@ -35,7 +44,6 @@ import { ComposerBanner } from "./ComposerBanner";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 import type { NoteChipRef } from "../../lib/noteContext";
 import { NoteTitleText } from "../issue/NoteTitleText";
-
 
 export type ComposerCommandItem =
   | {
@@ -153,20 +161,6 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
     (item, index) => index > firstNoteIndex && item.type !== "note",
   );
   const noteGroupEnd = afterNotesIndex === -1 ? props.items.length : afterNotesIndex;
-  const renderItem = (item: ComposerCommandItem) => (
-    <ComposerCommandMenuItem
-      key={item.id}
-      optionId={composerSuggestionOptionId(props.listId, item.id)}
-      item={item}
-      triggerKind={props.triggerKind}
-      resolvedTheme={props.resolvedTheme}
-      isActive={props.activeItemId === item.id}
-      descriptionDismissed={props.activeItemId === item.id && descriptionDismissed}
-      onDescriptionDismissedChange={setDescriptionDismissed}
-      onPointerHighlight={onPointerHighlight}
-      onSelect={props.onSelect}
-    />
-  );
   if (highlightedItemId !== props.activeItemId) {
     setHighlightedItemId(props.activeItemId);
     setDescriptionDismissed(false);
@@ -241,7 +235,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
     };
   }, [props.listId]);
 
-  const virtualized = props.items.length > MAX_PLAIN_ROWS;
+  // Note groups render plainly: the virtual list takes one flat run of rows.
+  const virtualized = firstNoteIndex === -1 && props.items.length > MAX_PLAIN_ROWS;
   const pinnedIndices = () =>
     [
       // aria-activedescendant names the highlighted row even when it is scrolled away.
@@ -266,6 +261,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
       onSelect={props.onSelect}
     />
   );
+  const renderRows = (start: number, end: number) =>
+    props.items.slice(start, end).map((item, offset) => renderRow({ item, index: start + offset }));
 
   return (
     <Command
@@ -306,74 +303,49 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
             className="min-h-0 scroll-pb-6"
             scrollAreaClassName="max-h-72"
           >
-<<<<<<< ours
             {firstNoteIndex === -1 ? (
-              <CommandGroup>{props.items.map(renderItem)}</CommandGroup>
+              <CommandGroup
+                ref={
+                  virtualized
+                    ? (node) =>
+                        setScrollElement(
+                          node?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null,
+                        )
+                    : undefined
+                }
+              >
+                {virtualized ? (
+                  <LegendList<ComposerCommandItem>
+                    scrollElement={scrollElement}
+                    data={props.items}
+                    keyExtractor={(item) => item.id}
+                    renderItem={renderRow}
+                    extraData={renderRow}
+                    getItemType={(item) => (item.type === "skill" ? "skill" : "other")}
+                    estimatedItemSize={28}
+                    alwaysRender={{ indices: pinnedIndices() }}
+                  />
+                ) : (
+                  props.items.map((item, index) => renderRow({ item, index }))
+                )}
+              </CommandGroup>
             ) : (
               <>
-                {firstNoteIndex > 0 && (
-                  <CommandGroup>
-                    {props.items.slice(0, firstNoteIndex).map(renderItem)}
-                  </CommandGroup>
-                )}
+                {firstNoteIndex > 0 && <CommandGroup>{renderRows(0, firstNoteIndex)}</CommandGroup>}
                 <CommandGroup>
                   <CommandGroupLabel>{gt`Notes`}</CommandGroupLabel>
-                  {props.items.slice(firstNoteIndex, noteGroupEnd).map(renderItem)}
+                  {renderRows(firstNoteIndex, noteGroupEnd)}
                 </CommandGroup>
                 {noteGroupEnd < props.items.length && (
                   <CommandGroup>
                     {props.items[noteGroupEnd]?.type === "path" && (
                       <CommandGroupLabel>{gt`Files`}</CommandGroupLabel>
                     )}
-                    {props.items.slice(noteGroupEnd).map(renderItem)}
+                    {renderRows(noteGroupEnd, props.items.length)}
                   </CommandGroup>
                 )}
               </>
             )}
-||||||| base
-            <CommandGroup>
-              {props.items.map((item) => (
-                <ComposerCommandMenuItem
-                  key={item.id}
-                  optionId={composerSuggestionOptionId(props.listId, item.id)}
-                  item={item}
-                  triggerKind={props.triggerKind}
-                  resolvedTheme={props.resolvedTheme}
-                  isActive={props.activeItemId === item.id}
-                  descriptionDismissed={props.activeItemId === item.id && descriptionDismissed}
-                  onDescriptionDismissedChange={setDescriptionDismissed}
-                  onPointerHighlight={onPointerHighlight}
-                  onSelect={props.onSelect}
-                />
-              ))}
-            </CommandGroup>
-=======
-            <CommandGroup
-              ref={
-                virtualized
-                  ? (node) =>
-                      setScrollElement(
-                        node?.closest<HTMLElement>('[data-slot="scroll-area-viewport"]') ?? null,
-                      )
-                  : undefined
-              }
-            >
-              {virtualized ? (
-                <LegendList<ComposerCommandItem>
-                  scrollElement={scrollElement}
-                  data={props.items}
-                  keyExtractor={(item) => item.id}
-                  renderItem={renderRow}
-                  extraData={renderRow}
-                  getItemType={(item) => (item.type === "skill" ? "skill" : "other")}
-                  estimatedItemSize={28}
-                  alwaysRender={{ indices: pinnedIndices() }}
-                />
-              ) : (
-                props.items.map((item, index) => renderRow({ item, index }))
-              )}
-            </CommandGroup>
->>>>>>> theirs
           </CommandList>
         ) : (
           <div className="px-5 pt-3.5 pb-7">

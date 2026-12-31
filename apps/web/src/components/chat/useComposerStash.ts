@@ -88,7 +88,6 @@ import { isSideChatCommandTarget, isSideChatShortcutTarget } from "./useChatShor
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { noteChipFromRecord, noteStashRecord } from "~/lib/noteContext";
 
-
 export interface QueuedMessageStashMove {
   readonly unstash: () => void;
   readonly clearComposer: () => void;
@@ -190,24 +189,12 @@ export function useComposerStash(input: {
   const setComposerDraftEnvironmentContexts = useComposerDraftStore(
     (store) => store.setEnvironmentContexts,
   );
-<<<<<<< ours
   const setComposerDraftSlackContexts = useComposerDraftStore((store) => store.setSlackContexts);
   const setComposerDraftNoteContexts = useComposerDraftStore((store) => store.setNoteContexts);
   const addComposerDraftNoteContexts = useComposerDraftStore((store) => store.addNoteContexts);
-  const [openMenuAnchor, setOpenMenuAnchor] = useState<{
-    readonly prompt: string;
-    readonly composerMenuOpen: boolean;
-  } | null>(null);
-||||||| base
-  const [openMenuAnchor, setOpenMenuAnchor] = useState<{
-    readonly prompt: string;
-    readonly composerMenuOpen: boolean;
-  } | null>(null);
-=======
   const stashQueue = usePromptStashStore((state) => state.entries);
   const menuAnchor = { prompt, composerMenuOpen, threadKey: scopedThreadKey(routeThreadRef) };
   const [openMenuAnchor, setOpenMenuAnchor] = useState<typeof menuAnchor | null>(null);
->>>>>>> theirs
   const closeStashMenu = () => setOpenMenuAnchor(null);
   const toggleOpen = () => setOpenMenuAnchor((current) => (current === null ? menuAnchor : null));
   if (openMenuAnchor !== null) {

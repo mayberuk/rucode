@@ -169,7 +169,12 @@ import {
   type TimelineScrollKey,
 } from "./chat/pageScrollController";
 import { ContextChip } from "./ContextChip";
-import { ComposerContextActionsContext, ComposerContextReferenceChip, ComposerContextRecordsContext, ComposerNoteContextsContext } from "./composerContextPresentation";
+import {
+  ComposerContextActionsContext,
+  ComposerContextReferenceChip,
+  ComposerContextRecordsContext,
+  ComposerNoteContextsContext,
+} from "./composerContextPresentation";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import { ComposerCodeBlockNodeView } from "./chat/ComposerCodeBlockNodeView";
 import {
@@ -201,7 +206,6 @@ import type { SpeechStreamText } from "@t3tools/contracts/speech";
 import { ComposerNoteHoverCard } from "./chat/notePicker/ComposerNoteHoverCard";
 import { NOTE_CONTEXT_KIND, type NoteChipRef } from "~/lib/noteContext";
 
-
 export interface ComposerPromptEditorHandle {
   focus: () => void;
   focusAt: (cursor: number) => void;
@@ -209,15 +213,9 @@ export interface ComposerPromptEditorHandle {
   /** Focuses where this draft's caret or selection was last, or its end. */
   focusWhereLeft: () => void;
   pasteAtCodeBlockEnd: (text: string) => boolean;
-<<<<<<< ours
-  readSelectionRange: () => { start: number; end: number };
+  readSelectionRange: (purpose?: "dictation") => { start: number; end: number };
   /** Shows words still being dictated where they will land, without changing the draft. */
   showDictationPreview: (text: SpeechStreamText | null) => void;
-||||||| base
-  readSelectionRange: () => { start: number; end: number };
-=======
-  readSelectionRange: (purpose?: "dictation") => { start: number; end: number };
->>>>>>> theirs
   captureAttachmentInsertion: () => ComposerAttachmentInsertion | undefined;
   /** Skips the wait when `draftKey` is given and the editor shows another draft. */
   waitForComposition: (signal: AbortSignal, draftKey?: string) => Promise<void> | undefined;
@@ -2994,7 +2992,6 @@ function ComposerPromptEditorTiptapInner(
   return (
     <RichComposerSkillsContext value={skills}>
       <ComposerContextRecordsContext value={contextRecords}>
-<<<<<<< ours
         <ComposerNoteContextsContext value={noteContexts}>
           <ComposerCitationCommentContext value={citationCommentActions}>
             <div
@@ -3022,12 +3019,16 @@ function ComposerPromptEditorTiptapInner(
                 onCopyCapture={(event) => handleCopyCut(event, false)}
                 onCutCapture={(event) => handleCopyCut(event, true)}
               />
-              {isEmpty && !showsDictation && contextRecords.size === 0 && placeholder ? (
+              {(isEmpty || keepsOfferSpace) &&
+              !showsDictation &&
+              contextRecords.size === 0 &&
+              placeholder ? (
                 <div
                   dir="auto"
                   className={cn(
                     "pointer-events-none relative col-start-1 row-start-1 select-none text-start leading-relaxed wrap-break-word text-placeholder",
                     placeholderClassName,
+                    keepsOfferSpace && "invisible",
                   )}
                 >
                   {placeholder}
@@ -3037,90 +3038,6 @@ function ComposerPromptEditorTiptapInner(
             </div>
           </ComposerCitationCommentContext>
         </ComposerNoteContextsContext>
-||||||| base
-        <ComposerCitationCommentContext value={citationCommentActions}>
-          <div
-            className={cn(
-              "relative grid grid-cols-[minmax(0,1fr)] font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,var(--text-sm)) max-sm:pointer-coarse:text-(length:--font-size-prompt-touch)",
-              containerClassName,
-            )}
-          >
-            <EditorContent
-              editor={editor}
-              className="col-start-1 row-start-1"
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Control" ||
-                  event.key === "Meta" ||
-                  event.key === "Alt" ||
-                  event.key === "Shift"
-                ) {
-                  onPageScrollRelease?.();
-                }
-              }}
-              onKeyUp={(event) => onPageScrollKeyUp?.(event.key)}
-              onBlur={onPageScrollRelease}
-              onPasteCapture={onClipboardPasteCaptureStable}
-              onCopyCapture={(event) => handleCopyCut(event, false)}
-              onCutCapture={(event) => handleCopyCut(event, true)}
-            />
-            {isEmpty && contextRecords.size === 0 && placeholder ? (
-              <div
-                dir="auto"
-                className={cn(
-                  "pointer-events-none relative col-start-1 row-start-1 select-none text-start leading-relaxed wrap-break-word text-placeholder",
-                  placeholderClassName,
-                )}
-              >
-                {placeholder}
-                {placeholderSuffix}
-              </div>
-            ) : null}
-          </div>
-        </ComposerCitationCommentContext>
-=======
-        <ComposerCitationCommentContext value={citationCommentActions}>
-          <div
-            className={cn(
-              "relative grid grid-cols-[minmax(0,1fr)] font-(family-name:--font-composer,var(--font-sans)) text-(length:--font-size-prompt,var(--text-sm)) max-sm:pointer-coarse:text-(length:--font-size-prompt-touch)",
-              containerClassName,
-            )}
-          >
-            <EditorContent
-              editor={editor}
-              className="col-start-1 row-start-1"
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Control" ||
-                  event.key === "Meta" ||
-                  event.key === "Alt" ||
-                  event.key === "Shift"
-                ) {
-                  onPageScrollRelease?.();
-                }
-              }}
-              onKeyUp={(event) => onPageScrollKeyUp?.(event.key)}
-              onBlur={onPageScrollRelease}
-              onPasteCapture={onClipboardPasteCaptureStable}
-              onCopyCapture={(event) => handleCopyCut(event, false)}
-              onCutCapture={(event) => handleCopyCut(event, true)}
-            />
-            {(isEmpty || keepsOfferSpace) && contextRecords.size === 0 && placeholder ? (
-              <div
-                dir="auto"
-                className={cn(
-                  "pointer-events-none relative col-start-1 row-start-1 select-none text-start leading-relaxed wrap-break-word text-placeholder",
-                  placeholderClassName,
-                  keepsOfferSpace && "invisible",
-                )}
-              >
-                {placeholder}
-                {placeholderSuffix}
-              </div>
-            ) : null}
-          </div>
-        </ComposerCitationCommentContext>
->>>>>>> theirs
       </ComposerContextRecordsContext>
     </RichComposerSkillsContext>
   );

@@ -21,7 +21,6 @@ import {
   type ShortcutMatchContext,
 } from "./keybindings";
 
-
 export {
   detectComposerTrigger,
   type ComposerTrigger,
@@ -33,17 +32,11 @@ export type ComposerSlashCommand =
   | "side"
   | "btw"
   | "clear"
-<<<<<<< ours
   | "handoff"
   | "fork"
   | "note"
-  | "flag";
-||||||| base
-export type ComposerSlashCommand = "model" | "secret" | "side" | "btw" | "clear" | "fork";
-=======
-  | "fork"
+  | "flag"
   | "wrapped";
->>>>>>> theirs
 export type ComposerSubmissionIntent = "foreground" | "background" | "next" | "alternate";
 
 /** Past a space, an `@` search that no name fits may be prose, so it shows no menu and owns no keys. */

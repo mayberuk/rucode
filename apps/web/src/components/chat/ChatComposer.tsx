@@ -54,7 +54,14 @@ import {
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
 } from "@t3tools/contracts/chatAttachment";
-import type { ComposerContextId, ResponseContextRecord, ThreadContextRecord, EnvironmentContextRecord, ComposerContextRecord, SlackContextRecord } from "@t3tools/contracts/composerContext";
+import type {
+  ComposerContextId,
+  ResponseContextRecord,
+  ThreadContextRecord,
+  EnvironmentContextRecord,
+  ComposerContextRecord,
+  SlackContextRecord,
+} from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { EnvironmentRequestInvalidError } from "@t3tools/contracts/environmentHttp";
 import {
@@ -170,7 +177,13 @@ import { ComposerStashMenu } from "./ComposerStashMenu";
 import { useComposerTriggerState } from "./useComposerTriggerState";
 import { useComposerMenuItems } from "./useComposerMenuItems";
 import { useComposerMultilinePrompt } from "./useComposerMultilinePrompt";
-import { type QueuedAttachmentContextBinding, reconcileAttachmentContextReferences, useRetainedContextPayloads, reconcileRetainedNotes, reconcileRetainedRecords } from "./composerContextUndo";
+import {
+  type QueuedAttachmentContextBinding,
+  reconcileAttachmentContextReferences,
+  useRetainedContextPayloads,
+  reconcileRetainedNotes,
+  reconcileRetainedRecords,
+} from "./composerContextUndo";
 import { ComposerBanner } from "./ComposerBanner";
 import { ReadAloudBar } from "./ReadAloudBar";
 import { composerMainSurfaceClassName } from "./ComposerSurface";
@@ -207,8 +220,12 @@ import {
   useEnvironmentSpeechInput,
   type VoiceInputPersistentDraft,
 } from "../../speech/useEnvironmentSpeechInput";
-import { ComposerDictationLevelPill, ComposerSpeechControls, ComposerSpeechNotice, ComposerDictationPreview } from "./ComposerSpeechButton";
-import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
+import {
+  ComposerDictationLevelPill,
+  ComposerSpeechControls,
+  ComposerSpeechNotice,
+  ComposerDictationPreview,
+} from "./ComposerSpeechButton";
 import {
   resolveChatShortcutCommand,
   shortcutLabelForCommand,
@@ -229,11 +246,14 @@ import {
   shouldUseCompactComposerFooter,
 } from "../composerFooterLayout";
 import {
-  type ComposerCitationCommentRequest,
   type ComposerPromptEditorHandle,
   ComposerPromptEditorTiptap as ComposerPromptEditor,
 } from "../ComposerPromptEditorTiptap";
-import { ComposerContextActionsContext, composerContextRecordsFromDraft, composerNoteContextsFromDraft } from "../composerContextPresentation";
+import {
+  ComposerContextActionsContext,
+  composerContextRecordsFromDraft,
+  composerNoteContextsFromDraft,
+} from "../composerContextPresentation";
 import { useOpenPrLink } from "~/lib/openPullRequestLink";
 import {
   collectInlineContextIds,
@@ -287,7 +307,10 @@ import {
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { ComposerPendingUserInputPanel } from "./ComposerPendingUserInputPanel";
-import { resolveComposerMenuActiveItemId, composerMenuSearchKey as composerMenuSearchKeyOf } from "./composerMenuHighlight";
+import {
+  resolveComposerMenuActiveItemId,
+  composerMenuSearchKey as composerMenuSearchKeyOf,
+} from "./composerMenuHighlight";
 import { buildPullRequestReferenceContext } from "../pullRequest/pullRequestDetail.logic";
 import { getComposerPromptInjectionState, getComposerReasoningStep } from "./composerProviderState";
 import { readPromptUltrathink } from "./TraitsPicker";
@@ -407,7 +430,6 @@ import { composerCommandKeyHandler } from "./composerCommandKey";
 import { promptSuggestionToAccept, usePromptSuggestion } from "./usePromptSuggestion";
 import { useFreshSessionArmed } from "./freshSessionArms";
 import { ComposerNoteImages } from "./notePicker/ComposerNoteImages";
-import { continueNoteMentionTrigger, isMultiWordNoteQuery } from "./notePicker/noteMentionTrigger";
 import { type NoteChipRef, noteChipRefsEqual, noteContextReference } from "../../lib/noteContext";
 import { NotePicker } from "./notePicker/NotePicker";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
@@ -433,7 +455,6 @@ import { useModelSwitchAsk } from "./useModelSwitchAsk";
 import { useBirdsEyeOn } from "../chief/useChief";
 
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
-
 
 function consumePasteAsTextShortcut(deadline: { current: number }): boolean {
   const armed = Date.now() <= deadline.current;
@@ -484,19 +505,7 @@ export interface ChatComposerHandle {
     clipboardData: DataTransfer,
     options: { bypassAutoAttachment: boolean; trusted: boolean },
   ) => boolean;
-<<<<<<< ours
   citeAssistantText: (citation: AssistantCitation) => boolean;
-||||||| base
-  citeAssistantText: (
-    citation: AssistantCitation,
-    sourceAnchor: AssistantCitationSourceAnchor,
-  ) => boolean;
-=======
-  citeAssistantText: (
-    citation: AssistantCitation,
-    sourceAnchor?: AssistantCitationSourceAnchor,
-  ) => boolean;
->>>>>>> theirs
   replyToResponse: (response: ResponseContextRecord) => boolean;
   openModelPicker: () => void;
   stepReasoningEffort: (direction: 1 | -1) => void;
@@ -546,18 +555,14 @@ export interface ChatComposerHandle {
 }
 
 export interface ChatComposerProps {
-<<<<<<< ours
   onEditComment: (comment: HeldComment) => void;
   revealAssistantMessage: (messageId: string) => Promise<HTMLElement | null>;
   /** Content attached above the text. It takes the place of the controls, bar the model. */
   shelf?: { readonly content: React.ReactNode; readonly placeholder: string } | undefined;
-||||||| base
-=======
   /** Shown as a side chat or workflow thread in another thread's panel. */
   embedded: boolean;
   /** Runs on each edit of the message, but not of an answer to a question. */
   onPromptEdit: () => void;
->>>>>>> theirs
   composerDraftTarget: ScopedThreadRef | DraftId;
   environmentId: EnvironmentId;
   canOperateThread: boolean;
@@ -681,15 +686,9 @@ export interface ChatComposerProps {
   /** The message being edited waits for the clock. */
   isEditingScheduledMessage: boolean;
   onSteerNextQueuedMessage: () => boolean;
-<<<<<<< ours
-  captureDetachedSend?: () => ((
-||||||| base
-  captureDetachedSend?: () => (
-=======
   /** Queued messages, or background work the thread waits on. */
   threadOwesWork: () => boolean;
-  captureDetachedSend?: () => (
->>>>>>> theirs
+  captureDetachedSend?: () => ((
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
@@ -1517,7 +1516,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const notePickerOpen =
     notesOffered && !hiddenThread && notePickerTargetKey === attachmentTargetKey;
   if (notePickerTargetKey !== null && !notePickerOpen) setNotePickerTargetKey(null);
-  const noteMentionAnchor = useRef<number | null>(null);
   const [promptCursorClamper] = useState(createPromptCursorClamper);
   const {
     trigger: detectedComposerTrigger,
@@ -1529,14 +1527,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     dismissTrigger: dismissComposerTrigger,
     resetTrigger: resetComposerTrigger,
   } = useComposerTriggerState(() =>
-    isLiteralPendingAnswer
-      ? null
-      : continueNoteMentionTrigger({
-          text: prompt,
-          cursor: prompt.length,
-          detected: detectComposerTrigger(prompt, prompt.length),
-          anchor: null,
-        }),
+    isLiteralPendingAnswer ? null : detectComposerTrigger(prompt, prompt.length),
   );
   const composerTrigger = notePickerOpen ? null : detectedComposerTrigger;
   const [composerHighlightedItemId, setComposerHighlightedItemId] = useState<string | null>(null);
@@ -1724,15 +1715,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     modelMentions: { instanceEntries: providerInstanceEntries, modelOptionsByInstance },
   });
 
-<<<<<<< ours
-  const unmatchedNoteQuery =
-    isMultiWordNoteQuery(composerTrigger) &&
-    !isComposerMenuLoading &&
-    !composerMenuItems.some((item) => item.type === "note");
-  const composerMenuOpen = composerTrigger !== null && !unmatchedNoteQuery;
-||||||| base
-  const composerMenuOpen = Boolean(composerTrigger);
-=======
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- search results from the server decide whether text typed past a space is still a name
   useLayoutEffect(() => {
     if (settledComposerTrigger !== composerTrigger) {
@@ -1740,7 +1722,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
   });
   const composerMenuOpen = isComposerMenuShown(composerTrigger, composerMenuItems.length);
->>>>>>> theirs
   const composerMenuSearchKey = composerTrigger
     ? composerMenuSearchKeyOf({
         listId: composerSuggestionListId,
@@ -2262,35 +2243,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     fromHistory = false,
   ) => {
     refreshWorkspaceSnapshotOnTyping();
-<<<<<<< ours
-    if (unmatchedNoteQuery) {
-      noteMentionAnchor.current = null;
-    } else if (
-      composerTrigger?.kind === "path" &&
-      composerMenuItemsRef.current.some((item) => item.type === "note")
-    ) {
-      noteMentionAnchor.current = composerTrigger.rangeStart;
-    } else {
-      noteMentionAnchor.current = null;
-    }
-    const trigger = cursorAdjacentToMention
-      ? null
-      : continueNoteMentionTrigger({
-          text: nextPrompt,
-          cursor: expandedCursor,
-          detected: detectComposerTrigger(nextPrompt, expandedCursor),
-          anchor: composerTrigger?.kind === "path" ? noteMentionAnchor.current : null,
-        });
-    if (trigger?.kind !== "path" || trigger.rangeStart !== noteMentionAnchor.current) {
-      noteMentionAnchor.current = null;
-    }
-    const updateTrigger = textChanged ? setComposerTrigger : followComposerCaret;
-||||||| base
-    const trigger = cursorAdjacentToMention
-      ? null
-      : detectComposerTrigger(nextPrompt, expandedCursor);
-    const updateTrigger = textChanged ? setComposerTrigger : followComposerCaret;
-=======
     const updateTrigger = () => {
       if (textChanged) {
         editComposerTrigger(nextPrompt, expandedCursor, cursorAdjacentToMention);
@@ -2298,7 +2250,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         followComposerCaret(nextPrompt, expandedCursor, cursorAdjacentToMention);
       }
     };
->>>>>>> theirs
     if (activePendingProgress?.activeQuestion && pendingUserInputs.length > 0) {
       if (activePendingProgress.activeQuestion.allowCustomAnswer === false) return;
       setComposerCursor(nextCursor);
@@ -2483,20 +2434,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       expandedCursorAfterReplace?: number;
       selectionAfterReplace?: { start: number; end: number };
       focusEditorAfterReplace?: boolean;
-<<<<<<< ours
-||||||| base
-      citationComment?: {
-        start: number;
-        sourceAnchor: AssistantCitationSourceAnchor;
-        insertedSpaces: ComposerCitationCommentRequest["insertedSpaces"];
-      };
-=======
-      citationComment?: {
-        start: number;
-        sourceAnchor: AssistantCitationSourceAnchor | undefined;
-        insertedSpaces: ComposerCitationCommentRequest["insertedSpaces"];
-      };
->>>>>>> theirs
     },
   ): boolean => {
     if (
@@ -2858,27 +2795,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     const snapshot = readComposerSnapshot();
     return {
       snapshot,
-<<<<<<< ours
-      trigger:
-        isLiteralPendingAnswer || unmatchedNoteQuery
-          ? null
-          : resolveComposerTrigger(
-              continueNoteMentionTrigger({
-                text: snapshot.value,
-                cursor: snapshot.expandedCursor,
-                detected: detectComposerTrigger(snapshot.value, snapshot.expandedCursor),
-                anchor: noteMentionAnchor.current,
-              }),
-            ),
-||||||| base
-      trigger: isLiteralPendingAnswer
-        ? null
-        : resolveComposerTrigger(detectComposerTrigger(snapshot.value, snapshot.expandedCursor)),
-=======
       trigger: isLiteralPendingAnswer
         ? null
         : resolveComposerTrigger(snapshot.value, snapshot.expandedCursor),
->>>>>>> theirs
     };
   };
 
@@ -2939,7 +2858,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
-    noteMentionAnchor.current = null;
     if (item.type === "path") {
       if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
       const replacement = `${serializeComposerFileLink(item.path)} `;
@@ -3297,13 +3215,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly afterDictation?: boolean;
       readonly fromShortcut?: boolean;
       readonly ctrlEnter?: boolean;
-<<<<<<< ours
       readonly sendAt?: string;
-||||||| base
-=======
       readonly sendsQueuedMessage?: boolean;
       readonly staysInThread?: boolean;
->>>>>>> theirs
     },
   ) => {
     const sendIntent = options?.staysInThread ? "foreground" : submissionIntent;
@@ -3331,16 +3245,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const stillLive =
           composerMountedRef.current && attachmentTargetKeyRef.current === queuedOwnerKey;
         if (stillLive) {
-<<<<<<< ours
           const submitLive = () =>
-            submitComposerRef.current(dispatchMode, submissionIntent, { afterDictation: true });
+            submitComposerRef.current(dispatchMode, sendIntent, { afterDictation: true });
           if (capturedDetachedSend) capturedDetachedSend.asPressed(submitLive);
           else submitLive();
-||||||| base
-          submitComposerRef.current(dispatchMode, submissionIntent, { afterDictation: true });
-=======
-          submitComposerRef.current(dispatchMode, sendIntent, { afterDictation: true });
->>>>>>> theirs
           return;
         }
         if (!capturedDetachedSend || !capturedSendContext) return;
@@ -3474,17 +3382,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               activeTurnDefault: followUpBehavior,
               canSteer,
             }),
-<<<<<<< ours
-          submissionIntent,
+          sendIntent,
           undefined,
           undefined,
           undefined,
           options?.sendAt,
-||||||| base
-          submissionIntent,
-=======
-          sendIntent,
->>>>>>> theirs
         );
         return taken && !providerInputRejectedRef.current;
       },
@@ -3633,14 +3535,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   // After /clear the next message starts a fresh session that cannot see what the suggestion refers to.
   const freshSessionArmed = useFreshSessionArmed(scopedThreadKey(routeThreadRef));
   // Offered only where the default placeholder would show, so it never hides a pending question.
-<<<<<<< ours
-  const offeredPromptSuggestion =
-    !answers &&
-||||||| base
-  const offeredPromptSuggestion =
-=======
   const offer =
->>>>>>> theirs
+    !answers &&
     phase !== "running" &&
     !isSendBusy &&
     !freshSessionArmed &&
@@ -3699,10 +3595,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       setComposerCursor,
       setComposerTrigger,
       setComposerHighlightedItemId,
-      dismissComposerTrigger: (trigger) => {
-        noteMentionAnchor.current = null;
-        dismissComposerTrigger(trigger);
-      },
+      dismissComposerTrigger,
       nudgeComposerMenuHighlight,
       onSelectComposerItem,
       resolveActiveComposerTrigger,
@@ -3772,7 +3665,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         : null,
   });
   const openNotePicker = () => {
-    noteMentionAnchor.current = null;
     dismissComposerTrigger(composerTrigger);
     closeStashMenu();
     setNotePickerTargetKey(attachmentTargetKey);
@@ -3842,23 +3734,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const birdsEyeOn = useBirdsEyeOn();
   const shelfKeepsModel = birdsEyeOn && props.shelf !== undefined;
   // Popovers and menus stack above app modals, so one left open would cover Settings or Usage.
-<<<<<<< ours
+  const shelfHidesControls = props.shelf !== undefined && !shelfKeepsModel;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the shelf unmounts the controls, which would otherwise close the portaled model menu
+  useLayoutEffect(() => {
+    if (shelfHidesControls) modelPickerOpen.setState(false);
+  }, [shelfHidesControls, modelPickerOpen]);
   const composerMenusClosed =
-    composerControlsHidden ||
-    hiddenThread ||
-    speechInput.freezesEditor ||
-    (props.shelf !== undefined && !shelfKeepsModel);
-  if (composerMenusClosed && isComposerModelPickerOpen) {
-    setIsComposerModelPickerOpen(false);
-  }
-||||||| base
-  const composerMenusClosed = composerControlsHidden || hiddenThread || speechInput.freezesEditor;
-  if (composerMenusClosed && isComposerModelPickerOpen) {
-    setIsComposerModelPickerOpen(false);
-  }
-=======
-  const composerMenusClosed = composerControlsHidden || hiddenThread || speechInput.freezesEditor;
->>>>>>> theirs
+    composerControlsHidden || hiddenThread || speechInput.freezesEditor || shelfHidesControls;
   const collapsedComposerImagePreviews =
     standaloneComposerImages.length > 0 ? (
       <ComposerRestingImagePreviews
@@ -3890,7 +3772,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
-<<<<<<< ours
   const modelSwitch = useModelSwitchAsk({
     enabled: shelfKeepsModel,
     threadRef: routeThreadRef,
@@ -3900,7 +3781,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       providerInstanceEntries.find((entry) => entry.instanceId === instanceId)?.driverKind,
     canSummarize: canCompactContext,
     onSelect: onProviderModelSelect,
-    onAsk: () => setIsComposerModelPickerOpen(false),
+    onAsk: () => modelPickerOpen.setState(false),
   });
   const composerControls =
     props.shelf && !shelfKeepsModel ? null : (
@@ -3950,119 +3831,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           keybindings={keybindings}
           modelOptionsByInstance={modelOptionsByInstance}
           terminalOpen={terminalOpen}
-          modelPickerOpen={isComposerModelPickerOpen}
-          onModelPickerOpenChange={setIsComposerModelPickerOpen}
+          modelPickerOpen={modelPickerOpen}
           modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
           getModelDisabledReason={getModelDisabledReason}
         />
       </RuntimeModeLimitsTargetContext>
     );
-||||||| base
-  const composerControls = (
-    <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
-      <ComposerControlsBar
-        environmentId={environmentId}
-        workspaceCwd={gitCwd}
-        routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
-        routeThreadRef={routeThreadRef}
-        draftId={typeof composerDraftTarget === "string" ? composerDraftTarget : draftId}
-        selectedProvider={selectedProvider}
-        selectedInstanceId={selectedInstanceId}
-        selectedModel={selectedModel}
-        selectedProviderModels={selectedProviderModels}
-        composerModelOptions={composerModelOptions}
-        reportedModelSelection={reportedModelSelection}
-        promptUltrathink={promptUltrathink}
-        onPromptEdit={editPromptFromTraitsStable}
-        compatibleRuntimeMode={compatibleRuntimeMode}
-        defaultRuntimeMode={props.defaultRuntimeMode}
-        compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
-        handleRuntimeModeChange={handleRuntimeModeChange}
-        composerControlsCollapsed={composerControlsCollapsed}
-        effortDisplay={settings.effortDisplay}
-        permissionsShownInStrip={props.permissionsShownInStrip}
-        composerControlsHidden={composerMenusClosed}
-        restingHiddenBlockCount={restingHiddenBlockCount}
-        iconOnlyBlockCount={iconOnlyBlockCount}
-        showProviderUnavailable={showProviderUnavailable}
-        providerSetupInstanceId={providerSetupInstanceId}
-        onOpenProviderSetup={onOpenProviderSetup}
-        onAddProvider={canAddProvider ? openAddProvider : undefined}
-        providerCatalogPending={providerCatalogPending}
-        isSendBusy={isSendBusy}
-        multipleModelsEnabled={routeKind === "draft" && supportsMultipleModels}
-        multipleModelSelections={multipleModelSelections}
-        onMultipleModelSelectionsChange={handleMultipleModelSelectionsChangeStable}
-        selectedModelSelection={selectedModelSelection}
-        onProviderModelSelect={onProviderModelSelect}
-        activeThreadModelSelection={activeThreadModelSelection}
-        selectedModelForPickerWithCustomFallback={selectedModelForPickerWithCustomFallback}
-        lockedProvider={lockedProvider}
-        lockedContinuationGroupKey={lockedContinuationGroupKey}
-        providerInstanceEntries={providerInstanceEntries}
-        keybindings={keybindings}
-        modelOptionsByInstance={modelOptionsByInstance}
-        terminalOpen={terminalOpen}
-        modelPickerOpen={isComposerModelPickerOpen}
-        onModelPickerOpenChange={setIsComposerModelPickerOpen}
-        modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
-        getModelDisabledReason={getModelDisabledReason}
-      />
-    </RuntimeModeLimitsTargetContext>
-  );
-=======
-  const composerControls = (
-    <RuntimeModeLimitsTargetContext value={runtimeModeLimitsFor}>
-      <ComposerControlsBar
-        environmentId={environmentId}
-        workspaceCwd={gitCwd}
-        routeKind={typeof composerDraftTarget === "string" ? "draft" : routeKind}
-        routeThreadRef={routeThreadRef}
-        draftId={typeof composerDraftTarget === "string" ? composerDraftTarget : draftId}
-        selectedProvider={selectedProvider}
-        selectedInstanceId={selectedInstanceId}
-        selectedModel={selectedModel}
-        selectedProviderModels={selectedProviderModels}
-        composerModelOptions={composerModelOptions}
-        reportedModelSelection={reportedModelSelection}
-        promptUltrathink={promptUltrathink}
-        onPromptEdit={editPromptFromTraitsStable}
-        compatibleRuntimeMode={compatibleRuntimeMode}
-        defaultRuntimeMode={props.defaultRuntimeMode}
-        compatibleRuntimeModeOptions={compatibleRuntimeModeOptions}
-        handleRuntimeModeChange={handleRuntimeModeChange}
-        composerControlsCollapsed={composerControlsCollapsed}
-        effortDisplay={settings.effortDisplay}
-        permissionsShownInStrip={props.permissionsShownInStrip}
-        composerControlsHidden={composerMenusClosed}
-        restingHiddenBlockCount={restingHiddenBlockCount}
-        iconOnlyBlockCount={iconOnlyBlockCount}
-        showProviderUnavailable={showProviderUnavailable}
-        providerSetupInstanceId={providerSetupInstanceId}
-        onOpenProviderSetup={onOpenProviderSetup}
-        onAddProvider={canAddProvider ? openAddProvider : undefined}
-        providerCatalogPending={providerCatalogPending}
-        isSendBusy={isSendBusy}
-        multipleModelsEnabled={routeKind === "draft" && supportsMultipleModels}
-        multipleModelSelections={multipleModelSelections}
-        onMultipleModelSelectionsChange={handleMultipleModelSelectionsChangeStable}
-        selectedModelSelection={selectedModelSelection}
-        onProviderModelSelect={onProviderModelSelect}
-        activeThreadModelSelection={activeThreadModelSelection}
-        selectedModelForPickerWithCustomFallback={selectedModelForPickerWithCustomFallback}
-        lockedProvider={lockedProvider}
-        lockedContinuationGroupKey={lockedContinuationGroupKey}
-        providerInstanceEntries={providerInstanceEntries}
-        keybindings={keybindings}
-        modelOptionsByInstance={modelOptionsByInstance}
-        terminalOpen={terminalOpen}
-        modelPickerOpen={modelPickerOpen}
-        modelPickerIconClassName={composerProviderState.modelPickerIconClassName}
-        getModelDisabledReason={getModelDisabledReason}
-      />
-    </RuntimeModeLimitsTargetContext>
-  );
->>>>>>> theirs
   // An open question owns the space above the composer. Only a machine problem,
   // which is why an answer could not go through, stays beside it.
   const replyTo = composerDraft?.replyTo ?? null;
@@ -4206,13 +3980,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     position: "cursor" | "end" | number,
     options?: {
       ensureLeadingBoundary?: boolean;
-<<<<<<< ours
-||||||| base
-      citationCommentAnchor?: AssistantCitationSourceAnchor;
-=======
-      /** Without an anchor the comment box opens at the quote's chip. */
-      citationComment?: { sourceAnchor: AssistantCitationSourceAnchor | undefined };
->>>>>>> theirs
       reservedDraftKey?: string;
       clipboardPaste?: PastedComposerClipboard;
       focus?: boolean;
@@ -4221,15 +3988,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     if (
       text.length === 0 ||
       !acceptsComposerText ||
-<<<<<<< ours
       (speechInput.freezesEditor && options?.reservedDraftKey !== attachmentTargetKey)
-||||||| base
-      (speechInput.freezesEditor && options?.reservedDraftKey !== attachmentTargetKey) ||
-      (options?.citationCommentAnchor && !composerEditorRef.current)
-=======
-      (speechInput.freezesEditor && options?.reservedDraftKey !== attachmentTargetKey) ||
-      (options?.citationComment && !composerEditorRef.current)
->>>>>>> theirs
     ) {
       return false;
     }
@@ -4259,35 +4018,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       cursor,
       rangeEnd,
       `${boundary}${text}`,
-<<<<<<< ours
       options?.focus === false ? { focusEditorAfterReplace: false } : undefined,
-||||||| base
-      options?.citationCommentAnchor
-        ? {
-            citationComment: {
-              start: cursor + boundary.length,
-              sourceAnchor: options.citationCommentAnchor,
-              insertedSpaces: { before: boundary !== "", after: rangeEnd === cursor },
-            },
-            focusEditorAfterReplace: false,
-          }
-        : options?.focus === false
-          ? { focusEditorAfterReplace: false }
-          : undefined,
-=======
-      options?.citationComment
-        ? {
-            citationComment: {
-              start: cursor + boundary.length,
-              sourceAnchor: options.citationComment.sourceAnchor,
-              insertedSpaces: { before: boundary !== "", after: rangeEnd === cursor },
-            },
-            focusEditorAfterReplace: false,
-          }
-        : options?.focus === false
-          ? { focusEditorAfterReplace: false }
-          : undefined,
->>>>>>> theirs
     );
   };
   const insertComposerTextStable = useStableCallback(insertComposerText);
@@ -5306,29 +5037,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         }
         return insertComposerTextAtEndStable(paste.text, { clipboardPaste: paste });
       },
-<<<<<<< ours
       citeAssistantText: (citation) =>
         insertComposerTextStable(formatAssistantCitationForComposer(citation), "cursor", {
           ensureLeadingBoundary: true,
         }),
-||||||| base
-      citeAssistantText: (citation, sourceAnchor) =>
-        insertComposerTextStable(
-          formatAssistantCitationForComposer(citation, citation.comment),
-          "cursor",
-          { ensureLeadingBoundary: true, citationCommentAnchor: sourceAnchor },
-        ),
-=======
-      citeAssistantText: (citation, sourceAnchor) =>
-        insertComposerTextStable(
-          formatAssistantCitationForComposer(citation, citation.comment),
-          "cursor",
-          {
-            ensureLeadingBoundary: true,
-            citationComment: { sourceAnchor },
-          },
-        ),
->>>>>>> theirs
       replyToResponse: (response) => {
         // An open question owns the composer, and its answer would not carry the reply.
         if (speechInput.freezesEditor || pendingUserInputs.length > 0 || projectSelectionRequired)

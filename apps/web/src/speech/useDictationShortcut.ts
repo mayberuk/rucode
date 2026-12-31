@@ -16,7 +16,6 @@ import { backgroundVoiceInput } from "./voiceInputSession";
 import { loneModifierPress } from "@t3tools/shared/keybindings";
 import { watchKeydowns } from "../shortcuts/keydownWatchers";
 
-
 const HOLD_THRESHOLD_MS = 300;
 /** Another key or a click this soon after a lone modifier means a chord, such as Cmd+click. */
 const LONE_MODIFIER_CHORD_MS = 1_000;
@@ -45,15 +44,9 @@ type ShortcutInput = {
   speech: SpeechActions;
   disabled: boolean;
   terminalOpen: boolean;
-<<<<<<< ours
-  modelPickerOpen: boolean;
+  isModelPickerOpen?: () => boolean;
   /** Typing goes on while this editor dictates; other editors lock, which would eat a chord's key. */
   editsWhileDictating?: boolean;
-||||||| base
-  modelPickerOpen: boolean;
-=======
-  isModelPickerOpen?: () => boolean;
->>>>>>> theirs
   menuOpen?: boolean;
   /** Resolve the chord as if the preview had focus; the keys arrive relayed from its guest. */
   previewFocus?: boolean;
@@ -303,14 +296,8 @@ export function useDictationShortcut(input: ShortcutInput) {
         cancelHold();
         return;
       }
-<<<<<<< ours
-      const { keybindings, terminalOpen, modelPickerOpen, disabled, editsWhileDictating } =
+      const { keybindings, terminalOpen, isModelPickerOpen, disabled, editsWhileDictating } =
         current.current;
-||||||| base
-      const { keybindings, terminalOpen, modelPickerOpen, disabled } = current.current;
-=======
-      const { keybindings, terminalOpen, isModelPickerOpen, disabled } = current.current;
->>>>>>> theirs
       const previewFocus = current.current.previewFocus ?? false;
       const lone = loneModifierPress(event, view.navigator.platform);
       const pressed = lone ? { ...lone, target: event.target } : event;

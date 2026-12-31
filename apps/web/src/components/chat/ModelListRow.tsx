@@ -61,12 +61,7 @@ export const ModelListRow = memo(function ModelListRow(props: {
           "data-disabled:pointer-events-auto data-disabled:cursor-not-allowed",
       )}
     >
-<<<<<<< ours
-||||||| base
-      {/* One row shape in every tab: the logo names the provider, so Favorites needs no second line. */}
-=======
       {/* The logo names the provider; only a sub-provider needs a second line. */}
->>>>>>> theirs
       <ProviderInstanceIcon
         driverKind={props.driverKind}
         displayName={props.providerDisplayName}
@@ -80,45 +75,6 @@ export const ModelListRow = memo(function ModelListRow(props: {
         iconClassName="size-4"
         indicatorBackground="var(--popover)"
       />
-<<<<<<< ours
-      <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-        <div className="min-w-0">
-          <div
-            className="min-w-0 truncate text-sm font-normal leading-snug"
-            // Names the row in full on hover only when it is cut off.
-            onPointerEnter={(event) => {
-              const name = event.currentTarget;
-              name.title = name.scrollWidth > name.clientWidth ? getDisplayModelName(model) : "";
-            }}
-          >
-            {getDisplayModelName(model)}
-            {/* The logo is decorative, so name the provider for screen readers. */}
-            <span className="sr-only">, {props.providerDisplayName}</span>
-          </div>
-          {props.accountLine ? (
-            <div
-              dir="auto"
-              className={cn(
-                "text-xs font-normal whitespace-normal wrap-anywhere",
-                props.disabledReason ? "text-foreground" : "text-muted-foreground",
-              )}
-            >
-              {props.accountLine}
-            </div>
-||||||| base
-      <div className="flex min-w-0 flex-1 items-center gap-2 text-left">
-        <div
-          className="min-w-0 truncate text-sm font-normal leading-snug"
-          // Names the row in full on hover only when it is cut off.
-          onPointerEnter={(event) => {
-            const name = event.currentTarget;
-            name.title = name.scrollWidth > name.clientWidth ? getDisplayModelName(model) : "";
-          }}
-        >
-          {getDisplayModelName(model)}
-          {/* The logo is decorative, so name the provider for screen readers. */}
-          <span className="sr-only">, {props.providerDisplayName}</span>
-=======
       <div className="min-w-0 flex-1 text-left">
         <div className="flex min-w-0 items-center gap-2">
           <div
@@ -149,9 +105,19 @@ export const ModelListRow = memo(function ModelListRow(props: {
             <Badge variant="outline" size="sm">
               <T context="badge on a model that cannot be selected">Unavailable</T>
             </Badge>
->>>>>>> theirs
           ) : null}
         </div>
+        {props.accountLine ? (
+          <div
+            dir="auto"
+            className={cn(
+              "text-xs font-normal whitespace-normal wrap-anywhere",
+              props.disabledReason ? "text-foreground" : "text-muted-foreground",
+            )}
+          >
+            {props.accountLine}
+          </div>
+        ) : null}
         {props.showSubProvider && props.subProvider ? (
           <div dir="auto" className="truncate text-xs leading-snug text-muted-foreground/70">
             {props.subProvider}

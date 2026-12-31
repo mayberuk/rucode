@@ -111,8 +111,6 @@ vi.mock(import("../../assets/assetUrls"), async (importOriginal) => ({
     resources.map((resource) => `https://assets.test/${resource.attachmentId}`)) as never,
 }));
 
-
-
 function setup() {
   state.workflow = null;
   state.command.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -293,55 +291,6 @@ it("keeps the send shortcut without sending while editing the first queued messa
   await expect.element(moveDown).not.toBeInTheDocument();
 });
 
-<<<<<<< ours
-const MAY_HAVE_ARRIVED = "RuCode restarted. The agent may not have got this.";
-const WAITS = "RuCode restarted. This message waits until you send it.";
-const WAIT = "RuCode restarted. These messages wait until you send them.";
-const maybeSent = { queueHeld: true, queueHeldByRestart: "maybe-sent" };
-const unsent = { queueHeld: true, queueHeldByRestart: "unsent" };
-const stopped = { queueHeld: true };
-
-it.each([
-  ["may have reached the agent", [maybeSent, unsent], {}, [MAY_HAVE_ARRIVED]],
-  ["never left", [unsent, unsent], {}, [WAIT]],
-  ["never left, the first being edited", [unsent, unsent], { editing: 0 }, [WAIT]],
-  ["is being edited", [maybeSent, stopped], { editing: 0 }, [WAITS]],
-  ["is below the collapsed list", [stopped, stopped, stopped, maybeSent], {}, [WAITS]],
-  ["is held by Stop", [stopped, stopped], {}, []],
-] as const)("says once why a message waits that %s", async (_name, holds, options, lines) => {
-  setup();
-  await page.viewport(390, 844);
-  const runId = (index: number) => RunId.make(`run:${index}`);
-  state.workflow = {
-    activeRun: null,
-    canSendNow: true,
-    queuedRuns: holds.map((hold, index) => ({
-      run: { id: runId(index), userMessageId: `message:${index}`, ...hold },
-      text: "Do the phone page too",
-      attachments: [],
-      stopBlocksPromotion: false,
-    })),
-  };
-  await using _screen = await renderQueue(
-    "editing" in options ? { editingRunId: runId(options.editing) } : {},
-  );
-
-  await expect
-    .element(page.getByRole("button", { name: "Remove queued message" }).first())
-    .toBeVisible();
-  const shown = page.getByText(/^RuCode restarted\./).elements();
-  expect(shown.map((line) => line.textContent)).toEqual(lines);
-  for (const line of shown) {
-    const box = line.getBoundingClientRect();
-    // A squeezed sentence wraps to several lines.
-    expect(box.height).toBeLessThan(24);
-    for (const button of line.closest("li")?.querySelectorAll("button") ?? []) {
-      expect(button.getBoundingClientRect().top).toBeGreaterThanOrEqual(box.bottom);
-      expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(390);
-    }
-  }
-||||||| base
-=======
 it("keeps a blocked skill confirmation available and blocks edits during the send", async () => {
   setup();
   state.workflow = {
@@ -403,7 +352,54 @@ it("keeps a blocked skill confirmation available and blocks edits during the sen
     retry.resolve(AsyncResult.success(undefined));
   });
   await expect.element(edit).toBeEnabled();
->>>>>>> theirs
+});
+
+const MAY_HAVE_ARRIVED = "RuCode restarted. The agent may not have got this.";
+const WAITS = "RuCode restarted. This message waits until you send it.";
+const WAIT = "RuCode restarted. These messages wait until you send them.";
+const maybeSent = { queueHeld: true, queueHeldByRestart: "maybe-sent" };
+const unsent = { queueHeld: true, queueHeldByRestart: "unsent" };
+const stopped = { queueHeld: true };
+
+it.each([
+  ["may have reached the agent", [maybeSent, unsent], {}, [MAY_HAVE_ARRIVED]],
+  ["never left", [unsent, unsent], {}, [WAIT]],
+  ["never left, the first being edited", [unsent, unsent], { editing: 0 }, [WAIT]],
+  ["is being edited", [maybeSent, stopped], { editing: 0 }, [WAITS]],
+  ["is below the collapsed list", [stopped, stopped, stopped, maybeSent], {}, [WAITS]],
+  ["is held by Stop", [stopped, stopped], {}, []],
+] as const)("says once why a message waits that %s", async (_name, holds, options, lines) => {
+  setup();
+  await page.viewport(390, 844);
+  const runId = (index: number) => RunId.make(`run:${index}`);
+  state.workflow = {
+    activeRun: null,
+    canSendNow: true,
+    queuedRuns: holds.map((hold, index) => ({
+      run: { id: runId(index), userMessageId: `message:${index}`, ...hold },
+      text: "Do the phone page too",
+      attachments: [],
+      stopBlocksPromotion: false,
+    })),
+  };
+  await using _screen = await renderQueue(
+    "editing" in options ? { editingRunId: runId(options.editing) } : {},
+  );
+
+  await expect
+    .element(page.getByRole("button", { name: "Remove queued message" }).first())
+    .toBeVisible();
+  const shown = page.getByText(/^RuCode restarted\./).elements();
+  expect(shown.map((line) => line.textContent)).toEqual(lines);
+  for (const line of shown) {
+    const box = line.getBoundingClientRect();
+    // A squeezed sentence wraps to several lines.
+    expect(box.height).toBeLessThan(24);
+    for (const button of line.closest("li")?.querySelectorAll("button") ?? []) {
+      expect(button.getBoundingClientRect().top).toBeGreaterThanOrEqual(box.bottom);
+      expect(button.getBoundingClientRect().right).toBeLessThanOrEqual(390);
+    }
+  }
 });
 
 it("shows a queued code fragment with its first line's indentation", async () => {
