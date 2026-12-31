@@ -25,7 +25,7 @@ import {
   useComposerDraftStore,
   type ComposerThreadTarget,
 } from "../../../composerDraftStore";
-import { writeTextToClipboard } from "../../../hooks/useCopyToClipboard";
+import { namedClipboardTarget, writeTextToClipboard } from "../../../hooks/useCopyToClipboard";
 import { useStableCallback } from "../../../hooks/useStableCallback";
 import { releaseDraftAttachments } from "../../../lib/attachmentUploadQueue";
 import { appAtomRegistry } from "../../../rpc/atomRegistry";
@@ -93,7 +93,8 @@ export function useSendLaterEdit(input: {
   readonly queuedEdit: MessageEdit;
 }) {
   const m = useMessages();
-  const { environmentId, routeThreadRef, threadDraftTarget, queuedEdit } = input;
+  const { environmentId, routeThreadRef, threadDraftTarget, queuedEdit, promptRef, composerRef } =
+    input;
   const update = useAtomCommand(sendLaterEnvironment.update, { reportFailure: false });
   const editKey = scopedThreadKey(routeThreadRef);
   const stored = useAtomValue(editsAtom)[editKey] ?? null;
@@ -105,8 +106,7 @@ export function useSendLaterEdit(input: {
 
   const focusComposerSoon = () => {
     window.requestAnimationFrame(() => {
-      if (input.currentRouteThreadKeyRef.current === editKey)
-        input.composerRef.current?.focusAtEnd();
+      if (input.currentRouteThreadKeyRef.current === editKey) composerRef.current?.focusAtEnd();
     });
   };
   const close = (messageId: string) => {
@@ -144,7 +144,7 @@ export function useSendLaterEdit(input: {
           timeout: 0,
           actionProps: {
             children: m(msg("Copy message")),
-            onClick: () => void writeTextToClipboard(text, { target: "failed message" }),
+            onClick: () => void writeTextToClipboard(text, namedClipboardTarget("failed message")),
           },
         }),
       );
@@ -255,8 +255,8 @@ export function useSendLaterEdit(input: {
     setThreadError(editing.threadId, null);
     close(editing.messageId);
     if (input.currentRouteThreadKeyRef.current === editKey) {
-      input.promptRef.current = "";
-      input.composerRef.current?.resetCursorState();
+      promptRef.current = "";
+      composerRef.current?.resetCursorState();
     }
     setEntry(savingAtom, editKey, null);
   };

@@ -9,16 +9,16 @@ import {
 } from "@t3tools/contracts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
-import type { Atom, AtomRegistry } from "effect/reactivity";
+import type { Atom } from "effect/reactivity";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import { persistAttachments } from "../operations/commands.ts";
-import { requestGuarded, RpcPermissionGuard } from "../rpc/client.ts";
-import { createCommandPermissions } from "./commandPermissions.ts";
+import { requestGuarded } from "../rpc/client.ts";
 import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,
+  withCommandPermissions,
 } from "./runtime.ts";
 
 /** As a normal send: attachments may still be data URLs, which are stored first. */
@@ -75,18 +75,6 @@ const perMessage = {
 export function createSendLaterEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
-  // Both upload attachments before their own request, so neither can be a plain RPC command;
-  // without this guard every protected request is refused.
-  const guarded = <A, E, R2>(
-    effect: Effect.Effect<A, E, R2>,
-    registry: AtomRegistry.AtomRegistry,
-  ) =>
-    effect.pipe(
-      Effect.provideService(RpcPermissionGuard, {
-        authorize: (environmentId, method, input) =>
-          createCommandPermissions(runtime, method).authorize(registry, environmentId, input),
-      }),
-    );
   return {
     messages: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
       label: "environment-data:send-later",
@@ -95,12 +83,13 @@ export function createSendLaterEnvironmentAtoms<R, E>(
     schedule: createEnvironmentCommand(runtime, {
       label: "environment-data:send-later:schedule",
       execute: (input: ScheduleSendLaterInput, registry) =>
-        guarded(scheduleSendLater(input), registry),
+        scheduleSendLater(input).pipe(withCommandPermissions(runtime, registry)),
       concurrency: perMessage,
     }),
     update: createEnvironmentCommand(runtime, {
       label: "environment-data:send-later:update",
-      execute: (input: UpdateSendLaterInput, registry) => guarded(updateSendLater(input), registry),
+      execute: (input: UpdateSendLaterInput, registry) =>
+        updateSendLater(input).pipe(withCommandPermissions(runtime, registry)),
     }),
     sendNow: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:send-later:send-now",

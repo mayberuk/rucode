@@ -1180,6 +1180,20 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
   });
 }
 
+/** For a command that does more than one request, so it cannot be a `createEnvironmentRpcCommand`. */
+export const withCommandPermissions =
+  <R, ER>(
+    runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
+    registry: AtomRegistry.AtomRegistry,
+  ) =>
+  <A, E, R2>(effect: Effect.Effect<A, E, R2>) =>
+    effect.pipe(
+      Effect.provideService(RpcPermissionGuard, {
+        authorize: (id, method, payload) =>
+          createCommandPermissions(runtime, method).authorize(registry, id, payload),
+      }),
+    );
+
 export function createEnvironmentRpcCommand<
   R,
   ER,
@@ -1252,10 +1266,7 @@ export function createEnvironmentRpcCommand<
             options.execute?.(input, registry, environmentId) ?? requestGuarded(options.tag, input)
           );
         }),
-        Effect.provideService(RpcPermissionGuard, {
-          authorize: (id, method, payload) =>
-            createCommandPermissions(runtime, method).authorize(registry, id, payload),
-        }),
+        withCommandPermissions(runtime, registry),
         Effect.tap(
           (result) => options.onSuccess?.(target, registry, result, started) ?? Effect.void,
         ),
