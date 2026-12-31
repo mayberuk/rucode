@@ -294,6 +294,8 @@ const settingSchemas = {
     readingSince: PromiseListAt,
   }),
   promiseView: PromiseView,
+  /** The unlinked chats the list has already named to Chief. */
+  promiseUnlinked: Schema.Array(Schema.String),
   promiseChiefs: PromiseChiefs,
   chiefHold: ChiefHold,
   chiefWatch: Schema.Struct({

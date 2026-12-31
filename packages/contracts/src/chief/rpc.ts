@@ -89,6 +89,7 @@ export const ChiefUpdateInput = Schema.Struct({
   notify: Schema.optionalKey(ChiefProfile.fields.notify),
   promises: ChiefProfile.fields.promises,
   birdsEye: ChiefProfile.fields.birdsEye,
+  requestNames: ChiefProfile.fields.requestNames,
 });
 export type ChiefUpdateInput = typeof ChiefUpdateInput.Type;
 export const ChiefCardInput = Schema.Struct({ cardId: ChiefCard.fields.id });

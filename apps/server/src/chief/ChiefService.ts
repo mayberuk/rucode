@@ -1,3 +1,4 @@
+import { liveLink } from "../promises/PromiseEntries.ts";
 import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CHIEF_RIDE_LIMIT,
@@ -7,6 +8,7 @@ import {
   type ChiefCard,
   type ChiefCreateInput,
   type ChiefProfile,
+  type ChiefRequest,
   type ChiefUpdateInput,
 } from "@t3tools/contracts/chief";
 import { type CoordinatorError, CoordinatorDirectoryResult } from "@t3tools/contracts/coordinator";
@@ -415,6 +417,27 @@ const make = Effect.gen(function* () {
     Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
   );
 
+  const requests = store
+    .listRecords({ kind: "promise", status: "open", oldestFirst: true, limit: -1 })
+    .pipe(
+      Effect.map((rows) => {
+        // The newest request wins a chat that works on two.
+        const byChat = new Map<string, ChiefRequest>();
+        for (const { body } of rows)
+          for (const link of body.links) {
+            const { kind, environmentId, id } = liveLink(link, body.links);
+            if (kind === "thread")
+              byChat.set(JSON.stringify([environmentId, id]), {
+                environmentId,
+                threadId: ThreadId.make(id),
+                name: body.name,
+              });
+          }
+        return [...byChat.values()].slice(-500);
+      }),
+      Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
+    );
+
   const read = Effect.gen(function* () {
     const chief = yield* located;
     if (chief === null) return emptySnapshot;
@@ -437,6 +460,7 @@ const make = Effect.gen(function* () {
       ...(host === null ? {} : { listRunsOn: host.label }),
       wakes: yield* wakes,
       rides: yield* ridesOf(chief.thread.id),
+      ...((chief.profile.requestNames ?? true) ? { requests: yield* requests } : {}),
       cards: [...(yield* cards.open), ...(yield* answeredCards)].slice(0, 100),
       comingUp: yield* records.comingUp.list,
       done: yield* records.done.list,
@@ -466,7 +490,7 @@ const make = Effect.gen(function* () {
             Stream.map(() => undefined),
           ),
           recordChanges.pipe(
-            Stream.filter((kind) => kind.startsWith("chief-")),
+            Stream.filter((kind) => kind.startsWith("chief-") || kind === "promise"),
             Stream.map(() => undefined),
           ),
           Stream.fromSubscription(profiles).pipe(Stream.map(() => undefined)),

@@ -40,6 +40,7 @@ import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ChiefCards from "./ChiefCards.ts";
 import * as ChiefDirectory from "./ChiefDirectory.ts";
+import * as PromiseEntries from "../promises/PromiseEntries.ts";
 import * as ChiefRecords from "./ChiefRecords.ts";
 import * as ChiefService from "./ChiefService.ts";
 import { server } from "./chiefFlow.testkit.ts";
@@ -572,6 +573,51 @@ it.effect("keeps the snapshot up to date with records, the profile and the chat"
       const archived = yield* until((snapshot) => snapshot.chiefThreadId === null);
       expect(Option.getOrThrow(archived)).toMatchObject({ profile: null, memories: [] });
     }).pipe(Effect.provide(f.live));
+  }),
+);
+
+it.effect("names the request each linked chat works on while the request is open", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      const entries = yield* PromiseEntries.PromiseEntries;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* chief.create(input);
+      const seen = yield* Queue.unbounded<ChiefSnapshot>();
+      yield* chief.snapshot.pipe(
+        Stream.runForEach((snapshot) => Queue.offer(seen, snapshot)),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const names = (...expected: ReadonlyArray<string>) =>
+        Stream.fromQueue(seen).pipe(
+          Stream.map(({ requests = [] }) => requests.map(({ threadId, name }) => `${threadId}: ${name}`)),
+          Stream.filter((found) => found.join() === expected.join()),
+          Stream.runHead,
+        );
+      yield* Queue.take(seen);
+      const message = {
+        threadId: named,
+        messageId: MessageId.make("asked"),
+        text: "Make search faster.",
+        at: "2026-12-30T10:00:00.000Z",
+      };
+      const { entryId } = yield* entries.add([message], "Faster search", [], [
+        { environmentId: desk, kind: "thread", id: "build" },
+      ]);
+      yield* names("build: Faster search");
+      const row = Option.getOrThrow(yield* store.getRecord("promise", entryId!));
+      yield* store.putRecord({ ...row, body: { ...row.body, name: "Instant search" } });
+      yield* names("build: Instant search");
+      yield* entries.decide([message], { entryId: entryId! }, "drop");
+      yield* names();
+      yield* entries.add([message], "Search again", [], [
+        { environmentId: desk, kind: "thread", id: "build" },
+      ]);
+      yield* names("build: Search again");
+      yield* chief.update({ requestNames: false });
+      yield* names();
+    }).pipe(Effect.provide(PromiseEntries.layer.pipe(Layer.provideMerge(f.live))));
   }),
 );
 

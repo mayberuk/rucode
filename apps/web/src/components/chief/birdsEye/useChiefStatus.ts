@@ -123,6 +123,12 @@ export function useChiefStatus(
       report(key, workspace.environmentId);
     }
   }
+  const requestNames = new Map(
+    snapshot?.requests?.map((request) => [
+      scopedThreadKey(scopeThreadRef(request.environmentId, request.threadId)),
+      request.name,
+    ]),
+  );
   const listed = work
     .flatMap(({ items }) => items)
     .flatMap(({ key, environmentId: threadEnvironmentId }) => {
@@ -144,7 +150,7 @@ export function useChiefStatus(
       return [
         {
           key,
-          title: plainWorkName((record ?? remote)?.title ?? ""),
+          title: requestNames.get(key) ?? plainWorkName((record ?? remote)?.title ?? ""),
           state: stageLabel || gt`Running`,
           place,
           environmentId: threadEnvironmentId,

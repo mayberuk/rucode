@@ -95,7 +95,7 @@ function ChiefSwitch({
 }: {
   readonly title: string;
   readonly description?: string | undefined;
-  readonly field: "on" | "quiet" | "maySettings" | "birdsEye";
+  readonly field: "on" | "quiet" | "maySettings" | "birdsEye" | "requestNames";
   readonly chief: ResolvedChief;
   readonly disabled: boolean;
 }) {
@@ -348,6 +348,7 @@ function ChiefRows({
         disabled={disabled}
       />
       <ChiefSwitch title={gt`Bird's-eye view`} field="birdsEye" chief={chief} disabled={disabled} />
+      <ChiefSwitch title={gt`Request names`} field="requestNames" chief={chief} disabled={disabled} />
       <NotifyRow chief={chief} disabled={disabled} />
       {settings === undefined ? null : <QuietHoursRow chief={chief} settings={settings} />}
       <SettingsRow title={gt`What it remembers`}>

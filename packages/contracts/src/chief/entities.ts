@@ -172,8 +172,16 @@ export const ChiefProfile = Schema.Struct({
   promises: Schema.optionalKey(PromiseMode),
   /** Whether Chief's chat has the Bird's-eye view. On when missing. */
   birdsEye: Schema.optionalKey(Schema.Boolean),
+  /** Chief's panel names a chat's row after the request it works on. On unless set to false. */
+  requestNames: Schema.optionalKey(Schema.Boolean),
 });
 export type ChiefProfile = typeof ChiefProfile.Type;
+
+export const ChiefRequest = Schema.Struct({
+  ...ChiefThreadRef.fields,
+  name: Title,
+});
+export type ChiefRequest = typeof ChiefRequest.Type;
 
 export const ChiefSnapshot = Schema.Struct({
   chiefThreadId: Schema.NullOr(ChiefThreadRef.fields.threadId),
@@ -185,6 +193,8 @@ export const ChiefSnapshot = Schema.Struct({
     ).check(Schema.isMaxLength(CHIEF_SNAPSHOT_WAKE_LIMIT)),
   ),
   rides: Schema.optionalKey(Schema.Array(ChiefRide).check(Schema.isMaxLength(CHIEF_RIDE_LIMIT))),
+  /** The open request each linked chat works on. */
+  requests: Schema.optionalKey(Schema.Array(ChiefRequest).check(Schema.isMaxLength(500))),
   cards: Schema.Array(ChiefCard).check(Schema.isMaxLength(100)),
   comingUp: Schema.Array(ChiefComingUp).check(Schema.isMaxLength(100)),
   done: Schema.Array(ChiefDone).check(Schema.isMaxLength(100)),
