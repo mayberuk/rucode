@@ -33,6 +33,10 @@ unpack_packages() {
     git -C "$source" fetch --quiet --depth=1 origin "$revision"
     git -C "$source" checkout --quiet --detach "$revision"
   fi
+  git -C "$source" diff --quiet "$revision" -- '*build.zig.zon' || {
+    echo "::error::The package list in $source is not the pinned one."
+    exit 1
+  }
   for url in $(git -C "$source" grep -hoE 'https://deps\.files\.ghostty\.org/(aro|highway|translate_c|uucode|wuffs)-[^"]+' -- '*build.zig.zon' | sort -u); do
     archive="$scratch/${url##*/}"
     curl -fsSL --retry 3 "$url" -o "$archive"
