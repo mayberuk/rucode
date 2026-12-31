@@ -1,8 +1,5 @@
-import type {
-  EnvironmentId,
-  SlackConversationRef,
-  SlackConversationSummary,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SlackConversationRef, SlackConversationSummary } from "@t3tools/contracts/slack";
 import { useGT } from "gt-react";
 import { ExternalLinkIcon, LinkIcon, MailIcon, MoreHorizontalIcon } from "lucide-react";
 import type { ReactElement } from "react";

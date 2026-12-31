@@ -5,7 +5,8 @@ import {
   visibleThreadSearch,
   type ShownOrder,
 } from "@t3tools/client-runtime/state/thread-search";
-import type { EnvironmentId, NoteMatch } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { NoteMatch } from "@t3tools/contracts/note";
 import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useContext, useEffect, useState } from "react";

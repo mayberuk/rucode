@@ -5,7 +5,8 @@ import {
   type ThreadAsk,
   withoutQuestions,
 } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
-import type { CoordinatorThreadRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
 
 import { isOpenRecord } from "../../coordinator/coordinatorView.logic";
 import {

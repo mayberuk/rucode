@@ -1,20 +1,16 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { DEFAULT_KEEP, type AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
 import {
   AccountKey,
   AccountPoolKey,
-  ClaudeSettings,
-  DEFAULT_KEEP,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ThreadId,
-  type AccountPoolSnapshot,
   type AccountRegistryEntry,
   type AccountSignIn,
   type AccountSignInOrigin,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId, ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as AdapterHarness from "@t3tools/provider-testing/adapterHarness";

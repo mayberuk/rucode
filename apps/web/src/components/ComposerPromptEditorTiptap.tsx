@@ -44,10 +44,10 @@ import {
 import {
   ASSISTANT_CITATION_MAX_COMMENT_LENGTH,
   type AssistantCitation,
-  type ComposerContextClipboardFragment,
-  type ServerProviderSkill,
-  type SpeechStreamText,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/assistantCitations";
+import type { ComposerContextClipboardFragment } from "@t3tools/contracts/composerContextClipboard";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
+import type { SpeechStreamText } from "@t3tools/contracts/speech";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,

@@ -1,13 +1,12 @@
 import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   PluginCardError,
-  ThreadId,
   type DispatchDecisionCard,
   type DispatchDecisionCardData,
   type PluginCard,
   type PluginThreadCards,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as Effect from "effect/Effect";
 import { createElement } from "react";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";

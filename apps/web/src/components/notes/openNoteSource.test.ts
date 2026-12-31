@@ -1,4 +1,5 @@
-import { EnvironmentId, MessageId, ThreadId, type NoteSource } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { NoteSource } from "@t3tools/contracts/note";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { CLOSED_THREAD_FIND, useThreadFindStore } from "../chat/threadFindStore";

@@ -1,9 +1,8 @@
-import {
-  chiefTellKey,
-  type ChiefWakeCause,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2Run,
-} from "@t3tools/contracts";
+import { chiefTellKey, type ChiefWakeCause } from "@t3tools/contracts/chief";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
 import { SLASH_COMMAND_PATTERN, trimMessageText } from "@t3tools/shared/model";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

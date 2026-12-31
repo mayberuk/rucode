@@ -101,7 +101,34 @@ import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { resolveWorktreeRepositorySelection } from "@t3tools/client-runtime/state/thread-repositories";
 import { runFollowsCards } from "@t3tools/shared/agentAwareness";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
-import type { UsageLimitSourceSnapshots } from "@t3tools/contracts";
+import type { ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
+import type { AccountKey, AccountProvider } from "@t3tools/contracts/accounts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import {
+  AuthOrchestrationOperateScope,
+  AuthSourceControlWriteScope,
+  AuthPreviewOperateScope,
+  AuthTerminalOperateScope,
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
+import type {
+  ResponseContextRecord,
+  ThreadContextRecord,
+} from "@t3tools/contracts/composerContext";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  missingWorkspacePath,
+  WORKSPACE_MISSING_ERROR_CODE,
+  type OrchestrationV2ProjectedTurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { UsageLimitSourceSnapshots } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { resolveIdleCompaction } from "@t3tools/contracts/settings";
 import { feedbackBannerItem } from "./chat/ComposerFeedback";
 import { freshSessionBannerItem } from "./chat/ComposerFreshSession";
 import { useCliSessionComposer } from "./chat/CliSessionBanner";
@@ -122,32 +149,6 @@ import { MissingWorkspaceWarning } from "./chat/ThreadWorkspaceDialog";
 import { ChatBannerLane } from "./chat/ChatBannerLane";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import {
-  AuthOrchestrationOperateScope,
-  AuthSourceControlWriteScope,
-  AuthPreviewOperateScope,
-  AuthTerminalOperateScope,
-  missingWorkspacePath,
-  WORKSPACE_MISSING_ERROR_CODE,
-  type AssistantCitation,
-  type ResponseContextRecord,
-  type ChatFileAttachment,
-  type EnvironmentId,
-  type MessageId,
-  type ModelSelection,
-  type PreviewAnnotationPayload,
-  ProviderInstanceId,
-  type ServerProvider,
-  type OrchestrationV2ProjectedTurnItem,
-  type ScopedThreadRef,
-  type AccountKey,
-  type AccountProvider,
-  type ThreadAccountMode,
-  type ThreadContextRecord,
-  type ThreadId,
-  resolveIdleCompaction,
-  RuntimeMode,
-} from "@t3tools/contracts";
 import {
   canResumeThread,
   deriveProviderSubagentStatus,

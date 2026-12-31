@@ -1,11 +1,11 @@
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import {
   CHIEF_NOTICE_MAX_CHARS,
   CHIEF_NOTICES_PER_DAY,
   type ChiefWake,
-  type OrchestrationV2Run,
-  type RunId,
   isQuiet,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
 import { compactDynamicToolOutput, sentMessageFromToolItem } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";

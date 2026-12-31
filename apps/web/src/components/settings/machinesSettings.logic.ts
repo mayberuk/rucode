@@ -1,9 +1,9 @@
 import { groupEnvironmentsByMachine } from "@t3tools/client-runtime/machine-identity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   ExecutionEnvironmentPlatform,
   SameMachineServer,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
 
 export interface MachineEnvironment {
   readonly environmentId: EnvironmentId;

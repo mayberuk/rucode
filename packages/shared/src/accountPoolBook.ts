@@ -3,15 +3,14 @@ import {
   COMPANY_BACKUP_KEEP,
   DEFAULT_KEEP,
   type AccountKeepAmount,
-  type AccountKey,
   type AccountPoolBook,
   type AccountPoolEdit,
-  type AccountPoolKey,
-  type EnvironmentId,
   type PoolBookMembership,
   type PoolBookPool,
   type PoolBookStamp,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountPools";
+import type { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Equal from "effect/Equal";
 import { stableStringify } from "./relaySigning.ts";
 

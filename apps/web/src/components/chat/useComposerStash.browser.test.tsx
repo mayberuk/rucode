@@ -1,10 +1,6 @@
-import {
-  ComposerContextId,
-  EnvironmentId,
-  RuntimeRequestId,
-  SlackChannelId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import { SlackChannelId } from "@t3tools/contracts/slack";
 import { toKindScopedComposerContextId } from "@t3tools/shared/composerContextReferences";
 import { expect, it, vi } from "vite-plus/test";
 

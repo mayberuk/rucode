@@ -1,4 +1,4 @@
-import type { DispatchPlanCardData } from "@t3tools/contracts";
+import type { DispatchPlanCardData } from "@t3tools/contracts/pluginCards";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Path from "effect/Path";

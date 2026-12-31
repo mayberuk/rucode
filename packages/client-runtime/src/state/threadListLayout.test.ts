@@ -1,10 +1,6 @@
-import {
-  EnvironmentId,
-  type OrchestrationV2ThreadShell,
-  ProviderInstanceId,
-  RuntimeRequestId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import { mSource, type M } from "gt-i18n";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";

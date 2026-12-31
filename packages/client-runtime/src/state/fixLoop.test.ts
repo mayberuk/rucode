@@ -1,11 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
-import {
-  ThreadId,
-  type DispatchFixLoop,
-  type DispatchFixTry,
-  type QuestionInboxItem,
-  type QuestionInboxState,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DispatchFixLoop, DispatchFixTry } from "@t3tools/contracts/pluginCards";
+import type { QuestionInboxItem, QuestionInboxState } from "@t3tools/contracts/questionInbox";
 
 import {
   faultSentence,

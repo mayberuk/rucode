@@ -7,16 +7,17 @@ import {
   EventId,
   MessageId,
   NodeId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2StoredEvent,
-  type OrchestrationV2ThreadShell,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   RunId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2StoredEvent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

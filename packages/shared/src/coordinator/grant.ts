@@ -5,7 +5,7 @@ import type {
   GrantFacts,
   GrantRequest,
   GrantVerdict,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 
 type Refusal = Extract<GrantVerdict, { allowed: false }>["reason"];
 

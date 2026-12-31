@@ -1,9 +1,6 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type PluginThreadCards,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PluginThreadCards } from "@t3tools/contracts/pluginCards";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";

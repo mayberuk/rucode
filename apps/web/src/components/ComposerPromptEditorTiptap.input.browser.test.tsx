@@ -12,13 +12,8 @@ import {
   getOrCreateComposerDraftPayloads,
 } from "@t3tools/client-runtime/composer-editor/draft-history-cache";
 
-import {
-  EnvironmentId,
-  MessageId,
-  ProjectId,
-  type ServerProviderSkill,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import type { Editor } from "@tiptap/core";

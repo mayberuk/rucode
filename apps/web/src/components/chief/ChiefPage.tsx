@@ -6,13 +6,10 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
-import {
-  type ChiefSnapshot,
-  type EnvironmentId,
-  ProviderInstanceId,
-  resolveEnvironmentMachineKind,
-  ThreadId,
-} from "@t3tools/contracts";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefSnapshot } from "@t3tools/contracts/chief";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
 import { Atom } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";

@@ -1,10 +1,10 @@
 import { assert, describe, it } from "@effect/vitest";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DesktopSshEnvironmentEnsureInputSchema,
-  EnvironmentId,
   type DesktopSshEnvironmentEnsureOptions,
   type DesktopSshEnvironmentTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { SshHttpBridgeError } from "@t3tools/ssh/errors";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

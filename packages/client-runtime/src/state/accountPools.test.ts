@@ -1,16 +1,17 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
-  AccountKey,
   AccountPoolError,
-  AccountPoolKey,
-  AuthProvidersManageScope,
-  EnvironmentId,
-  WS_METHODS,
   type AccountPoolBook,
   type AccountPoolSnapshot,
+} from "@t3tools/contracts/accountPools";
+import {
+  AccountKey,
+  AccountPoolKey,
   type AccountRegistrySnapshot,
-  type AuthSessionState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { AuthProvidersManageScope, type AuthSessionState } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

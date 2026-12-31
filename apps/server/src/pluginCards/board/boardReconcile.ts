@@ -1,12 +1,10 @@
+import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import {
-  IsoDateTime,
-  NonNegativeInt,
   PLUGIN_BOARD_DONE_DAYS,
   PluginBoardColumn,
   PluginBoardLane,
   PluginInitiativeOutcome,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as Schema from "effect/Schema";
 
 const LaneSlugs = Schema.Array(TrimmedNonEmptyString);

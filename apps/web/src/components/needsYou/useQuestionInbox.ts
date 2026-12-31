@@ -3,7 +3,7 @@ import {
   combineQuestionInboxes,
   type CombinedQuestionInbox,
 } from "@t3tools/client-runtime/state/question-inbox-view";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useContext } from "react";

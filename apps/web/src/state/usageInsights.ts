@@ -4,15 +4,15 @@ import {
   createUsageInsightsAtoms,
   usageReadKey,
 } from "@t3tools/client-runtime/state/usage-insights";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   UsageLedgerQuery,
   UsageLedgerStatus,
   UsageMachine,
   UsageMachineAnswer,
   UsageReadRequest,
   UsageWindowQuery,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usageLedger";
 import {
   mergeAccountReadings,
   mergeActivity,

@@ -1,9 +1,5 @@
-import {
-  ChiefWorkStateResult,
-  ThreadId,
-  type ChiefWorkRef,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ChiefWorkStateResult, type ChiefWorkRef } from "@t3tools/contracts/chief";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

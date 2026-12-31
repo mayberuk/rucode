@@ -1,4 +1,4 @@
-import { SlackError } from "@t3tools/contracts";
+import { SlackError } from "@t3tools/contracts/slack";
 import * as Result from "effect/Result";
 
 import type { SlackSseFrame } from "./SlackGateway.ts";

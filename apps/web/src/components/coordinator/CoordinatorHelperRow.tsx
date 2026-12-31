@@ -1,4 +1,4 @@
-import type { CoordinatorThreadRecord } from "@t3tools/contracts";
+import type { CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import { useGT, useMessages } from "gt-react";
 

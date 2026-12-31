@@ -1,4 +1,6 @@
-import { EnvironmentId, ProviderDriverKind, type PluginAgentRun } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PluginAgentRun } from "@t3tools/contracts/pluginCards";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { AgentModelCatalog } from "../agentModels.logic";

@@ -1,6 +1,6 @@
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentAuthorizationError,
-  EnvironmentId,
   SlackChannelId,
   SlackError,
   SlackSendUnconfirmed,
@@ -8,7 +8,7 @@ import {
   SlackUserId,
   type SlackMessage,
   type SlackPerson,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

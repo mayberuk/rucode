@@ -1,4 +1,7 @@
-import type { DesktopPreviewAnnotationTheme, DesktopPreviewReviewPin } from "@t3tools/contracts";
+import type {
+  DesktopPreviewAnnotationTheme,
+  DesktopPreviewReviewPin,
+} from "@t3tools/contracts/ipc";
 
 import { matchesAnchorIdentity, resolveIter8Selector } from "./Iter8Anchor.ts";
 

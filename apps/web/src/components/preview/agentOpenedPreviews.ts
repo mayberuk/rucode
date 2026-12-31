@@ -3,14 +3,11 @@ import {
   scopedThreadKey,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import type {
-  DeviceServiceState,
-  EnvironmentId,
-  PreviewSessionSnapshot,
-  ScopedThreadRef,
-  ServerConfig,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DeviceServiceState } from "@t3tools/contracts/device";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { iter8PageAddress } from "@t3tools/shared/preview";
 import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
 

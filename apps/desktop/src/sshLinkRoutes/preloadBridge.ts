@@ -1,4 +1,4 @@
-import type { DesktopBridge } from "@t3tools/contracts";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import type { IpcRenderer, IpcRendererEvent } from "electron";
 
 // Defined here rather than beside the handlers so the preload bundle never pulls in the main-process service graph.

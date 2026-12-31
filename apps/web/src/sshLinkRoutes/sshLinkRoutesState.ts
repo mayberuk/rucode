@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { connectionRoutes, sshTargetKey } from "@t3tools/client-runtime/connection";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import {
   SshLinkRoutesState,
-  type EnvironmentId,
-  type PeerLinkSummary,
   type SshLinkRoute,
   type SshLinkRoutesBridge,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sshLinkRoutes";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";

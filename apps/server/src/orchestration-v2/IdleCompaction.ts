@@ -1,10 +1,8 @@
+import type { ProviderThreadId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   isListedThreadLineage,
-  type ProviderThreadId,
-  type RunId,
-  type ThreadId,
   type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { COMPACTION_SUGGESTION_MIN_TOKENS } from "@t3tools/shared/claudeCompaction";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Context from "effect/Context";

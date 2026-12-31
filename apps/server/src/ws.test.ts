@@ -12,65 +12,59 @@ import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import { assert, it } from "@effect/vitest";
+import type { AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
+import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  AccountSwitchingError,
+  type AccountSwitchRecord,
+} from "@t3tools/contracts/accountSwitching";
 import {
   AccountKey,
-  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   AccountPoolKey,
-  AccountSwitchingError,
-  AuthProvidersManageScope,
-  type AccountPoolSnapshot,
   type AccountRegistrySnapshot,
-  CommandId,
+} from "@t3tools/contracts/accounts";
+import {
+  AuthProvidersManageScope,
   AuthAccessWriteScope,
   AuthDiagnosticsReadScope,
   AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,
-  PeerLinkError,
-  PluginCardError,
-  type AccountSwitchRecord,
-  type UsageFleetRead,
   AuthAccessReadScope,
   AuthEnvironmentScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
-  AuthSessionId,
   AuthSourceControlWriteScope,
-  CALM_HOST_PRESSURE,
+  type AuthAccessStreamEvent,
+} from "@t3tools/contracts/auth";
+import {
+  CommandId,
+  AuthSessionId,
   CheckpointId,
   CheckpointRef,
   CheckpointScopeId,
   NodeId,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
-  NoteError,
-  ORCHESTRATION_V2_WS_METHODS,
-  OrchestrationV2ThreadFamily,
   EnvironmentId,
   EventId,
-  GitManagerError,
   MessageId,
   ProjectId,
   ThreadId,
   TurnItemId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderSessionId,
   RunId,
-  WS_METHODS,
-  WsRpcGroup,
-  WsServerRefreshProvidersRpc,
-  WsSubscribeServerConfigRpc,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  ORCHESTRATION_PROTOCOL_VERSION,
+  ORCHESTRATION_PROTOCOL_QUERY_PARAM,
+} from "@t3tools/contracts/environment";
+import { GitManagerError } from "@t3tools/contracts/git";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import { NoteError } from "@t3tools/contracts/note";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  OrchestrationV2ThreadFamily,
   isListedThreadLineage,
   OrchestrationV2ThreadStreamItem,
-  SERVER_SETTINGS_DEFAULTS_DIGEST,
-  ServerConfigStreamEvent,
-  ServerSettingsUpdateResult,
-  applyServerProviderDeltas,
-  applyServerSettingsWirePatch,
-  expandCompactServerConfig,
-  expandProviderModelCapabilities,
-  serverConfigSnapshotDigest,
-  type AuthAccessStreamEvent,
   type OrchestrationV2AppThread,
   type OrchestrationV2Checkpoint,
   type OrchestrationV2CheckpointScope,
@@ -80,12 +74,34 @@ import {
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2ThreadShell,
-  type OrchestrationProjectShell,
-  type ProviderOptionDescriptor,
+} from "@t3tools/contracts/orchestrationV2";
+import { PeerLinkError } from "@t3tools/contracts/peerLink";
+import { PluginCardError } from "@t3tools/contracts/pluginCards";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageLimitSourceSnapshot } from "@t3tools/contracts/providerUsageLimits";
+import type { QuestionInboxState } from "@t3tools/contracts/questionInbox";
+import { CALM_HOST_PRESSURE } from "@t3tools/contracts/resourceTelemetry";
+import {
+  WS_METHODS,
+  WsRpcGroup,
+  WsServerRefreshProvidersRpc,
+  WsSubscribeServerConfigRpc,
+} from "@t3tools/contracts/rpc";
+import {
+  ServerConfigStreamEvent,
+  applyServerProviderDeltas,
+  expandCompactServerConfig,
+  expandProviderModelCapabilities,
+  serverConfigSnapshotDigest,
   type ServerProvider,
-  UsageLimitSourceId,
-  type UsageLimitSourceSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
+import {
+  SERVER_SETTINGS_DEFAULTS_DIGEST,
+  ServerSettingsUpdateResult,
+  applyServerSettingsWirePatch,
+} from "@t3tools/contracts/settings";
+import type { UsageFleetRead } from "@t3tools/contracts/usageLedger";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import {
   DEFAULT_RESOLVED_KEYBINDINGS,
   KEYBINDINGS_DEFAULTS_DIGEST,
@@ -112,7 +128,6 @@ import { Headers, HttpRouter, HttpServer } from "effect/http";
 import * as Context from "effect/Context";
 import * as Ws from "./ws.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import { type QuestionInboxState } from "@t3tools/contracts";
 import * as Logger from "effect/Logger";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Chief from "./chief/ChiefService.ts";

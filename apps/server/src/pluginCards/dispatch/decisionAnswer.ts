@@ -1,4 +1,4 @@
-import { PluginCardError, type PluginCardErrorReason } from "@t3tools/contracts";
+import { PluginCardError, type PluginCardErrorReason } from "@t3tools/contracts/pluginCards";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

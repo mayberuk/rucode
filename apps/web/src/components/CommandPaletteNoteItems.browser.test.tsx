@@ -1,15 +1,14 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   NoteError,
-  ORCHESTRATION_V2_WS_METHODS,
-  WS_METHODS,
   type NoteMatch,
   type NotesSearchInput,
   type NotesSearchResult,
-  type OrchestrationThreadSearchMatch,
-  type ServerConfig,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/note";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import type { OrchestrationThreadSearchMatch } from "@t3tools/contracts/threadSearch";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";

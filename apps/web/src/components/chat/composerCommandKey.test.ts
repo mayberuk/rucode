@@ -1,7 +1,7 @@
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 
 import { DraftId } from "../../composerDraftStore";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";

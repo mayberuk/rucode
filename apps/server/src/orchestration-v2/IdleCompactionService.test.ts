@@ -2,20 +2,21 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
   EventId,
-  IDLE_COMPACTION_TEXT,
   MessageId,
   NodeId,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   RunId,
   RuntimeRequestId,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  IDLE_COMPACTION_TEXT,
   type OrchestrationV2DomainEvent,
-  type ServerSettings as ServerSettingsValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettings as ServerSettingsValue } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

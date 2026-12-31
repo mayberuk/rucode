@@ -1,4 +1,4 @@
-import type { PluginInitiativeOutcome } from "@t3tools/contracts";
+import type { PluginInitiativeOutcome } from "@t3tools/contracts/pluginCards";
 import * as DateTime from "effect/DateTime";
 
 export interface LedgerActivity {

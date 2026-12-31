@@ -3,9 +3,9 @@ import {
   AuthSourceControlWriteScope,
   type AuthEnvironmentScope,
   type AuthSessionState,
-  EnvironmentId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,4 @@
-import type { CoordinatorScope } from "@t3tools/contracts";
+import type { CoordinatorScope } from "@t3tools/contracts/coordinator";
 
 interface CoordinatorSubject {
   readonly repository: string | null;

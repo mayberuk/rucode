@@ -1,4 +1,4 @@
-import type { UsageAccountReading } from "@t3tools/contracts";
+import type { UsageAccountReading } from "@t3tools/contracts/usageLedger";
 import * as DateTime from "effect/DateTime";
 
 export function canvasCurve(x1: number, y1: number, x2: number, y2: number): string {

@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import { EnvironmentId, type UsageRecord } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageRecord } from "@t3tools/contracts/usageLedger";
 import * as DateTime from "effect/DateTime";
 
 import { usageRecordsFromOtlpLogs } from "./otlpUsageEvents.ts";

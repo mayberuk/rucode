@@ -2,7 +2,7 @@ import {
   initiativeCloseArgs,
   PluginCardError,
   type PluginInitiativeCloseInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

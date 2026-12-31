@@ -11,11 +11,10 @@ import {
 import {
   type AuthEnvironmentScope,
   type AuthSessionState,
-  type EnvironmentId,
-  type ScheduledTaskId,
-  type ScheduledTaskListResult,
   sessionGrantsScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
+import type { ScheduledTaskListResult } from "@t3tools/contracts/scheduledTask";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime.ts";

@@ -5,7 +5,11 @@ import * as Schema from "effect/Schema";
 import { EnvironmentAuthorizationError } from "./auth.ts";
 import { CLIENT_GUARDED_RPC_SCOPES, clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { ExecutionEnvironmentCapabilities } from "./environment.ts";
-import { BootServiceControlError, BootServiceSetEnabledInput, BootServiceStatus } from "./index.ts";
+import {
+  BootServiceControlError,
+  BootServiceSetEnabledInput,
+  BootServiceStatus,
+} from "./bootService.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
 
 const unavailable = { _tag: "unavailable", reason: "desktop-app-hosted" } as const;

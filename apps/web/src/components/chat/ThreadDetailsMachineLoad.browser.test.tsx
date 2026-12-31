@@ -1,10 +1,6 @@
-import {
-  EnvironmentId,
-  type HostResourcesSnapshot,
-  type RefereeBlocking,
-  type RefereePresent,
-  type RefereeStatus,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { RefereeBlocking, RefereePresent, RefereeStatus } from "@t3tools/contracts/referee";
+import type { HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

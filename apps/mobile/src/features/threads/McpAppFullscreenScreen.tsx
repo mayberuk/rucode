@@ -1,5 +1,5 @@
 import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
-import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { isHeldForInput } from "@t3tools/client-runtime/state/threads";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";

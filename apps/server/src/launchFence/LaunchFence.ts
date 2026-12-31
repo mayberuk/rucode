@@ -16,7 +16,7 @@ import {
   LaunchFenceUpdateNotAuthorizedError,
   RESTART_HOLD_REASON,
   rfc3339Millis,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/launchFence";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";

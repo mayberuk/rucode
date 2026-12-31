@@ -1,11 +1,10 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type DispatchInitiativeCard,
-  type PluginInitiativeBoard,
-  type PluginInitiativePart,
-  type PluginInitiativeWave,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  DispatchInitiativeCard,
+  PluginInitiativeBoard,
+  PluginInitiativePart,
+  PluginInitiativeWave,
+} from "@t3tools/contracts/pluginCards";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

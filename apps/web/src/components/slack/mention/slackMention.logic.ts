@@ -4,12 +4,9 @@ import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/threa
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import { isHeldForInput } from "@t3tools/client-runtime/state/threads";
-import {
-  COMPOSER_CONTEXT_LABEL_MAX_CHARS,
-  type EnvironmentId,
-  type SlackConversationRef,
-  type SlackConversationSummary,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { COMPOSER_CONTEXT_LABEL_MAX_CHARS } from "@t3tools/contracts/composerContext";
+import type { SlackConversationRef, SlackConversationSummary } from "@t3tools/contracts/slack";
 import {
   useComposerDraftStore,
   type ComposerThreadTarget,

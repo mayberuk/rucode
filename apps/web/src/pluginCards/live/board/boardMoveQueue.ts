@@ -1,8 +1,5 @@
-import type {
-  EnvironmentId,
-  PluginBoardMoveInput,
-  PluginBoardMoveResult,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PluginBoardMoveInput, PluginBoardMoveResult } from "@t3tools/contracts/pluginCards";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 
 interface EnvironmentQueue {

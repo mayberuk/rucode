@@ -1,11 +1,9 @@
-import {
-  CommandId,
-  IsoDateTime,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, IsoDateTime, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,

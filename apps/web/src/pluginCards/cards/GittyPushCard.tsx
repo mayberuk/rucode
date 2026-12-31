@@ -1,4 +1,4 @@
-import type { GittyPushCardData } from "@t3tools/contracts";
+import type { GittyPushCardData } from "@t3tools/contracts/pluginCards";
 import { useGT, useMessages } from "gt-react";
 import { CheckIcon, CircleDashedIcon, XIcon } from "lucide-react";
 

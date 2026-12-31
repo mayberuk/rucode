@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AuthEnvironmentMaintainScope, sessionGrantsScope } from "@t3tools/contracts";
+import { AuthEnvironmentMaintainScope, sessionGrantsScope } from "@t3tools/contracts/auth";
 import { sessionPermissionsUnavailableMessage } from "@t3tools/shared/authScopeOptions";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";

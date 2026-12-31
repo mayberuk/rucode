@@ -6,12 +6,14 @@ import {
   RunId,
   RuntimeRequestId,
   ThreadId,
-  ProviderInstanceId,
-  type CoordinatorProfile,
-  type CoordinatorSnapshot,
-  type CoordinatorThreadRecord,
-  type Fact,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorProfile,
+  CoordinatorSnapshot,
+  CoordinatorThreadRecord,
+  Fact,
+} from "@t3tools/contracts/coordinator";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it, vi } from "vite-plus/test";

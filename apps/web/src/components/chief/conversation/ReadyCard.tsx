@@ -1,4 +1,4 @@
-import type { ReadyToTryItem } from "@t3tools/contracts";
+import type { ReadyToTryItem } from "@t3tools/contracts/questionInbox";
 
 import { cn } from "~/lib/utils";
 

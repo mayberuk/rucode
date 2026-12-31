@@ -1,12 +1,8 @@
 // What RuCode's own records say a coordinator did and left behind. Its messages and grant checks have
 // no record of their own, so both are read from its tool calls.
-import {
-  RuntimeRequestId,
-  ThreadId,
-  isOrchestrationV2WorkActive,
-  type CoordinatorSentMessage,
-  type IsoDateTime,
-} from "@t3tools/contracts";
+import { RuntimeRequestId, ThreadId, type IsoDateTime } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorSentMessage } from "@t3tools/contracts/coordinator";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
 import { pendingTaskRosters } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { resolveT3McpToolName } from "@t3tools/shared/t3McpToolPresentation";
 import * as Effect from "effect/Effect";

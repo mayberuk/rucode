@@ -2,7 +2,7 @@ import type {
   ProviderConsumeResetCreditOutcome,
   ServerProviderResetCreditOption,
   ServerProviderResetCredits,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerUsageLimits";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { claudeScopedWindowId } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";

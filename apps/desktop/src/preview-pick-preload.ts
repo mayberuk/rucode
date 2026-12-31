@@ -1,5 +1,5 @@
 import { ipcRenderer } from "electron";
-import type { DesktopPreviewAnnotationTheme } from "@t3tools/contracts";
+import type { DesktopPreviewAnnotationTheme } from "@t3tools/contracts/ipc";
 
 import { PRIMARY_PASTE_DISABLED_ARGUMENT, REVIEW_PINS_CHANNEL } from "./preview/GuestProtocol.ts";
 import { subscribeAnnotationTheme } from "./preview/PickPreload.ts";

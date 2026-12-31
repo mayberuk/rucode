@@ -1,4 +1,5 @@
-import type { PluginCardId, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PluginCardId } from "@t3tools/contracts/pluginCards";
 import { useGT } from "gt-react";
 import { ImageIcon, ImageOffIcon } from "lucide-react";
 import { useEffect } from "react";

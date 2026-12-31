@@ -1,25 +1,20 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
+import { DEFAULT_KEEP, type AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId, EventId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ServerCommand,
+} from "@t3tools/contracts/orchestrationV2";
 import {
-  AccountKey,
-  AccountPoolKey,
-  DEFAULT_KEEP,
-  type AccountPoolSnapshot,
-  EnvironmentId,
-  EventId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2ServerCommand,
   OrchestratorMcpFailure,
   OrchestratorMcpThreadImportInput,
-  ProjectId,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
   threadMoveMessageId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";

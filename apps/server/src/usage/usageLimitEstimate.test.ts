@@ -1,5 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
-import { ProviderInstanceId, type UsageLimitEstimate } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageLimitEstimate } from "@t3tools/contracts/usage";
 
 import type { UsageLimitSample } from "./UsageLimitHistory.ts";
 import { estimateLimitWindows, type PricedSlot } from "./usageLimitEstimate.ts";

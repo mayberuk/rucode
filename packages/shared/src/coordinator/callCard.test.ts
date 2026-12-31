@@ -1,4 +1,4 @@
-import type { RaiseCallParameters, EvidenceSource } from "@t3tools/contracts";
+import type { RaiseCallParameters, EvidenceSource } from "@t3tools/contracts/coordinator";
 import { describe, expect, it } from "vite-plus/test";
 
 import { lintCallCard } from "./callCard.ts";

@@ -5,7 +5,7 @@ import {
   seedProfiles,
 } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
 import { isServerConfigPending } from "@t3tools/client-runtime/state/shared-settings";
-import type { SidebarProfile } from "@t3tools/contracts";
+import type { SidebarProfile } from "@t3tools/contracts/settings";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon } from "lucide-react";
 import { useState } from "react";

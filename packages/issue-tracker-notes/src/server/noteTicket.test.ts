@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/global-date -- Fixed instants keep the date assertions exact.
 import { describe, expect, it } from "@effect/vitest";
-import { MessageId, ThreadId, type NoteStatus } from "@t3tools/contracts";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { NoteStatus } from "@t3tools/contracts/note";
 
 import { parseNoteFile, rewriteNote } from "./noteFile.ts";
 import {

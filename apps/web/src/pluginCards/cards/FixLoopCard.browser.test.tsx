@@ -1,17 +1,11 @@
 import "~/index.css";
 
 import { minuteTick } from "@t3tools/client-runtime/clock";
-import {
-  MessageId,
-  ORCHESTRATION_V2_WS_METHODS,
-  ThreadId,
-  WS_METHODS,
-  type DispatchFixLoop,
-  type DispatchFixTry,
-  type PluginCard,
-  type QuestionInboxItem,
-  type QuestionInboxState,
-} from "@t3tools/contracts";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import type { DispatchFixLoop, DispatchFixTry, PluginCard } from "@t3tools/contracts/pluginCards";
+import type { QuestionInboxItem, QuestionInboxState } from "@t3tools/contracts/questionInbox";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { BUILT_IN_THEME_IDS } from "@t3tools/shared/themePalettes";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";

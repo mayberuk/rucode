@@ -7,20 +7,24 @@ import type {
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
   type AuthEnvironmentScope,
   type AuthSessionState,
-  type ProjectActionsSuggestInput,
-  type ProjectActionsSuggestResult,
-  type ProjectScript,
-  type ServerConfig,
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectScript } from "@t3tools/contracts/project";
+import type {
+  ProjectActionsSuggestInput,
+  ProjectActionsSuggestResult,
+} from "@t3tools/contracts/projectActions";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import {
+  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_UNIFIED_SETTINGS,
+  DEFAULT_SERVER_SETTINGS,
   type ServerSettings,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS, DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
+} from "@t3tools/contracts/settings";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import {
   createMemoryHistory,

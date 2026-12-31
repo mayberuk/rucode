@@ -1,12 +1,9 @@
 import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   PluginCardError,
   PluginCardId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
   type PluginBoardCard,
   type PluginBranchPlan,
   type PluginBoardLane,
@@ -20,8 +17,9 @@ import {
   type PluginLiveDecision,
   type PluginLiveInitiative,
   type PluginLiveState,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   createMemoryHistory,
   createRootRoute,

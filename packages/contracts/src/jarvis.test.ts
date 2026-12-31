@@ -13,7 +13,7 @@ import {
   jarvisDayOf,
   jarvisDayTag,
   type JarvisErrorReason,
-} from "./index.ts";
+} from "./jarvis.ts";
 import { EnvironmentId, ScheduledTaskId, ThreadId } from "./baseSchemas.ts";
 import {
   ServerSettings,

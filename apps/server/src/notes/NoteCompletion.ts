@@ -1,12 +1,11 @@
 /** Closes a Picked up note once the thread working on it is done, so nobody has to. */
+import type { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { Note } from "@t3tools/contracts/note";
 import type {
-  CommandId,
-  Note,
   OrchestrationV2AppThread,
   OrchestrationV2StoredEvent,
-  ThreadId,
-  ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { formatThreadLink } from "@t3tools/shared/threadLinks";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

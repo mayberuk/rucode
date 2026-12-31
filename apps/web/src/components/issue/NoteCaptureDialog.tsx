@@ -3,7 +3,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { Note } from "@t3tools/contracts";
+import type { Note } from "@t3tools/contracts/note";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { PaperclipIcon } from "lucide-react";

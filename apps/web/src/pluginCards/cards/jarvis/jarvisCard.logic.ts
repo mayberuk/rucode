@@ -1,4 +1,5 @@
-import type { JarvisCardState, PluginCard } from "@t3tools/contracts";
+import type { JarvisCardState } from "@t3tools/contracts/jarvis";
+import type { PluginCard } from "@t3tools/contracts/pluginCards";
 
 export type JarvisProposalCard = Extract<PluginCard, { kind: "jarvis.proposal" }>;
 

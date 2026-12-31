@@ -11,7 +11,8 @@ import {
   type McpServerFormMode,
   type McpVariableDraft,
 } from "@t3tools/client-runtime/mcp-server-form";
-import type { AgentMcpServer, EnvironmentId, McpServerConfig } from "@t3tools/contracts";
+import type { AgentMcpServer, McpServerConfig } from "@t3tools/contracts/agentTools";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT, useMessages } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 import { useId, useRef, useState } from "react";

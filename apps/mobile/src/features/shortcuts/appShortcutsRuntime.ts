@@ -2,7 +2,7 @@ import { getMessages } from "gt-react-native";
 import * as QuickActions from "expo-quick-actions";
 import { Platform } from "react-native";
 import type { NavigationState } from "@react-navigation/native";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Atom } from "effect/reactivity";
 
 import { whenRootNavigationReady } from "../../lib/rootNavigation";

@@ -1,12 +1,7 @@
-import {
-  type EnvironmentId,
-  type MessageId,
-  type SendLaterScheduleInput,
-  type SendLaterUpdateInput,
-  type ThreadId,
-  type UploadChatAttachment,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { SendLaterScheduleInput, SendLaterUpdateInput } from "@t3tools/contracts/sendLater";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import * as Effect from "effect/Effect";
 import type { Atom } from "effect/reactivity";

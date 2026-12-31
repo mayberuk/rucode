@@ -1,10 +1,10 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   SlackConversationRef,
   SlackConversationSummary,
   SlackMessage,
   SlackReaction,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import { useGT, part, plural } from "gt-react";
 import {
   CheckIcon,

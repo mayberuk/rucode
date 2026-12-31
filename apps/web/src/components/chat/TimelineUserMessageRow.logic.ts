@@ -1,9 +1,9 @@
 import { type ChatFileAttachment, type ChatImageAttachment } from "../../types";
-import {
-  ChiefReceiveQuestionParameters,
-  type ComposerContextRecord,
-  type KnownComposerContextRecord,
-} from "@t3tools/contracts";
+import { ChiefReceiveQuestionParameters } from "@t3tools/contracts/chief";
+import type {
+  ComposerContextRecord,
+  KnownComposerContextRecord,
+} from "@t3tools/contracts/composerContext";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { mSource, msg } from "gt-react";

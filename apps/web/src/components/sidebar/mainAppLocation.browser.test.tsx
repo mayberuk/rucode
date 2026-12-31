@@ -1,12 +1,7 @@
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-  type AssistantCitation,
-  type PluginLiveDecision,
-  type PluginLiveState,
-} from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PluginLiveDecision, PluginLiveState } from "@t3tools/contracts/pluginCards";
 import type { AnyRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";

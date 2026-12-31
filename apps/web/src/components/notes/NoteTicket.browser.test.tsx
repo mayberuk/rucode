@@ -1,11 +1,8 @@
-import {
-  MessageId,
-  ThreadId,
-  WS_METHODS,
-  type AssetCreateUrlInput,
-  type IssueUpdateInput,
-  type Note,
-} from "@t3tools/contracts";
+import type { AssetCreateUrlInput } from "@t3tools/contracts/assets";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { IssueUpdateInput } from "@t3tools/contracts/issue";
+import type { Note } from "@t3tools/contracts/note";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";

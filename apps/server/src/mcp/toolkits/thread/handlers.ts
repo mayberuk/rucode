@@ -4,17 +4,22 @@ import { truncate } from "@t3tools/shared/String";
 import {
   type CommandId,
   MessageId,
-  type OrchestrationV2AppThread,
-  type ProviderUserInputAnswers,
   type RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2ThreadProjection,
   type RunId,
-  OrchestratorMcpFailure,
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2Command,
+} from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { ProviderUserInputAnswers } from "@t3tools/contracts/providerPolicy";
+import {
+  INDEFINITE_SNOOZE_UNTIL,
+  SIDEBAR_PROFILE_TAG_PREFIX,
   resolveProjectProviderInstanceEnabled,
-  type OrchestrationV2Command,
-} from "@t3tools/contracts";
-import { INDEFINITE_SNOOZE_UNTIL, SIDEBAR_PROFILE_TAG_PREFIX } from "@t3tools/contracts/settings";
+} from "@t3tools/contracts/settings";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

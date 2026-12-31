@@ -1,13 +1,11 @@
 import { expect, it } from "@effect/vitest";
-import {
-  CoordinatorError,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type Hold,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2AppThread,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError, type Hold } from "@t3tools/contracts/coordinator";
+import type {
+  OrchestrationV2ServerCommand,
+  OrchestrationV2AppThread,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

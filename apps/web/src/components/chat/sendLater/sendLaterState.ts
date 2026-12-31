@@ -1,10 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createSendLaterEnvironmentAtoms } from "@t3tools/client-runtime/state/send-later";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { connectionAtomRuntime } from "../../../connection/runtime";
 import { useEnvironmentSettings } from "../../../hooks/useSettings";

@@ -5,7 +5,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { slackEnvironment } from "../../state/slack";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { readIssueListPreferences, writeIssueListPreferences } from "../issue/issueListPreferences";
 import {
   readPullRequestListPreferences,

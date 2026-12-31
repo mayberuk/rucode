@@ -8,7 +8,8 @@ import {
 } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import { isLeftToCoordinator, threadOwnership } from "@t3tools/client-runtime/state/threads";
-import { type CoordinatorThreadRecord, isListedThreadLineage } from "@t3tools/contracts";
+import type { CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
+import { isListedThreadLineage } from "@t3tools/contracts/orchestrationV2";
 
 import { coordinatorHomesAtom } from "~/components/coordinator/useCoordinator";
 import {

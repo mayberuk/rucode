@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import type { ChiefCard } from "@t3tools/contracts";
+import type { ChiefCard } from "@t3tools/contracts/chief";
 
 import { useRef, useState, type ComponentProps } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";

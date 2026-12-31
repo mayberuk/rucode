@@ -1,25 +1,27 @@
+import { McpServerName } from "@t3tools/contracts/agentTools";
 import {
-  BackgroundActivityProfile,
-  BackgroundActivityProfileSelection,
   EnvironmentId,
-  ExecutionEnvironmentDescriptor,
-  HostPressureLevel,
-  McpServerName,
+  ProjectId,
+  SecretRef,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts/baseSchemas";
+import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   OrchestratorMcpLinkDiagnosis,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ServerProviderAuthStatus,
-  ServerProviderState,
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { HostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
+import { ServerProviderAuthStatus, ServerProviderState } from "@t3tools/contracts/server";
+import {
+  BackgroundActivityProfile,
+  BackgroundActivityProfileSelection,
   ServerSettings,
-  SecretRef,
   ServerSettingsPatch,
   SidebarProfile,
-  ThreadId,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as RestartGuard from "../../../restart/RestartGuard.ts";

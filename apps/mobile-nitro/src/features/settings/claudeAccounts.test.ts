@@ -1,9 +1,6 @@
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ManagedPolicySummary,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import type { ManagedPolicySummary } from "@t3tools/contracts/managedPolicy";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "@effect/vitest";
 import { mSource } from "gt-i18n";
 

@@ -1,11 +1,5 @@
-import {
-  EnvironmentId,
-  NodeId,
-  type PlanCheckState,
-  PlanId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, NodeId, PlanId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PlanCheckState } from "@t3tools/contracts/planCheck";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

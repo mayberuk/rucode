@@ -1,15 +1,17 @@
 import {
   CommandId,
-  type CoordinatorCall,
   MessageId,
+  ThreadId,
+  TrimmedNonEmptyString,
+} from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorCall } from "@t3tools/contracts/coordinator";
+import {
   type QuestionInboxItem,
   type QuestionInboxState,
   type QuestionInboxStatus,
   questionReachedAt,
   type ReadyToTryItem,
-  ThreadId,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/questionInbox";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Clock from "effect/Clock";

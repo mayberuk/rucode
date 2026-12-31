@@ -1,4 +1,4 @@
-import { ThreadId, type TurnItemId } from "@t3tools/contracts";
+import { ThreadId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
 
 export interface CodexExecCommand {
   readonly ephemeral: boolean;

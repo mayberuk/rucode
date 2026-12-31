@@ -1,18 +1,18 @@
 /** Everything done to a saved note, and the only code that starts work from one. */
+import { CommandId, MessageId, ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   ChatAttachmentId,
-  CommandId,
   getProviderAttachmentLimitError,
-  IssueTrackerKind,
-  MessageId,
+  type ChatAttachment,
+} from "@t3tools/contracts/chatAttachment";
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
+import {
   NOTE_TITLE_MAX_LENGTH,
   NoteComesBack,
   NoteError,
   NoteKey,
   NoteSource,
   NoteStatus,
-  ThreadId,
-  type ChatAttachment,
   type Note,
   type NoteAnswerInput,
   type NoteChanged,
@@ -29,9 +29,8 @@ import {
   type NotesSearchInput,
   type NotesSearchResult,
   type NoteStartInput,
-  type OrchestrationV2Actor,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/note";
+import type { OrchestrationV2Actor } from "@t3tools/contracts/orchestrationV2";
 import {
   NOTES_HOST,
   NOTES_SCOPE,

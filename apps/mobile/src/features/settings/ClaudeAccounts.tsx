@@ -6,12 +6,12 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  isManagedSettingPath,
-  type ProviderInstanceId,
-  type ProviderInstanceMutation,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type {
+  ProviderInstanceId,
+  ProviderInstanceMutation,
+} from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { useRef, useState } from "react";
 import { TextInput, View } from "react-native";
 

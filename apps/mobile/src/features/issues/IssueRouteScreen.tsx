@@ -14,7 +14,7 @@ import type {
   IssueReaction,
   IssueState,
   IssueSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages, plural, part } from "gt-react-native";
 import { useContext, useState } from "react";

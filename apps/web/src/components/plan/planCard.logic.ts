@@ -1,10 +1,6 @@
-import type {
-  OrchestrationV2PlanArtifact,
-  PlanCheckState,
-  PlanEstimate,
-  PlanId,
-  RunId,
-} from "@t3tools/contracts";
+import type { PlanId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2PlanArtifact } from "@t3tools/contracts/orchestrationV2";
+import type { PlanCheckState, PlanEstimate } from "@t3tools/contracts/planCheck";
 
 type Parts = NonNullable<PlanEstimate["parts"]>;
 type Needs = NonNullable<PlanEstimate["needs"]>;

@@ -1,4 +1,5 @@
-import { compareSlackTs, NonNegativeInt, SlackTs } from "@t3tools/contracts";
+import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
+import { compareSlackTs, SlackTs } from "@t3tools/contracts/slack";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

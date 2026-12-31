@@ -1,11 +1,9 @@
-import type {
-  ChatLine,
-  LoginReading,
-  OrchestrationV2ThreadShell,
-  PieceWaits,
-  ThreadPullRequestLink,
-} from "@t3tools/contracts";
-import { isListedThreadLineage } from "@t3tools/contracts";
+import {
+  type OrchestrationV2ThreadShell,
+  isListedThreadLineage,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ChatLine, LoginReading, PieceWaits } from "@t3tools/contracts/promises";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import * as Context from "effect/Context";

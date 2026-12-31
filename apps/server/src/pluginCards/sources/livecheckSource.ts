@@ -1,4 +1,8 @@
-import { PluginCardError, type PluginCard, type PluginCardAsset } from "@t3tools/contracts";
+import {
+  PluginCardError,
+  type PluginCard,
+  type PluginCardAsset,
+} from "@t3tools/contracts/pluginCards";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";

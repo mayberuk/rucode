@@ -1,14 +1,13 @@
 import "~/index.css";
 
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   IssueTrackerKind,
-  ProjectId,
   type IssueDetail,
   type IssueListInput,
   type IssueListResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 import type { WorkspaceEnvironment } from "@t3tools/client-runtime/state/workspace";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";

@@ -1,5 +1,5 @@
+import type { DesktopPreviewReviewPin, PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import type {
-  DesktopPreviewReviewPin,
   Iter8CreateNoteInput,
   Iter8Instance,
   Iter8Intent,
@@ -9,8 +9,7 @@ import type {
   Iter8Round,
   Iter8Session,
   Iter8Viewport,
-  PreviewAnnotationPayload,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/iter8";
 import { fileBasename } from "@t3tools/shared/path";
 
 import type { Iter8BindingView } from "./Iter8ReviewBar";

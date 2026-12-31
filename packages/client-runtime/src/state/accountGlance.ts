@@ -1,3 +1,11 @@
+import type {
+  AccountSwitchingSettings,
+  AccountSwitchMethod,
+  AccountSwitchReason,
+  AccountSwitchRecord,
+  AccountSwitchTrigger,
+  ThreadAccountMode,
+} from "@t3tools/contracts/accountSwitching";
 import {
   ACCOUNT_ICON_NAMES,
   type AccountColor,
@@ -10,20 +18,16 @@ import {
   type AccountRegistryError,
   type AccountRegistrySnapshot,
   type AccountScope,
-  type AccountSwitchingSettings,
-  type AccountSwitchMethod,
-  type AccountSwitchReason,
-  type AccountSwitchRecord,
-  type AccountSwitchTrigger,
-  type EnvironmentId,
-  type ProviderInstanceId,
-  type ServerProviderUsageWindow,
-  type ThreadAccountMode,
-  type UsageAccountReading,
-  type UsageFleetRead,
-  type UsagePace,
-  type UsageWindowForecast,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type {
+  UsageAccountReading,
+  UsageFleetRead,
+  UsagePace,
+  UsageWindowForecast,
+} from "@t3tools/contracts/usageLedger";
 import {
   collectAccountAttention,
   mergeAccountFleet,

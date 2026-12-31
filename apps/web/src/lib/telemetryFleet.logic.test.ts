@@ -1,9 +1,6 @@
-import {
-  EnvironmentId,
-  type ServerSetTelemetryTierInput,
-  type ServerTelemetryStatus,
-  type TelemetryTier,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerSetTelemetryTierInput, ServerTelemetryStatus } from "@t3tools/contracts/server";
+import type { TelemetryTier } from "@t3tools/contracts/settings";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";
 

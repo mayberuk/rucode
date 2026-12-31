@@ -1,5 +1,6 @@
 /** Checks a report that seems to repeat a fixed fault, and starts the work again when it does. */
-import { type Note, NoteError, type ProjectId } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type Note, NoteError } from "@t3tools/contracts/note";
 import type {
   NoteRepeatCheckGenerationInput,
   NoteRepeatCheckGenerationResult,

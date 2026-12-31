@@ -1,4 +1,4 @@
-import type { ChiefFinished } from "@t3tools/contracts";
+import type { ChiefFinished } from "@t3tools/contracts/chief";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { part, plural, useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon } from "lucide-react";

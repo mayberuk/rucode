@@ -1,13 +1,11 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
-  type BoardRow,
-  type BoardSegment,
-  type CoordinatorSnapshot,
-  type CoordinatorThreadRecord,
-  type Fact,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  BoardRow,
+  BoardSegment,
+  CoordinatorSnapshot,
+  CoordinatorThreadRecord,
+  Fact,
+} from "@t3tools/contracts/coordinator";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {

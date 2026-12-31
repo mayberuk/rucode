@@ -1,15 +1,14 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   Decision,
-  EnvironmentId,
   KeptReading,
   LoginReading,
   PieceFacts,
   PieceWaits,
   PromiseEntry,
   PromiseLink,
-  ThreadId,
   WorkInitiative,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/promises";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -1,21 +1,17 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorDirectoryResult } from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { PeerLinkError, type PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import {
   ChiefWorkReadingResult,
-  CoordinatorDirectoryResult,
-  EnvironmentId,
-  OrchestratorMcpFailure,
-  PeerLinkError,
-  ProjectId,
-  RunId,
-  ThreadId,
   type LoginReading,
-  type OrchestrationV2ThreadShell,
-  type PeerLinkSummary,
   type PromiseMode,
   type PieceFacts,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/promises";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

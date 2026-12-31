@@ -1,13 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  type JarvisCard,
-  type PluginCard,
-  PluginCardError,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { JarvisCard } from "@t3tools/contracts/jarvis";
+import { type PluginCard, PluginCardError } from "@t3tools/contracts/pluginCards";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

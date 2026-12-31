@@ -1,9 +1,6 @@
-import {
-  QuestionInboxError,
-  ReadyToTryItem,
-  type ReadyToTryReport,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ReadyToTryReport } from "@t3tools/contracts/coordinator";
+import { QuestionInboxError, ReadyToTryItem } from "@t3tools/contracts/questionInbox";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Context from "effect/Context";

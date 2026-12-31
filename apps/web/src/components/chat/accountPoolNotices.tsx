@@ -7,7 +7,8 @@ import {
   type AccountPoolStep,
   type AccountPoolWords,
 } from "@t3tools/client-runtime/state/accountPoolText";
-import type { AccountKey, AccountRunWait } from "@t3tools/contracts";
+import type { AccountRunWait } from "@t3tools/contracts/accountSwitching";
+import type { AccountKey } from "@t3tools/contracts/accounts";
 import * as DateTime from "effect/DateTime";
 import { mSource, useMessages, useGT } from "gt-react";
 import { Clock3Icon, ArrowRightLeftIcon } from "lucide-react";

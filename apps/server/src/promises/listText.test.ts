@@ -1,17 +1,12 @@
-import {
-  EnvironmentId,
-  MessageId,
-  ProjectId,
-  ThreadId,
-  type CoordinatorPullRequest,
-  type CoordinatorStage,
-  type CoordinatorThreadRecord,
-  type CoordinatorWatchCondition,
-  type Fact,
-  type LoginReading,
-  type PieceFacts,
-  type PromiseEntry,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorPullRequest,
+  CoordinatorStage,
+  CoordinatorThreadRecord,
+  CoordinatorWatchCondition,
+  Fact,
+} from "@t3tools/contracts/coordinator";
+import type { LoginReading, PieceFacts, PromiseEntry } from "@t3tools/contracts/promises";
 import * as DateTime from "effect/DateTime";
 import { expect, it } from "vite-plus/test";
 import { coverageLine, listText, type ListInput } from "./listText.ts";

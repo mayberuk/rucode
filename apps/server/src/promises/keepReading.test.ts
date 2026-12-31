@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type KeptReading,
-  type LoginReading,
-  type PieceFacts,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { KeptReading, LoginReading, PieceFacts } from "@t3tools/contracts/promises";
 import { expect, it } from "vite-plus/test";
 import { judge, nextListMessage, type JudgeInput } from "./judge.ts";
 import { keepReading } from "./keepReading.ts";

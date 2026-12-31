@@ -4,7 +4,8 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, SendLaterMessage, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { SendLaterMessage } from "@t3tools/contracts/sendLater";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 import { msg, part, plural, T, useGT, useMessages } from "gt-react";

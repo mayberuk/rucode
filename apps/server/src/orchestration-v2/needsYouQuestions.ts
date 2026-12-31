@@ -1,16 +1,14 @@
 // oxlint-disable effecttsgo/node-builtin-import -- loaded by plain Node scripts outside the Effect runtime, so it hashes with node:crypto.
 import * as NodeCrypto from "node:crypto";
 
+import { type MessageId, type RunId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorCallId } from "@t3tools/contracts/coordinator";
 import {
-  type CoordinatorCallId,
-  type MessageId,
   type OrchestrationV2AppThread,
   type OrchestrationV2OpenQuestion,
   type OrchestrationV2TurnItem,
   QUESTION_TEXT_MAX_CHARS,
-  type RunId,
-  RuntimeRequestId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { writtenQuestions } from "@t3tools/shared/closingQuestions";
 import { truncate } from "@t3tools/shared/String";
 import type * as DateTime from "effect/DateTime";

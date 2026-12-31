@@ -3,22 +3,26 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   EventId,
-  CreationId,
   EnvironmentId,
-  GrantEntryId,
   MessageId,
-  OrchestratorMcpFailure,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
+  type IsoDateTime,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  CreationId,
+  GrantEntryId,
   type DispatchRunView,
   type GrantRequest,
-  type IsoDateTime,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
   type OverseenReason,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeOS from "node:os";

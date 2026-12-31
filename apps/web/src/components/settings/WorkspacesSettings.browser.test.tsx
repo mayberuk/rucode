@@ -1,15 +1,13 @@
 import "~/index.css";
 
 import { PrimaryConnectionTarget, RelayConnectionTarget } from "@t3tools/client-runtime/connection";
+import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthOrchestrationReadScope,
-  AuthSettingsWriteScope,
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
   type ServerSettingsPatch,
   type SidebarProfile,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";

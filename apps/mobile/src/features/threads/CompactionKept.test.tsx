@@ -2,13 +2,9 @@ import {
   createKeptSummaryStore,
   keptSummaryTarget,
 } from "@t3tools/client-runtime/state/question-inbox";
-import {
-  EnvironmentId,
-  type KeptSummaryInput,
-  type KeptSummaryResult,
-  type OrchestrationV2ProjectedTurnItem,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ProjectedTurnItem } from "@t3tools/contracts/orchestrationV2";
+import type { KeptSummaryInput, KeptSummaryResult } from "@t3tools/contracts/questionInbox";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import { AsyncResult } from "effect/reactivity";

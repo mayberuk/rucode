@@ -15,12 +15,8 @@ import {
   zoomFleetView,
   type FleetViewTransform,
 } from "@t3tools/client-runtime/environments-map";
-import type {
-  AccountKey,
-  AccountPoolKey,
-  AccountProvider,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import type { AccountKey, AccountPoolKey, AccountProvider } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { crossesOwner } from "@t3tools/shared/accountPools";
 import { useMessages } from "gt-react";
 import { MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";

@@ -1,13 +1,11 @@
+import type { RunAttemptId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type ChiefCard,
   type ChiefComingUp,
   type ChiefMemory,
-  type RunAttemptId,
-  type RunId,
-  type ThreadId,
   isQuiet,
-  promiseModeOf,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
+import { promiseModeOf } from "@t3tools/contracts/promises";
 import type { ProviderAdapterTurnMessage } from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   CHIEF_WAITING_CONTEXT_KEY,

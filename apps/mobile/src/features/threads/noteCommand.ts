@@ -5,13 +5,11 @@ import {
   isAtomCommandOutcomeUnknown,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  ISSUE_CREATE_MAX_ATTACHMENTS,
-  type NoteAddInput,
-  type OrchestrationV2ConversationMessage,
-  type ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ISSUE_CREATE_MAX_ATTACHMENTS } from "@t3tools/contracts/issue";
+import type { NoteAddInput } from "@t3tools/contracts/note";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
 import { parseNoteCommand } from "@t3tools/shared/composerTrigger";
 import * as Cause from "effect/Cause";

@@ -1,30 +1,31 @@
 import { expect, it } from "@effect/vitest";
+import { DEFAULT_KEEP, type AccountPoolBook } from "@t3tools/contracts/accountPools";
 import {
-  AccountKey,
-  AccountPoolKey,
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  threadAccountChoice,
+  type ThreadAccountMode,
+} from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import type { AuthClientSession } from "@t3tools/contracts/auth";
+import {
   AuthSessionId,
   CommandId,
-  OrchestratorMcpCreateThreadsResult,
-  OrchestratorMcpDelegateTaskResult,
-  OrchestratorMcpThreadFreshHandoffResult,
-  ProviderDriverKind,
-  type ServerProvider,
-  type AuthClientSession,
-  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-  DEFAULT_KEEP,
   EnvironmentId,
   EventId,
   MessageId,
-  type ModelSelection,
   type ProjectId,
-  type AccountPoolBook,
-  type OrchestrationV2ThreadProjection,
-  ProviderInstanceId,
   RunId,
-  threadAccountChoice,
-  type ThreadAccountMode,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
+import {
+  OrchestratorMcpCreateThreadsResult,
+  OrchestratorMcpDelegateTaskResult,
+  OrchestratorMcpThreadFreshHandoffResult,
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Schema from "effect/Schema";

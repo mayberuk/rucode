@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { AccountSwitchRecord, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { AccountSwitchRecord } from "@t3tools/contracts/accountSwitching";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { useMessages } from "gt-react-native";
 import { Pressable, View, type ColorValue } from "react-native";

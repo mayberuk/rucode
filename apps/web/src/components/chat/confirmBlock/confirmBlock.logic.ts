@@ -1,10 +1,10 @@
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import {
   QUESTION_TEXT_MAX_CHARS,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
-  type RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { parseClosingQuestions, type ClosingQuestion } from "@t3tools/shared/closingQuestions";
 

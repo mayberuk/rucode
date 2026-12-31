@@ -2,10 +2,9 @@ import {
   EnvironmentId,
   ProjectId,
   RuntimeRequestId,
-  SlackChannelId,
-  SlackTs,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { SlackChannelId, SlackTs } from "@t3tools/contracts/slack";
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { beforeEach, expect, it } from "vite-plus/test";
 

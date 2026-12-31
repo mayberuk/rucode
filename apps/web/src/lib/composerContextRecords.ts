@@ -2,6 +2,8 @@ import {
   capitalizeTerm,
   sourceControlClients,
 } from "@t3tools/client-runtime/source-control-clients";
+import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatFileAttachment, ChatImageAttachment } from "@t3tools/contracts/chatAttachment";
 import {
   COMPOSER_CONTEXT_ELEMENT_STYLES_MAX_CHARS,
   COMPOSER_CONTEXT_PREVIEW_COMMENT_MAX_CHARS,
@@ -12,31 +14,23 @@ import {
   COMPOSER_CONTEXT_SHORT_STRING_MAX_CHARS,
   COMPOSER_CONTEXT_TERMINAL_TEXT_MAX_CHARS,
   SlackPermalink,
-  slackConversationKey,
-} from "@t3tools/contracts";
-import type {
-  ChatFileAttachment,
-  ChatImageAttachment,
-  ComposerContextId,
-  ComposerContextRecord,
-  EnvironmentContextRecord,
-  EnvironmentId,
-  FileContextRecord,
-  ImageContextRecord,
-  KnownComposerContextRecord,
-  MessageId,
-  OrchestrationMessageContext,
-  PreviewAnnotationContextRecord,
-  PreviewAnnotationPayload,
-  ResponseContextRecord,
-  ReviewCommentContextRecord,
-  SlackContextRecord,
-  SlackConversationRef,
-  TerminalContextRecord,
-  ThreadContextRecord,
-  ThreadId,
-  UnknownContextRecord,
-} from "@t3tools/contracts";
+  type ComposerContextId,
+  type ComposerContextRecord,
+  type EnvironmentContextRecord,
+  type FileContextRecord,
+  type ImageContextRecord,
+  type KnownComposerContextRecord,
+  type OrchestrationMessageContext,
+  type PreviewAnnotationContextRecord,
+  type ResponseContextRecord,
+  type ReviewCommentContextRecord,
+  type SlackContextRecord,
+  type TerminalContextRecord,
+  type ThreadContextRecord,
+  type UnknownContextRecord,
+} from "@t3tools/contracts/composerContext";
+import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+import { slackConversationKey, type SlackConversationRef } from "@t3tools/contracts/slack";
 import * as Schema from "effect/Schema";
 import { mSource, msg, plural as gtPlural, part, select } from "gt-react";
 import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLegacy";

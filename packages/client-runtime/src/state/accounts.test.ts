@@ -4,14 +4,13 @@ import {
   AccountKey,
   AccountPoolKey,
   AccountRegistryError,
-  AuthProvidersManageScope,
-  EnvironmentId,
-  ProviderInstanceId,
-  WS_METHODS,
   type AccountRegistryEntry,
   type AccountRegistrySnapshot,
-  type AuthSessionState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { AuthProvidersManageScope, type AuthSessionState } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

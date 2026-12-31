@@ -1,9 +1,6 @@
-import type {
-  AccountKey,
-  EnvironmentId,
-  UsageAccountReading,
-  UsageActivityResult,
-} from "@t3tools/contracts";
+import type { AccountKey } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageAccountReading, UsageActivityResult } from "@t3tools/contracts/usageLedger";
 import { formatPercent, formatUsd } from "@t3tools/shared/usageFormat";
 import { T, part, plural, useGT, useLocale } from "gt-react";
 import { ChevronDownIcon, ChevronUpIcon, MessageSquareIcon } from "lucide-react";

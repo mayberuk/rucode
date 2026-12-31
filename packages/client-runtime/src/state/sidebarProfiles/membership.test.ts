@@ -1,9 +1,6 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-  type SidebarProfile,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { SidebarProfile } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import { presentThreadShell } from "../models.ts";

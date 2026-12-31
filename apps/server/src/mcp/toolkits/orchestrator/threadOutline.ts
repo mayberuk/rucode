@@ -1,4 +1,4 @@
-import type { OrchestratorMcpThreadOutline } from "@t3tools/contracts";
+import type { OrchestratorMcpThreadOutline } from "@t3tools/contracts/orchestratorMcp";
 
 import type {
   ProjectionTimelineOutline,

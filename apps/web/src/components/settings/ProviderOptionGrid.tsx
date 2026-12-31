@@ -1,5 +1,5 @@
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ProviderClientDefinition } from "@t3tools/provider-core/client";
 import { CheckIcon } from "lucide-react";
 

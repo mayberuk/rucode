@@ -1,5 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
-import { EnvironmentId, ThreadId, type ProjectSearchEntriesResult } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectSearchEntriesResult } from "@t3tools/contracts/project";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

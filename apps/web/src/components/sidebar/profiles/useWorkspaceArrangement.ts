@@ -24,15 +24,11 @@ import {
   splitThreadListThreads,
 } from "@t3tools/client-runtime/state/thread-list";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import {
-  AuthOrchestrationOperateScope,
-  type ContextMenuItem,
-  type CoordinatorThreadRecord,
-  type EnvironmentId,
-  type LocalApi,
-  type SidebarProfile,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
+import type { ContextMenuItem, LocalApi } from "@t3tools/contracts/ipc";
+import type { SidebarProfile } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";

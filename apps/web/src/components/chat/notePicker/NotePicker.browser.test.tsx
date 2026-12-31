@@ -6,18 +6,17 @@ import {
   ConnectionBlockedError,
 } from "@t3tools/client-runtime/connection";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   IssueOperationError,
   IssueTrackerKind,
-  ProjectId,
-  WS_METHODS,
   type IssueDetail,
   type IssueListEntry,
   type IssueListInput,
   type IssueListResult,
-  type ServerConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";

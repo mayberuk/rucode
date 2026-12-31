@@ -1,15 +1,15 @@
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import {
   AuthProvidersManageScope,
-  type EnvironmentId,
-  type ProjectId,
-  type ProjectSettingsOverrides,
-  type ProviderInstanceConfig,
-  type ProviderInstanceId,
   sessionGrantsScope,
-  type ServerSettings,
   type SessionGrantInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ProviderInstanceConfig,
+  ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import type { ProjectSettingsOverrides, ServerSettings } from "@t3tools/contracts/settings";
 
 export interface ProviderEnvironmentOptionLike {
   readonly environmentId: EnvironmentId;

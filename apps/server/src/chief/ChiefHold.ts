@@ -1,3 +1,4 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefError,
   chiefTellKey,
@@ -5,11 +6,9 @@ import {
   type ChiefHold,
   ChiefMailReport,
   CHIEF_RIDE_MESSAGES,
-  type EnvironmentId,
   isQuiet,
-  OrchestratorMcpThreadReadResult,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
+import { OrchestratorMcpThreadReadResult } from "@t3tools/contracts/orchestratorMcp";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { renderMail, renderMails } from "@t3tools/shared/chief/mail";
 import * as Clock from "effect/Clock";

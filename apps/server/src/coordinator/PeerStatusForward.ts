@@ -1,3 +1,4 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type CoordinatorError,
   type CoordinatorPullRequest,
@@ -9,8 +10,7 @@ import {
   type ReportStatusParameters,
   type ReportStatusResult,
   StageValue,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

@@ -1,14 +1,16 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   ChiefCard,
   ChiefCoordinatorSummary,
   ChiefSnapshot,
   ChiefWorkSummary,
+} from "@t3tools/contracts/chief";
+import type {
   CoordinatorDirectoryResult,
   CoordinatorSnapshot,
   CoordinatorThreadRecord,
-  EnvironmentId,
   RemoteThread,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { isRunFinished } from "@t3tools/shared/coordinator";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 

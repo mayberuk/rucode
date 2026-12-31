@@ -22,7 +22,7 @@ import {
   SlackTs,
   SlackUserId,
   slackWebUrl,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -1,20 +1,22 @@
+import { AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationReadScope,
-  type CoordinatorSnapshot,
   EnvironmentId,
   MessageId,
-  QuestionInboxError,
   RuntimeRequestId,
   ThreadId,
-  WS_METHODS,
-  type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import {
+  QuestionInboxError,
   type QuestionAnswerInput,
   type QuestionIdInput,
   type QuestionInboxItem,
   type QuestionInboxState,
   type ReadyThreadInput,
   type ReadyToTryItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/questionInbox";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { recordServerClock } from "@t3tools/client-runtime/clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

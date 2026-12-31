@@ -1,12 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import {
-  CoordinatorError,
-  EnvironmentId,
-  MessageId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";

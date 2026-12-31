@@ -1,11 +1,5 @@
-import {
-  NodeId,
-  type PlanCheckState,
-  type PlanEstimate,
-  PlanId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { NodeId, PlanId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PlanCheckState, PlanEstimate } from "@t3tools/contracts/planCheck";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

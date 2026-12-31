@@ -1,11 +1,11 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   applySlackStreamEvent,
   SLACK_LIST_STALE_MS,
   slackUnseenCount,
-  WS_METHODS,
-  type EnvironmentId,
   type SlackActivityState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Stream from "effect/Stream";

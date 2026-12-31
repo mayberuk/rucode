@@ -1,17 +1,13 @@
 import {
-  AccountKey,
-  AccountPoolKey,
   AccountSwitchingError,
   type AccountSwitchListInput,
-  AuthOrchestrationReadScope,
-  EnvironmentAuthorizationError,
   type AccountSwitchRecord,
-  EnvironmentId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import { AuthOrchestrationReadScope, EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

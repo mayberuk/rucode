@@ -1,5 +1,5 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   PluginCardError,
   PluginCardId,
   type PluginBoardEdit,
@@ -13,7 +13,7 @@ import {
   type PluginInitiativePart,
   type PluginInitiativePhase,
   type PluginInitiativeWave,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { describe, expect, it } from "vite-plus/test";
 
 import { boardSearchFromUrl } from "../boardSearch";

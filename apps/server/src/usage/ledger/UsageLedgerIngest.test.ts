@@ -10,14 +10,16 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   AccountKey,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type AccountRegistrySnapshot,
   type AccountSignIn,
   type AccountSignInStatus,
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  ProviderDriverKind,
+  ProviderInstanceId,
   type ProviderUsageAccess,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import { MuseUsageHome } from "@t3tools/provider-muse/server";

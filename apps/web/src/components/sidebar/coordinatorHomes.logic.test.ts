@@ -1,9 +1,5 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type CoordinatorProfile,
-  type CoordinatorSnapshot,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorProfile, CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { CoordinatorFeed } from "../coordinator/coordinatorView.logic";

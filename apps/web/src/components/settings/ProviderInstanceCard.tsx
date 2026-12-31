@@ -19,20 +19,22 @@ import * as Arr from "effect/Array";
 import * as Result from "effect/Result";
 import { Fragment, useState, type ReactElement, type ReactNode } from "react";
 import { T, useGT, useMessages, Var } from "gt-react";
+import type { AcpRegistryUrlAuthAction } from "@t3tools/contracts/acpRegistry";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { isManagedDriverAllowed } from "@t3tools/contracts/managedPolicy";
 import {
   isProviderDriverKind,
-  resolveProviderInstanceEnabled,
   type ProviderInstanceConfig,
   type ProviderInstanceEnvironmentVariable,
   type ProviderInstanceId,
-  type AcpRegistryUrlAuthAction,
-  type EnvironmentId,
-  type ProjectId,
   type ProviderDriverKind,
-  type SecretReference,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import type { SecretReference } from "@t3tools/contracts/secretReference";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
+import {
+  resolveProviderInstanceEnabled,
+  disallowedProviderMessage,
+} from "@t3tools/contracts/settings";
 
 import {
   type CustomModelDefinition,
@@ -51,7 +53,6 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Switch } from "../ui/switch";
 import { ManagedControl, ManagedNotice } from "../ManagedPolicy";
 import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
-import { disallowedProviderMessage, isManagedDriverAllowed } from "@t3tools/contracts";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import type {
   ProviderClientDefinition,

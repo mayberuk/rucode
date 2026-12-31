@@ -1,23 +1,21 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import type { AccountPoolKey, AccountProvider } from "@t3tools/contracts/accounts";
+import { type EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  type AccountPoolKey,
-  type AccountProvider,
   ClientSettingsSchema,
   DEFAULT_SERVER_SETTINGS,
   type ClientSettingsPatch,
-  type EnvironmentId,
   globalIdleCompaction,
   idleCompactionPatch,
   isNullableProjectSettingsOverride,
   readsIdleCompactionModes,
   PROJECT_SCOPED_SERVER_SETTING_KEYS,
-  ProjectId,
   type ProjectScopedServerSettingKey,
   type ProjectSettingsOverrides,
   ServerSettings,
-  type T3ProjectFile,
   type ServerSettingsPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import type { T3ProjectFile } from "@t3tools/contracts/t3ProjectFile";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { isSettingsConfigPending } from "@t3tools/client-runtime/state/shared-settings";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";

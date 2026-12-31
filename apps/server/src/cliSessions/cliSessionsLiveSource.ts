@@ -1,4 +1,4 @@
-import type { PluginLiveCliSession } from "@t3tools/contracts";
+import type { PluginLiveCliSession } from "@t3tools/contracts/cliSessions";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";

@@ -71,25 +71,27 @@ import {
 } from "../../session-logic";
 import { type ChatMessage, type ProposedPlan, type TurnDiffSummary } from "../../types";
 import {
-  idleCompactionOf,
-  isCompactionCommandMessage,
-  isOrchestrationV2WorkActive,
-  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type MessageId,
-  type ChiefWakeClass,
-  type OrchestrationV2IdleCompaction,
-  type OrchestrationV2OpenQuestion,
-  type OrchestrationV2ThreadReference,
-  type WorktreeSetupSnapshot,
-  type OrchestrationV2ProjectedTurnItem,
-  type PluginCard,
   type RunAttemptId,
   type RuntimeRequestId,
   RunId,
   type ThreadId,
   type TurnItemId,
-} from "@t3tools/contracts";
-import { isCoordinatorWakeMessageId } from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ChiefWakeClass } from "@t3tools/contracts/chief";
+import { isCoordinatorWakeMessageId } from "@t3tools/contracts/coordinator";
+import {
+  idleCompactionOf,
+  isCompactionCommandMessage,
+  isOrchestrationV2WorkActive,
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+  type OrchestrationV2IdleCompaction,
+  type OrchestrationV2OpenQuestion,
+  type OrchestrationV2ThreadReference,
+  type OrchestrationV2ProjectedTurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type { PluginCard } from "@t3tools/contracts/pluginCards";
+import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
 import type { ToolCallVisibility } from "@t3tools/contracts/settings";

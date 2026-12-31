@@ -1,4 +1,5 @@
-import { SlackUserId, WS_METHODS, WsRpcGroup } from "@t3tools/contracts";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import { SlackUserId } from "@t3tools/contracts/slack";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

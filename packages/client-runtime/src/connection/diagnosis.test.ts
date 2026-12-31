@@ -1,4 +1,5 @@
-import { EnvironmentAuthInvalidError, EnvironmentScopeRequiredError } from "@t3tools/contracts";
+import { EnvironmentScopeRequiredError } from "@t3tools/contracts/environmentConnectHttp";
+import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import {
   RelayEnvironmentEndpointUnavailableError,
   type RelayProtectedError,

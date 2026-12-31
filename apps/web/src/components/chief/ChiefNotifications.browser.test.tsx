@@ -1,13 +1,8 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  WS_METHODS,
-  type ChiefCard,
-  type ChiefSnapshot,
-  type DesktopNoticeEvent,
-  type DesktopNoticeInput,
-  type QuestionInboxState,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
+import type { DesktopNoticeEvent, DesktopNoticeInput } from "@t3tools/contracts/ipc";
+import type { QuestionInboxState } from "@t3tools/contracts/questionInbox";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";

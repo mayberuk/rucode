@@ -1,15 +1,9 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  EnvironmentId,
-  IssueTrackerKind,
-  MessageId,
-  ProjectId,
-  ThreadId,
-  type ComposerContextRecord,
-  type ScopedThreadRef,
-  type ThreadIssueLink,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { IssueTrackerKind, type ThreadIssueLink } from "@t3tools/contracts/issue";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import { AtomRegistry } from "effect/reactivity";

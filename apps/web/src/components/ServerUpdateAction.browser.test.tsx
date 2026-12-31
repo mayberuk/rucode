@@ -3,12 +3,9 @@ import {
   type ServerUpdateState,
   serverUpdateStateAtom,
 } from "@t3tools/client-runtime/state/server";
-import {
-  AuthSessionState,
-  type EnvironmentId,
-  ServerSelfUpdateError,
-  ThreadId,
-} from "@t3tools/contracts";
+import { AuthSessionState } from "@t3tools/contracts/auth";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ServerSelfUpdateError } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";

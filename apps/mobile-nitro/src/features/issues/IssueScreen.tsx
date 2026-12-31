@@ -11,7 +11,7 @@ import type {
   IssueEventReference,
   IssueReaction,
   IssueState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 import { AsyncResult } from "effect/reactivity";
 import { msg, plural, part } from "gt-i18n";
 import { createContext, useContext, useEffect, useMemo, useState } from "react";

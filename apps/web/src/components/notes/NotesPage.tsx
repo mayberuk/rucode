@@ -5,14 +5,8 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  Note,
-  NoteAuthorFilter,
-  NoteSource,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { Note, NoteAuthorFilter, NoteSource } from "@t3tools/contracts/note";
 import type { NoteTab } from "@t3tools/shared/noteList";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { useBlocker, useNavigate, useRouter, useSearch } from "@tanstack/react-router";

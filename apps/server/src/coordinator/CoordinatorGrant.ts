@@ -1,20 +1,18 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Ids come from node:crypto's synchronous randomUUID, and the OS temp root from node:os.
+import type { EnvironmentId, IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorError,
   GrantEntryId,
   CreationId,
   type Creation,
   type CreationTarget,
-  type EnvironmentId,
   type GrantAction,
   type GrantEntry,
   type GrantFacts,
   type GrantRequest,
   type GrantVerdict,
-  type IsoDateTime,
   PeerRestartStatus,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { evaluateGrant, normalizePath } from "@t3tools/shared/coordinator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";

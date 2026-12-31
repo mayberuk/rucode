@@ -1,10 +1,10 @@
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { TextGenerationError } from "@t3tools/contracts/git";
 import {
   ProjectActionsSuggestError,
   type ProjectActionsSuggestInput,
   type ProjectActionsSuggestResult,
-  type ProjectId,
-  TextGenerationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectActions";
 import { resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";

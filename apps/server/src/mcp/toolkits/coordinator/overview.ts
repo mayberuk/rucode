@@ -1,16 +1,16 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorError,
   OVERVIEW_MAX_CHARACTERS,
   OverviewPart,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
-  type LoginReading,
   type OverviewDetail,
   type OverviewParameters,
   type OverviewSummary,
-  type ThreadId,
   type UnstartedPart,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { LoginReading } from "@t3tools/contracts/promises";
 
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

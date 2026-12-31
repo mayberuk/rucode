@@ -1,10 +1,10 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   SlackError,
-  type EnvironmentId,
   type SlackConversationList,
   type SlackListTab,
   type SlackRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import { useGT, part, plural } from "gt-react";
 import * as Schema from "effect/Schema";
 import { InboxIcon, SearchIcon, XIcon } from "lucide-react";

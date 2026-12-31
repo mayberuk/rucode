@@ -1,19 +1,19 @@
 import {
-  ClaudeSettings,
   CommandId,
-  DEFAULT_MODEL,
-  DEFAULT_MODEL_BY_PROVIDER,
-  DEFAULT_RUNTIME_MODE,
-  defaultInstanceIdForDriver,
   EventId,
-  isRuntimeModeAbove,
   type MessageId,
-  type OrchestrationV2AppThread,
-  type PluginLiveCliSession,
-  ProviderDriverKind,
   type ProviderSessionId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { PluginLiveCliSession } from "@t3tools/contracts/cliSessions";
+import { DEFAULT_MODEL, DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import {
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+} from "@t3tools/contracts/providerInstance";
+import { DEFAULT_RUNTIME_MODE, isRuntimeModeAbove } from "@t3tools/contracts/providerPolicy";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import { type DrainableWorker, makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSelectableModel } from "@t3tools/shared/model";

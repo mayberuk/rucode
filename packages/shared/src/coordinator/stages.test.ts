@@ -1,13 +1,12 @@
 // oxlint-disable effecttsgo/global-date -- Tests build the Date values the pure rules take as their clock.
-import {
-  type CoordinatorStage,
-  type CoordinatorThreadRecord,
-  type DispatchRunView,
-  type Fact,
-  ProjectId,
-  type StageValue,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorStage,
+  CoordinatorThreadRecord,
+  DispatchRunView,
+  Fact,
+  StageValue,
+} from "@t3tools/contracts/coordinator";
 import { describe, expect, it } from "vite-plus/test";
 
 import { isRunFinished } from "./runs.ts";

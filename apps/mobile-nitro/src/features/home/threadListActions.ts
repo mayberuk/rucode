@@ -13,7 +13,7 @@ import { canSnooze, resolveCustomSnooze } from "@t3tools/client-runtime/state/th
 import { dismissibleQuestionsThrough } from "@t3tools/client-runtime/state/threads";
 import { pinOrderKeyBetween } from "@t3tools/client-runtime/state/thread-sort";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
-import { AuthOrchestrationOperateScope } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { msg, part, plural } from "gt-i18n";

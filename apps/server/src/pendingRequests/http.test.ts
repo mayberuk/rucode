@@ -6,15 +6,16 @@ import {
   AuthOrchestrationReadScope,
   AuthRequestsAnswerScope,
   AuthStandardClientScopes,
-  EnvironmentHttpApi,
+  type AuthEnvironmentScope,
+} from "@t3tools/contracts/auth";
+import { RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import {
   PendingInboxAlreadyAnsweredError,
   PendingInboxNotAnswerableError,
   PendingInboxNotFoundError,
-  RuntimeRequestId,
-  ThreadId,
-  type AuthEnvironmentScope,
   type PendingInboxAnswer,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pendingRequestInbox";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

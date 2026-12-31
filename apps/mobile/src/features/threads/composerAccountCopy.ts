@@ -1,13 +1,8 @@
 import { accountSwitchView } from "@t3tools/client-runtime/state/account-glance";
-import {
-  AccountPoolKey,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  type AccountKey,
-  type AccountSwitchRecord,
-  type ThreadAccountMode,
-} from "@t3tools/contracts";
+import type { AccountSwitchRecord, ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
+import { AccountPoolKey, type AccountKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import type { ThreadAccountChipData } from "@t3tools/shared/accountSwitching";
 import * as DateTime from "effect/DateTime";

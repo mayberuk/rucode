@@ -1,13 +1,12 @@
+import { MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefCard,
   ChiefError,
   ChiefReadyToTryResult,
-  MessageId,
   type ChiefAnswerInput,
   type ChiefCardAnswer,
   type ChiefWorkRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
 import { movedDeadline } from "@t3tools/shared/chief/cardTimes";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

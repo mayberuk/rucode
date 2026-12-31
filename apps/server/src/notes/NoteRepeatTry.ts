@@ -2,11 +2,11 @@
 import {
   CommandId,
   MessageId,
-  NoteError,
   type ProjectId,
   type RunId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { NoteError } from "@t3tools/contracts/note";
 import { delimiterAbsentFrom } from "@t3tools/provider-core/server/textGenerationPrompts";
 import { limitSection } from "@t3tools/provider-core/server/textGenerationUtils";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";

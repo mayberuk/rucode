@@ -1,5 +1,5 @@
-import type { EnvironmentId, SlackConnectionStatus } from "@t3tools/contracts";
-import { SLACK_DEFAULT_COMMAND } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type SlackConnectionStatus, SLACK_DEFAULT_COMMAND } from "@t3tools/contracts/slack";
 import { useGT } from "gt-react";
 import { useState } from "react";
 

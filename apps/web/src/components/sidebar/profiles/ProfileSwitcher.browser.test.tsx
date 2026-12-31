@@ -1,12 +1,12 @@
 import "~/index.css";
 
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
   type SidebarProfile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";

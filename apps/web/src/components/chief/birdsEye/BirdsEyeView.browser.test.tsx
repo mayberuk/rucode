@@ -1,12 +1,8 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  EnvironmentId,
-  ThreadId,
-  WS_METHODS,
-  type ChiefCard,
-  type ChiefSnapshot,
-  type CoordinatorSnapshot,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";

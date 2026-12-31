@@ -1,14 +1,13 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { combineQuestionInboxes } from "@t3tools/client-runtime/state/question-inbox-view";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   QuestionInboxError,
-  type EnvironmentId,
   type InstalledCopy,
   type QuestionInboxItem,
   type QuestionInboxState,
   type ReadyToTryItem,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/questionInbox";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import * as Schema from "effect/Schema";

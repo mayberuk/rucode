@@ -1,9 +1,5 @@
-import type {
-  AgentReport,
-  ChiefHeldMessage,
-  ChiefMailReport,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { AgentReport, ChiefHeldMessage, ChiefMailReport } from "@t3tools/contracts/chief";
 import {
   COORDINATOR_CONTEXT_MAX_BYTES,
   byteLength,

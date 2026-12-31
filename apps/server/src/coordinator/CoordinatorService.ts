@@ -1,8 +1,12 @@
 import {
-  CoordinatorError,
   CommandId,
   MessageId,
-  DEFAULT_RUNTIME_MODE,
+  type IsoDateTime,
+  ThreadId,
+  type EnvironmentId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  CoordinatorError,
   type CoordinatorCreateInput,
   type CoordinatorUpdateInput,
   type CoordinatorDirectoryResult,
@@ -24,7 +28,6 @@ import {
   type GrantEntry,
   type GrantEntryId,
   type HostView,
-  type IsoDateTime,
   type ModelMix,
   type OverseenLink,
   type OverseenReason,
@@ -38,8 +41,6 @@ import {
   type StandingOrder,
   type StandingOrderId,
   type StandingOrderResult,
-  isOrchestrationV2WorkActive,
-  ThreadId,
   type TurnContext,
   type WakeDigest,
   type WatchId,
@@ -49,10 +50,11 @@ import {
   StageValue,
   type RemoteThread,
   type RemoteOversight,
-  type EnvironmentId,
   type PeerReportResult,
   REMOTE_THREAD_PULL_REQUESTS_MAX,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import { isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
+import { DEFAULT_RUNTIME_MODE } from "@t3tools/contracts/providerPolicy";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import {
   COORDINATOR_ROLE_INSTRUCTIONS,

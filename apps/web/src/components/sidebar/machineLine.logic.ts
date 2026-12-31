@@ -1,9 +1,9 @@
 import type {
   CoordinatorSnapshot,
   CoordinatorSource,
-  HostResourcesSnapshot,
   HostView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
 import { readFact } from "@t3tools/shared/coordinator";
 import * as Option from "effect/Option";
 import type { AsyncResult } from "effect/reactivity";

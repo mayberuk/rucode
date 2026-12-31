@@ -1,4 +1,5 @@
-import { CoordinatorCallId, MessageId, RunId } from "@t3tools/contracts";
+import { MessageId, RunId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorCallId } from "@t3tools/contracts/coordinator";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

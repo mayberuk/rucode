@@ -1,4 +1,5 @@
-import type { CoordinatorProfile, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorProfile } from "@t3tools/contracts/coordinator";
 
 import type { CoordinatorFeed } from "../coordinator/coordinatorView.logic";
 

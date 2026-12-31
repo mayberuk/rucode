@@ -1,5 +1,6 @@
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, Iter8Intent, Iter8Note, Iter8Page } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { Iter8Intent, Iter8Note, Iter8Page } from "@t3tools/contracts/iter8";
 import { useGT } from "gt-react";
 import {
   CircleCheckIcon,

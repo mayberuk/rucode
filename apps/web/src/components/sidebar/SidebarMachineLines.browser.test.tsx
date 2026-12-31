@@ -1,14 +1,13 @@
 import "~/index.css";
 
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorSnapshot, HostView } from "@t3tools/contracts/coordinator";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import {
   CALM_HOST_PRESSURE,
-  EnvironmentId,
-  type CoordinatorSnapshot,
-  type EnvironmentMachineKind,
   type HostPressure,
   type HostResourcesSnapshot,
-  type HostView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";

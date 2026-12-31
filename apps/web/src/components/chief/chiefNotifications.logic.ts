@@ -1,13 +1,12 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   ChiefAnswerInput,
   ChiefAnswerReadyInput,
   ChiefCard,
   ChiefProfile,
-  DesktopNoticeEvent,
-  DesktopNoticeInput,
-  EnvironmentId,
-  ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
+import type { DesktopNoticeEvent, DesktopNoticeInput } from "@t3tools/contracts/ipc";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { matchAnswer } from "@t3tools/shared/chief/answerMatch";
 import { msg } from "gt-react";
 

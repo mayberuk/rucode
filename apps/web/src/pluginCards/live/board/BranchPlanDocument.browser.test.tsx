@@ -1,4 +1,5 @@
-import { EnvironmentId, type PluginInitiativePhase } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PluginInitiativePhase } from "@t3tools/contracts/pluginCards";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

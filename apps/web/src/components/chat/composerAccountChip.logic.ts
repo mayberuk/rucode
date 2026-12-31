@@ -1,11 +1,7 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/models";
-import {
-  isCompactionCommandMessage,
-  type AccountColor,
-  type AccountIconName,
-  type AccountKey,
-  type ThreadAccountMode,
-} from "@t3tools/contracts";
+import type { ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
+import type { AccountColor, AccountIconName, AccountKey } from "@t3tools/contracts/accounts";
+import { isCompactionCommandMessage } from "@t3tools/contracts/orchestrationV2";
 import {
   expectedTurnMinutes,
   threadAccountChipData,

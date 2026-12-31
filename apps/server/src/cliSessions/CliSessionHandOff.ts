@@ -1,14 +1,13 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  ClaudeSettings,
   type CliSessionContinueInput,
   type CliSessionContinueResult,
   CliSessionError,
   type CliSessionTakeOverInput,
-  type OrchestrationV2ProviderThread,
-  type ProviderInstanceId,
-  ProviderDriverKind,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/cliSessions";
+import type { OrchestrationV2ProviderThread } from "@t3tools/contracts/orchestrationV2";
+import { type ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -2,13 +2,12 @@ import "~/index.css";
 
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
 import type { ThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
   type SidebarProfile,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";

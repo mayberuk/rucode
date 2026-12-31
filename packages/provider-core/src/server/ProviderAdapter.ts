@@ -1,16 +1,25 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- reuse keys need a synchronous SHA-256; Crypto.digest is effectful.
 import * as NodeCrypto from "node:crypto";
 
-import type { OrchestrationV2HistoricalMessage } from "@t3tools/contracts";
+import type { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import {
-  type AccountKey,
-  type AccountPoolKey,
-  type AgentFeedbackMode,
-  ChatAttachment,
   CheckpointId,
   MessageId,
-  ModelSelection,
   NodeId,
+  PositiveInt,
+  ProviderSessionId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RuntimeRequestId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  type OrchestrationV2HistoricalMessage,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
@@ -25,24 +34,17 @@ import {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderMcpSignInError } from "@t3tools/contracts/provider";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
   ProviderApprovalDecision,
   ProviderInteractionMode,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderMcpSignInError,
-  PositiveInt,
   ProviderUserInputAnswers,
-  ProviderSessionId,
-  ProviderThreadId,
-  ProviderTurnId,
   RuntimeMode,
-  RuntimeRequestId,
-  RunAttemptId,
-  RunId,
-  type ServerProviderAuth,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
+import type { ServerProviderAuth } from "@t3tools/contracts/server";
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Redacted from "effect/Redacted";

@@ -1,12 +1,11 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthOrchestrationOperateScope,
-  EnvironmentId,
   JarvisError,
-  ThreadId,
   type JarvisStartTodayResult,
   type JarvisStatus,
   type JarvisToday,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/jarvis";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

@@ -1,4 +1,9 @@
-import type { NoteAuthorFilter, NoteComesBack, NoteSource, NoteStatus } from "@t3tools/contracts";
+import type {
+  NoteAuthorFilter,
+  NoteComesBack,
+  NoteSource,
+  NoteStatus,
+} from "@t3tools/contracts/note";
 
 export interface NoteListFields {
   readonly key: string;

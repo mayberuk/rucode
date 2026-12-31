@@ -1,20 +1,16 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
+import { EnvironmentId, RunAttemptId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefError,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunAttemptId,
-  RunId,
-  ThreadId,
   type ChiefCard,
   type ChiefComingUp,
   type ChiefMemory,
-  type OrchestrationV2ThreadShell,
-  type PromiseMode,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import type { PromiseMode } from "@t3tools/contracts/promises";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   COORDINATOR_CONTEXT_MAX_BYTES,
   byteLength,

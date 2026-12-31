@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { KeyRoundIcon } from "lucide-react";
 
 import type { ComposerBannerStackItem } from "../chat/ComposerBannerStack";

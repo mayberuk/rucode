@@ -1,10 +1,10 @@
 import {
   AccountSwitchListInput,
-  WS_METHODS,
   type AccountSwitchList,
   type AccountSwitchRecord,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { mergeSwitchLists, SWITCH_LOG_RETENTION_DAYS } from "@t3tools/shared/accountSwitching";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

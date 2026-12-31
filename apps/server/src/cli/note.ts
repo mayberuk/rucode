@@ -1,4 +1,5 @@
-import { EnvironmentId, Note, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { Note } from "@t3tools/contracts/note";
 import { isGeneratedNoteKey } from "@t3tools/issue-tracker-notes/server/driver";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";

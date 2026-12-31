@@ -3,14 +3,14 @@ import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environ
 import {
   IssueOperationError,
   IssueTrackerKind,
-  ProviderDriverKind,
-  WS_METHODS,
   type IssueListEntry,
   type IssueListInput,
   type IssueListResult,
-  type ProjectSearchEntriesInput,
-  type ServerConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
+import type { ProjectSearchEntriesInput } from "@t3tools/contracts/project";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

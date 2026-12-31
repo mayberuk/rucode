@@ -1,21 +1,17 @@
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CHIEF_RIDE_LIMIT,
   CHIEF_SNAPSHOT_WAKE_LIMIT,
   ChiefError,
   ChiefSnapshot,
-  CommandId,
-  type CoordinatorError,
-  CoordinatorDirectoryResult,
-  DEFAULT_RUNTIME_MODE,
-  MessageId,
-  ThreadId,
-  listRunsOn,
-  promiseModeOf,
   type ChiefCard,
   type ChiefCreateInput,
   type ChiefProfile,
   type ChiefUpdateInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
+import { type CoordinatorError, CoordinatorDirectoryResult } from "@t3tools/contracts/coordinator";
+import { listRunsOn, promiseModeOf } from "@t3tools/contracts/promises";
+import { DEFAULT_RUNTIME_MODE } from "@t3tools/contracts/providerPolicy";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

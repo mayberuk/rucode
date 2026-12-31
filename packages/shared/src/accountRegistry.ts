@@ -10,10 +10,10 @@ import {
   type AccountRegistrySnapshot,
   type AccountScope,
   type AccountSignIn,
-  type EnvironmentId,
   type MachineAccountScope,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 
 export const ACCOUNT_COLORS: readonly AccountColor[] = [

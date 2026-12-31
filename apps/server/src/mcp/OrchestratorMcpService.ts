@@ -1,21 +1,23 @@
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 
+import type { PoolBookPool } from "@t3tools/contracts/accountPools";
+import type { ThreadPoolChoice } from "@t3tools/contracts/accountSwitching";
+import type { AccountKey } from "@t3tools/contracts/accounts";
 import {
   AuthSessionId,
   CommandId,
-  type AccountKey,
-  type PoolBookPool,
-  type ThreadPoolChoice,
-  ProviderDriverKind,
   type RunId,
-  idleCompactionOf,
-  isProviderAvailable,
   MessageId,
-  type ModelSelection,
   NodeId,
-  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   TurnItemId,
+  type ProjectId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ProviderOptionDescriptor, ProviderOptionSelection } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  idleCompactionOf,
   type OrchestrationV2ForceStopThreadResult,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
@@ -24,6 +26,12 @@ import {
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadLaunchWorkspaceStrategy,
   type OrchestrationV2TurnItem,
+  isOrchestrationV2WorkActive,
+  latestProviderTurnForAttempt,
+  liveQuestionRequestIds,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
   OrchestratorMcpFailure,
   type OrchestratorMcpCapabilitiesInput,
   type OrchestratorMcpCapabilitiesResult,
@@ -46,10 +54,8 @@ import {
   type OrchestratorMcpTarget,
   type OrchestratorMcpTaskCancelInput,
   type OrchestratorMcpTaskCancelResult,
-  type OrchestratorMcpTaskRole,
   type OrchestratorMcpUpdateScheduledTaskInput,
   type OrchestratorMcpListScheduledTasksInput,
-  type ProjectId,
   type OrchestratorMcpThreadDetail,
   type OrchestratorMcpThreadForceStopInput,
   type OrchestratorMcpThreadInterruptInput,
@@ -65,29 +71,36 @@ import {
   type OrchestratorMcpThreadTimelineItem,
   type OrchestratorMcpThreadWaitInput,
   type OrchestratorMcpThreadWaitResult,
+  orchestratorMcpModelRequired,
+  orchestratorMcpThreadMovedTo,
+  orchestratorMcpThreadReadOnly,
+} from "@t3tools/contracts/orchestratorMcp";
+import {
+  ProviderDriverKind,
+  type OrchestratorMcpTaskRole,
   ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import {
   type ProviderInteractionMode,
-  type ProviderOptionDescriptor,
-  type ProviderOptionSelection,
   ProviderRequestKind,
   type RuntimeMode,
+} from "@t3tools/contracts/providerPolicy";
+import {
   type ScheduledTask,
   type ScheduledTaskUpsertInput,
   scheduledTaskEffectiveSendMode,
   scheduledTaskThreadMode,
+} from "@t3tools/contracts/scheduledTask";
+import { SECRET_REQUEST_UNSAVED_NOTE } from "@t3tools/contracts/secretRequest";
+import {
+  isProviderAvailable,
   type ServerProvider,
   type ServerProviderModel,
-  ThreadId,
-  isOrchestrationV2WorkActive,
-  latestProviderTurnForAttempt,
-  orchestratorMcpModelRequired,
-  orchestratorMcpThreadMovedTo,
-  orchestratorMcpThreadReadOnly,
+} from "@t3tools/contracts/server";
+import {
   resolveProjectProviderInstanceEnabled,
   type ServerSettings as ServerSettingsValue,
-  liveQuestionRequestIds,
-  SECRET_REQUEST_UNSAVED_NOTE,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { poolResolver, primaryPools } from "@t3tools/shared/accountPoolBook";
 import {
   crossingAccepted,

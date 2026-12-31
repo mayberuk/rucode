@@ -1,10 +1,5 @@
-import {
-  SLACK_DEFAULT_COMMAND,
-  SlackError,
-  SlackUserId,
-  WS_METHODS,
-  type WsRpcGroup,
-} from "@t3tools/contracts";
+import { WS_METHODS, type WsRpcGroup } from "@t3tools/contracts/rpc";
+import { SLACK_DEFAULT_COMMAND, SlackError, SlackUserId } from "@t3tools/contracts/slack";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

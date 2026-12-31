@@ -25,14 +25,10 @@ import {
   type SourceControlHostCredentials,
   type SourceControlHostSettings,
 } from "@t3tools/client-runtime/source-control-clients";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type IssueTrackerConnection,
-  type IssueTrackerConnectionList,
-  type ProjectId,
-  type SourceControlSignInPrompt,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { IssueTrackerConnection, IssueTrackerConnectionList } from "@t3tools/contracts/issue";
+import type { SourceControlSignInPrompt } from "@t3tools/contracts/sourceControl";
 import * as Option from "effect/Option";
 import { AsyncResult, type Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";

@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type ChiefCard } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard } from "@t3tools/contracts/chief";
 import { describe, expect, it } from "vite-plus/test";
 
 import { birdsEyeSections, type BirdsEyeWork } from "./birdsEye.logic";

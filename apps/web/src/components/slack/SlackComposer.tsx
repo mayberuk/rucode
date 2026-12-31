@@ -1,11 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  SlackConversationRef,
-  SlackMessage,
-  SlackUserId,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SlackConversationRef, SlackMessage, SlackUserId } from "@t3tools/contracts/slack";
 import { useGT, part, plural } from "gt-react";
 import { ArrowUpIcon, CircleAlertIcon } from "lucide-react";
 import { useContext, useEffect, useState } from "react";

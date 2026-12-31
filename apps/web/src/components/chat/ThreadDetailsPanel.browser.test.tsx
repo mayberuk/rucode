@@ -1,28 +1,23 @@
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import { AuthSourceControlWriteScope, type AuthSessionState } from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorProfile } from "@t3tools/contracts/coordinator";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { VcsRef } from "@t3tools/contracts/git";
+import { ThreadIssueLink } from "@t3tools/contracts/issue";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import {
-  AccountKey,
-  AccountPoolKey,
-  AuthSourceControlWriteScope,
-  EnvironmentId,
   PluginCardError,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
-  UsageLimitSourceId,
-  type AuthSessionState,
-  type CoordinatorProfile,
-  type OrchestrationV2ThreadShell,
   type PluginLiveInitiative,
   type PluginLiveState,
-  type ScopedThreadRef,
-  type ServerProvider,
-  type ServerProviderUsageLimits,
-  ThreadIssueLink,
-  type ThreadPullRequestLink,
-  type VcsRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
+import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { collectProviderUsageLimits } from "@t3tools/shared/usageLimits";
 import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";

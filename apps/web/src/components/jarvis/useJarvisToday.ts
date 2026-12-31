@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { jarvisTodayAtomFamily } from "../../rpc/jarvis";
 import { usePrimaryEnvironmentId } from "../../state/environments";

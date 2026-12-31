@@ -1,4 +1,5 @@
-import { PluginCardError, type ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PluginCardError } from "@t3tools/contracts/pluginCards";
 import * as Cache from "effect/Cache";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";

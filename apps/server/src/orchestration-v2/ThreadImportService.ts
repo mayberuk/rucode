@@ -1,24 +1,24 @@
+import { CommandId, EventId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
 import {
-  CommandId,
-  EventId,
-  isRuntimeModeAbove,
   linkOriginIsFenced,
-  MessageId,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  threadMoveMessageId,
   type OrchestrationV2AppThread,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2LinkOrigin,
   type OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  threadMoveMessageId,
   type OrchestratorMcpImportedMessage,
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadImportInput,
   type OrchestratorMcpThreadImportResult,
+} from "@t3tools/contracts/orchestratorMcp";
+import {
+  isRuntimeModeAbove,
   type ProviderInteractionMode,
-  ProjectId,
   type RuntimeMode,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";

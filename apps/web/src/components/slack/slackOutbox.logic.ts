@@ -1,14 +1,14 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   compareSlackTs,
   slackConversationKey,
   SlackTs,
-  type EnvironmentId,
   type SlackConversationRef,
   type SlackErrorReason,
   type SlackMessage,
   type SlackPerson,
   type SlackUserId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import { Atom } from "effect/reactivity";
 
 import { mergeSlackMessages } from "./slackPresentation.logic";

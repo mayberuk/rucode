@@ -1,10 +1,7 @@
-import {
-  ProviderDriverKind,
-  type AccountPoolKey,
-  type AccountProvider,
-  type EnvironmentId,
-  type PoolBookPool,
-} from "@t3tools/contracts";
+import type { PoolBookPool } from "@t3tools/contracts/accountPools";
+import type { AccountPoolKey, AccountProvider } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { T, useMessages } from "gt-react";
 import { TriangleAlertIcon } from "lucide-react";
 import { useId } from "react";

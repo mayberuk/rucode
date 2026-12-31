@@ -1,9 +1,5 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type JarvisAvailability,
-  type JarvisToday,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { JarvisAvailability, JarvisToday } from "@t3tools/contracts/jarvis";
 import { describe, expect, it } from "vite-plus/test";
 
 import { jarvisTodayView } from "./jarvisToday.logic";

@@ -9,7 +9,8 @@ import {
   type ThreadRecapFact,
   type ThreadRecapVcsStatus,
 } from "@t3tools/client-runtime/state/thread-recap";
-import type { ScopedThreadRef, ThreadRecap } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ThreadRecap } from "@t3tools/contracts/threadRecap";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { Link } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";

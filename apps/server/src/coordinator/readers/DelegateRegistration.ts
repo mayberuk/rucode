@@ -1,4 +1,5 @@
-import type { DelegateRegistration, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DelegateRegistration } from "@t3tools/contracts/coordinator";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

@@ -1,5 +1,7 @@
 import { accountMoveMarker } from "@t3tools/client-runtime/state/accountNotices";
-import type { AccountPoolBook, AccountSwitchRecord, ScopedThreadRef } from "@t3tools/contracts";
+import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
+import type { AccountSwitchRecord } from "@t3tools/contracts/accountSwitching";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as DateTime from "effect/DateTime";
 import { useMessages, useGT } from "gt-react";
 import { ArrowRightIcon, ArrowRightLeftIcon } from "lucide-react";

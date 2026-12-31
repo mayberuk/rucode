@@ -1,9 +1,5 @@
-import {
-  NOTE_TITLE_MAX_LENGTH,
-  type EnvironmentId,
-  type Note,
-  type NoteEditInput,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { NOTE_TITLE_MAX_LENGTH, type Note, type NoteEditInput } from "@t3tools/contracts/note";
 import { useBlocker } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useLayoutEffect, useRef, useState } from "react";

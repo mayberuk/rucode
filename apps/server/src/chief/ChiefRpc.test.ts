@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderDriverKind, WS_METHODS } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 
 import { usageTestLayer } from "../coordinator/CoordinatorUsage.testkit.ts";

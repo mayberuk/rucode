@@ -5,9 +5,9 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   NoteError,
-  type EnvironmentId,
   type Note,
   type NoteAnswerInput,
   type NoteAuthorFilter,
@@ -15,9 +15,8 @@ import {
   type NoteUndoInput,
   type NoteRow,
   type NotesListResult,
-  type ProjectId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/note";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   compareNotesIgnoringAuthor,
   isByAuthor,

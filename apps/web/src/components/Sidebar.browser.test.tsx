@@ -16,26 +16,25 @@ import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
 import * as shelfHooks from "../state/olderSettledShelf";
 import { threadFamilies } from "../state/threads";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefSnapshot } from "@t3tools/contracts/chief";
+import type {
+  CoordinatorProfile,
+  CoordinatorSnapshot,
+  CoordinatorThreadRecord,
+  Fact,
+} from "@t3tools/contracts/coordinator";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { LocalApi } from "@t3tools/contracts/ipc";
+import { IssueTrackerKind } from "@t3tools/contracts/issue";
+import type { PluginThreadCards } from "@t3tools/contracts/pluginCards";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   DEFAULT_CLIENT_SETTINGS,
   type ServerSettings,
-  type CoordinatorProfile,
-  type ChiefSnapshot,
-  type CoordinatorSnapshot,
-  type CoordinatorThreadRecord,
   DEFAULT_SERVER_SETTINGS,
-  type Fact,
-  type LocalApi,
-  EnvironmentId,
-  IssueTrackerKind,
-  type PluginThreadCards,
-  ProjectId,
-  ProviderInstanceId,
-  SourceControlProviderKind,
-  RunId,
-  ThreadId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import { AsyncResult, Atom } from "effect/reactivity";

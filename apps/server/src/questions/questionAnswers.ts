@@ -1,12 +1,10 @@
+import type { MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorCallId,
   type CallDecision,
   type CoordinatorError,
-  type MessageId,
-  QuestionInboxError,
-  type ProjectId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import { QuestionInboxError } from "@t3tools/contracts/questionInbox";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

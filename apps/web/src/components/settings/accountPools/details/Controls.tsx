@@ -1,4 +1,4 @@
-import type { AccountKeepAmount } from "@t3tools/contracts";
+import type { AccountKeepAmount } from "@t3tools/contracts/accountPools";
 import { useMessages } from "gt-react";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { useSyncExternalStore } from "react";

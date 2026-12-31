@@ -2,14 +2,10 @@ import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
 import { minuteTick, secondTick } from "@t3tools/client-runtime/clock";
-import {
-  AccountKey,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import { AccountKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId, RunId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { syncPoolBooks } from "@t3tools/client-runtime/state/accountPools";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";

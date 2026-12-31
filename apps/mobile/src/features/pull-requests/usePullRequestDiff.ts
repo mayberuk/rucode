@@ -1,10 +1,6 @@
 import type { ChangeRequestTerminology } from "@t3tools/client-runtime/source-control-clients";
-import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestListEntry,
-  type PullRequestSummary,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestListEntry, PullRequestSummary } from "@t3tools/contracts/pullRequest";
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { Atom, type AsyncResult } from "effect/reactivity";
 import { useLocale, useMessages } from "gt-react-native";

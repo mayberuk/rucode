@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { CommandId, MessageId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { CommandId, MessageId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as ConfigProvider from "effect/ConfigProvider";

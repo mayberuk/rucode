@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { profileForEnvironment } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
-import { ThreadId, type ChiefCard, type EnvironmentId } from "@t3tools/contracts";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard } from "@t3tools/contracts/chief";
 import { part, plural, useGT } from "gt-react";
 import {
   ArrowUpRightIcon,

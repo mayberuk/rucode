@@ -1,5 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
-import { ISSUE_CREATE_MAX_ATTACHMENTS } from "@t3tools/contracts";
+import { ISSUE_CREATE_MAX_ATTACHMENTS } from "@t3tools/contracts/issue";
 import { msg } from "gt-i18n";
 
 import {

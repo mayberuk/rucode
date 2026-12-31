@@ -1,10 +1,7 @@
 import type { EnvironmentRpcStreamValue } from "@t3tools/client-runtime/rpc";
-import type {
-  ComposerContextRecord,
-  SlackContextRecord,
-  ThreadPullRequestLink,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type { ComposerContextRecord, SlackContextRecord } from "@t3tools/contracts/composerContext";
+import type { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";

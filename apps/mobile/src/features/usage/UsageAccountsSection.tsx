@@ -1,11 +1,9 @@
 import type { GlanceAccountRow } from "@t3tools/client-runtime/state/account-glance";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
-import {
-  AuthProvidersManageScope,
-  type AccountProvider,
-  type EnvironmentId,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import type { AccountProvider } from "@t3tools/contracts/accounts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { MenuAction } from "@react-native-menu/menu";
 import { useNavigation } from "@react-navigation/native";
 import { Atom } from "effect/reactivity";

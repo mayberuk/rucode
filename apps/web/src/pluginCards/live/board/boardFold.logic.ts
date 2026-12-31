@@ -1,4 +1,4 @@
-import type { PluginBoardLane } from "@t3tools/contracts";
+import type { PluginBoardLane } from "@t3tools/contracts/pluginCards";
 
 export const BOARD_LANE_VISIBILITY_THRESHOLD = 0.9;
 

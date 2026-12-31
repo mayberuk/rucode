@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { connectionStatusText } from "@t3tools/client-runtime/connection";
 import { coordinatorLoginTakenBy } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type SidebarProfile,
   SidebarProfileIcon,
   SidebarProfileIconColor,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { BUILT_IN_THEMES, type ThemeDefinition } from "@t3tools/shared/themePalettes";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT, useMessages } from "gt-react";

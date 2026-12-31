@@ -1,6 +1,6 @@
 import * as NodeUtil from "node:util";
 
-import { PlanEstimate } from "@t3tools/contracts";
+import { PlanEstimate } from "@t3tools/contracts/planCheck";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

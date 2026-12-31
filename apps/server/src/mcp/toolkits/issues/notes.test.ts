@@ -1,17 +1,13 @@
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { IssueTrackerKind, type IssueTrackerProjectBinding } from "@t3tools/contracts/issue";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
-  EnvironmentId,
-  IssueTrackerKind,
-  type IssueTrackerProjectBinding,
-  MessageId,
   type OrchestratorMcpEnvironmentLink,
   OrchestratorMcpFailure,
-  ProjectId,
-  ProviderInstanceId,
-  type RuntimeMode,
-  ThreadId,
-  type OrchestrationProjectShell,
-  SourceControlProviderKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";

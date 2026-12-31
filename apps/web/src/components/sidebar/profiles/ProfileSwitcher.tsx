@@ -1,4 +1,4 @@
-import type { SidebarProfile } from "@t3tools/contracts";
+import type { SidebarProfile } from "@t3tools/contracts/settings";
 import { part, plural, useGT, useMessages } from "gt-react";
 import { ChevronDownIcon, ClockIcon } from "lucide-react";
 import { useRef, useState } from "react";

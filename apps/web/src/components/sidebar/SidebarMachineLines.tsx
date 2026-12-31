@@ -1,11 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { deadlineAfter, deadlineStore, toServerClock } from "@t3tools/client-runtime/clock";
 import { isAuthorizationFailure } from "@t3tools/client-runtime/rpc";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   worstHostPressureLevel,
-  type EnvironmentId,
   type HostResourcesSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/resourceTelemetry";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { part, plural, useGT } from "gt-react";

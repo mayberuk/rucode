@@ -1,10 +1,10 @@
 import { NodeHttpServer } from "@effect/platform-node";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import {
-  EnvironmentId,
-  type ExecutionEnvironmentDescriptor,
   OrchestratorMcpFailure,
   OrchestratorMcpLinkDiagnosis,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";

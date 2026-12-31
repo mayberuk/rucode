@@ -3,7 +3,7 @@ import {
   type AccountSwitchListInput,
   AccountSwitchRecord,
   AccountSwitchingError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
 import { mergeSwitchLists, SWITCH_LOG_RETENTION_DAYS } from "@t3tools/shared/accountSwitching";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Clock from "effect/Clock";

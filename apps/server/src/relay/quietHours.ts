@@ -1,4 +1,4 @@
-import type { ServerSettings } from "@t3tools/contracts";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 
 type QuietHoursSettings = Pick<

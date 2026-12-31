@@ -1,10 +1,10 @@
+import { AuthRequestsAnswerScope } from "@t3tools/contracts/auth";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import {
-  AuthRequestsAnswerScope,
-  EnvironmentHttpApi,
   PendingInboxAlreadyAnsweredError,
   PendingInboxNotAnswerableError,
   PendingInboxNotFoundError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pendingRequestInbox";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as HttpEffect from "effect/http/HttpEffect";

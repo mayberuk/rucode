@@ -1,17 +1,17 @@
-import {
-  type ChiefAnswerReadyInput,
-  type ChiefForgetInput,
-  type ChiefPushSubscribeInput,
-  type ChiefPushUnsubscribeInput,
-  type ChiefReadMailInput,
-  type ChiefRememberInput,
-  type ChiefSwitchCostInput,
-  type ChiefUndoInput,
-  CoordinatorError,
-  type CoordinatorSwitchInput,
-  type PlanSubscribeInput,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import type {
+  ChiefAnswerReadyInput,
+  ChiefForgetInput,
+  ChiefPushSubscribeInput,
+  ChiefPushUnsubscribeInput,
+  ChiefReadMailInput,
+  ChiefRememberInput,
+  ChiefSwitchCostInput,
+  ChiefUndoInput,
+  CoordinatorSwitchInput,
+} from "@t3tools/contracts/chief";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
+import type { PlanSubscribeInput } from "@t3tools/contracts/planCheck";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

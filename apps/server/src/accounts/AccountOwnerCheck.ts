@@ -1,14 +1,12 @@
 import {
-  AccountKey,
-  type ServerSettingsError,
   type AccountOwnerCheckSettings,
-  type AccountRegistrySnapshot,
   DEFAULT_ACCOUNT_OWNER_CHECK_SETTINGS,
-  type OrchestrationV2AppThread,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
+import { AccountKey, type AccountRegistrySnapshot } from "@t3tools/contracts/accounts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettingsError } from "@t3tools/contracts/settings";
 import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

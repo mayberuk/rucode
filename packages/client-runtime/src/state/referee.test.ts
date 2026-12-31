@@ -1,4 +1,4 @@
-import type { RefereeBlocking, RefereePresent, RefereeQueuedJob } from "@t3tools/contracts";
+import type { RefereeBlocking, RefereePresent, RefereeQueuedJob } from "@t3tools/contracts/referee";
 import { describe, expect, it } from "vite-plus/test";
 
 import { refereeOverview } from "./referee.ts";

@@ -15,7 +15,7 @@ import type {
   SlackSendMessageResult,
   SlackSendUnconfirmed,
   SlackStreamEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";

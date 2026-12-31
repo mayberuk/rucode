@@ -1,5 +1,6 @@
 import { buildFleetGraph } from "@t3tools/client-runtime/environments-map";
-import { type BootServiceStatus, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BootServiceStatus } from "@t3tools/contracts/bootService";
 import * as DateTime from "effect/DateTime";
 import type * as EffectModule from "effect/Effect";
 import { describe, expect, it, vi } from "vite-plus/test";

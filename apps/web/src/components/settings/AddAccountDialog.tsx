@@ -4,12 +4,9 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AccountRegistryError,
-  AuthProvidersManageScope,
-  type AccountProvider,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AccountRegistryError, type AccountProvider } from "@t3tools/contracts/accounts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   derivedPoolKey,
   effectivePoolKey,

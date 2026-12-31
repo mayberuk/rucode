@@ -1,4 +1,4 @@
-import type { IssueState } from "@t3tools/contracts";
+import type { IssueState } from "@t3tools/contracts/issue";
 
 export interface NotePreviewImage {
   readonly id: string;

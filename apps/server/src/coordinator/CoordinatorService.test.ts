@@ -2,23 +2,22 @@ import {
   CommandId,
   NodeId,
   EnvironmentId,
-  CoordinatorCallId,
-  CoordinatorError,
-  GrantEntryId,
   MessageId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
-  type CoordinatorCall,
-  type OrchestrationV2ThreadShell,
-  StandingOrderId,
-  WatchId,
   EventId,
   ProjectId,
   RunId,
   RunAttemptId,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  CoordinatorCallId,
+  CoordinatorError,
+  GrantEntryId,
+  type CoordinatorCall,
+  StandingOrderId,
+  WatchId,
   type CallDraft,
   type CoordinatorThreadRecord,
   type DelegateRegistration,
@@ -32,7 +31,9 @@ import {
   type SourceHealth,
   type WakeItem,
   type StandingOrder,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";

@@ -11,15 +11,15 @@ import {
   type AccountPoolWords,
 } from "@t3tools/client-runtime/state/accountPoolText";
 import { hasNoPools } from "@t3tools/client-runtime/state/accountPools";
+import type { AccountPoolEdit } from "@t3tools/contracts/accountPools";
 import type {
   AccountKey,
-  AccountPoolEdit,
   AccountPoolKey,
   AccountProvider,
-  EnvironmentId,
   MachineAccountScope,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   choosePoolAccount,
   poolCandidates,

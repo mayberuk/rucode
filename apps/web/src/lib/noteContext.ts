@@ -1,17 +1,13 @@
-import {
-  EnvironmentId,
-  isProviderSendTurnSupportedImageMimeType,
-  ProjectId,
-  TrimmedNonEmptyString,
-  type ComposerContextId,
-  type ComposerContextRecord,
-  type FileContextRecord,
-  type ImageContextRecord,
-  type IssueSnapshotResult,
-  type IssueState,
-  type ThreadIssueLink,
-  type UnknownContextRecord,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { isProviderSendTurnSupportedImageMimeType } from "@t3tools/contracts/chatAttachment";
+import type {
+  ComposerContextId,
+  ComposerContextRecord,
+  FileContextRecord,
+  ImageContextRecord,
+  UnknownContextRecord,
+} from "@t3tools/contracts/composerContext";
+import type { IssueSnapshotResult, IssueState, ThreadIssueLink } from "@t3tools/contracts/issue";
 import {
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,

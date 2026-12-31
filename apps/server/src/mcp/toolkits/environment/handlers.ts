@@ -1,15 +1,14 @@
 import { graphemePrefixByCodePoints } from "@t3tools/shared/graphemes";
 
-import {
-  type McpServerConfig,
-  type McpServerProjectOverride,
-  type McpServerVariable,
-  OrchestratorMcpFailure,
-  type ProjectId,
-  type SecretRef,
-  type ServerProvider,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import type {
+  McpServerConfig,
+  McpServerProjectOverride,
+  McpServerVariable,
+} from "@t3tools/contracts/agentTools";
+import type { ProjectId, SecretRef } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

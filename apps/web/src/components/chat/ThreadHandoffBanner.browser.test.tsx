@@ -2,7 +2,7 @@ import "~/index.css";
 
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";

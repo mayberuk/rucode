@@ -1,4 +1,4 @@
-import type { PromiseMode } from "@t3tools/contracts";
+import type { PromiseMode } from "@t3tools/contracts/promises";
 
 export function chiefRoleInstructions(input: {
   listOn?: boolean;

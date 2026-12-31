@@ -3,7 +3,7 @@ import {
   type DispatchRunProgressCardData,
   type PluginCard,
   type PluginCheckState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { fixLoopMinutes, fixLoopView } from "@t3tools/client-runtime/state/fix-loop";
 import { mSource, msg, plural, part } from "gt-react";
 

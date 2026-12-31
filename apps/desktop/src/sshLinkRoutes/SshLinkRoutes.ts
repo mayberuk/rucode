@@ -1,10 +1,12 @@
 import type {
   DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentTarget,
+} from "@t3tools/contracts/ipc";
+import type {
   SshLinkRoute,
   SshLinkRouteReason,
   SshLinkRoutesState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sshLinkRoutes";
 import * as SshAuth from "@t3tools/ssh/auth";
 import {
   baseSshArgs,

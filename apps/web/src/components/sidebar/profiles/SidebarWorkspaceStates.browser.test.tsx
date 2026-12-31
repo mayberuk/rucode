@@ -1,19 +1,26 @@
-import type { ChiefCard, CoordinatorSnapshot, CoordinatorThreadRecord } from "@t3tools/contracts";
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
 import {
-  CoordinatorError,
-  EnvironmentAuthorizationError,
   EnvironmentId,
   MessageId,
   ProjectId,
-  type QuestionInboxState,
   RunId,
   RuntimeRequestId,
-  type SidebarProfile,
   ThreadId,
-  type ThreadPullRequestLink,
-  WS_METHODS,
-} from "@t3tools/contracts";
-import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+} from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard } from "@t3tools/contracts/chief";
+import {
+  type CoordinatorSnapshot,
+  type CoordinatorThreadRecord,
+  CoordinatorError,
+} from "@t3tools/contracts/coordinator";
+import type { QuestionInboxState } from "@t3tools/contracts/questionInbox";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import {
+  type ClientSettings,
+  DEFAULT_CLIENT_SETTINGS,
+  type SidebarProfile,
+} from "@t3tools/contracts/settings";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";

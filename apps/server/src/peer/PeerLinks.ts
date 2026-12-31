@@ -2,20 +2,24 @@ import {
   AuthMcpClientAccess,
   AuthMcpRegistrationError,
   AuthMcpTokenError,
-  EnvironmentHttpApi,
-  EnvironmentId,
-  type ExecutionEnvironmentCapabilities,
-  managedCapabilityDenial,
   MCP_PEER_LINK_SOFTWARE_ID,
-  type OrchestratorMcpLinkDiagnosis,
-  type OrchestratorMcpLinkReason,
+} from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ExecutionEnvironmentCapabilities } from "@t3tools/contracts/environment";
+import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
+import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
+import type {
+  OrchestratorMcpLinkDiagnosis,
+  OrchestratorMcpLinkReason,
+} from "@t3tools/contracts/orchestratorMcp";
+import {
   type PeerLink,
   type PeerLinkCreateInput,
   PeerLinkError,
   type PeerLinkName,
   type PeerLinkSummary,
-  type PeerLinksLinkInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/peerLink";
+import type { PeerLinksLinkInput } from "@t3tools/contracts/rpc";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

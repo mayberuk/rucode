@@ -1,17 +1,17 @@
 import { RegistryContext } from "@effect/atom-react";
 import { accountGlance } from "@t3tools/client-runtime/state/account-glance";
+import { DEFAULT_ACCOUNT_SWITCHING_SETTINGS } from "@t3tools/contracts/accountSwitching";
 import {
   AccountKey,
   AccountPoolKey,
   AccountRegistryError,
-  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-  EnvironmentId,
-  ProviderInstanceId,
   type AccountReadBack,
   type AccountRegistryEntry,
   type AccountRegistrySnapshot,
-  type ProviderAuthState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";

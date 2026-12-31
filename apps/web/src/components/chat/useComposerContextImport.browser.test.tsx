@@ -11,18 +11,19 @@ import {
 import { Atom } from "effect/reactivity";
 import { useEffect } from "react";
 import {
+  EnvironmentId,
+  MessageId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+import {
   type ComposerContextRecord,
   type SlackContextRecord,
   ComposerContextId,
-  EnvironmentId,
-  MessageId,
-  PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
-  RuntimeRequestId,
-  SlackChannelId,
-  SlackTs,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
+import { SlackChannelId, SlackTs } from "@t3tools/contracts/slack";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render, stubGlobal } from "../../../test/render";

@@ -1,11 +1,7 @@
-import {
-  ChiefError,
-  CoordinatorError,
-  type CoordinatorSpend,
-  type DispatchInstructionEntry,
-  type Hold,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChiefError } from "@t3tools/contracts/chief";
+import { CoordinatorError, type CoordinatorSpend, type Hold } from "@t3tools/contracts/coordinator";
+import type { DispatchInstructionEntry } from "@t3tools/contracts/dispatchInstruction";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { isRunFinished } from "@t3tools/shared/coordinator";
 import * as Context from "effect/Context";

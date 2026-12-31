@@ -1,11 +1,10 @@
+import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
 import {
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-  type AccountKey,
-  type AccountPoolBook,
-  type AccountPoolKey,
   type AccountRunWait,
   type AccountSwitchRecord,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
+import type { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import {
   orderPool,
   planPoolTurn,

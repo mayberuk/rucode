@@ -1,5 +1,5 @@
 import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
-import type { ChiefComingUp, ChiefDone } from "@t3tools/contracts";
+import type { ChiefComingUp, ChiefDone } from "@t3tools/contracts/chief";
 import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, MessageCircleQuestionIcon } from "lucide-react";

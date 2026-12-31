@@ -1,4 +1,5 @@
-import { AccountPoolError, AccountSwitchCause } from "@t3tools/contracts";
+import { AccountPoolError } from "@t3tools/contracts/accountPools";
+import { AccountSwitchCause } from "@t3tools/contracts/accountSwitching";
 import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 

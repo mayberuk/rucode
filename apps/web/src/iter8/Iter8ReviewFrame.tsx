@@ -1,8 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   DesktopPreviewBridge,
-  EnvironmentId,
+  PreviewAnnotationSubmissionResult,
+} from "@t3tools/contracts/ipc";
+import type {
   Iter8Intent,
   Iter8Note,
   Iter8Page,
@@ -10,8 +13,7 @@ import type {
   Iter8SendRefusal,
   Iter8SendRoundInput,
   Iter8Viewport,
-  PreviewAnnotationSubmissionResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/iter8";
 import { iter8PageAddress } from "@t3tools/shared/preview";
 import { useGT, plural, part } from "gt-react";
 import {

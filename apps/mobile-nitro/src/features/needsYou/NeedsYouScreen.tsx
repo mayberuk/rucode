@@ -12,12 +12,9 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ReadyToTryItem,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ReadyToTryItem } from "@t3tools/contracts/questionInbox";
 import { msg } from "gt-i18n";
 import { Fragment, type ReactNode, useRef, useState } from "react";
 import { type StackNavigationProp, useNavigation } from "nitro-ui-navigation";

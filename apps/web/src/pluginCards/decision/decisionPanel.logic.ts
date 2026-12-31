@@ -1,11 +1,11 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   decisionWaitsOnPerson,
   PluginCardError,
   type DispatchDecisionCard,
   type DispatchDecisionCardData,
   type PluginThreadCards,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as Equal from "effect/Equal";
 import { mSource, msg, type Msg } from "gt-react";
 

@@ -14,15 +14,17 @@ import * as Semaphore from "effect/Semaphore";
 import type * as PlatformError from "effect/PlatformError";
 import {
   IssueTrackerKind,
-  NoteError,
-  NoteSource,
-  plainNoteWords,
   type IssueActor,
   type IssueCapabilities,
   type IssueState,
+} from "@t3tools/contracts/issue";
+import {
+  NoteError,
+  NoteSource,
+  plainNoteWords,
   type Note,
   type NoteAttachment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/note";
 import {
   IssueTrackerError,
   type IssueTrackerApi,

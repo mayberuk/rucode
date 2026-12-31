@@ -1,11 +1,8 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  AuthEnvironmentMaintainScope,
-  AuthOrchestrationReadScope,
-  type BootServiceStatus,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { AuthEnvironmentMaintainScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import type { BootServiceStatus } from "@t3tools/contracts/bootService";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

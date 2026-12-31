@@ -10,11 +10,10 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthRequestsAnswerScope,
-  RuntimeRequestId,
-  ThreadId,
   type AuthEnvironmentScope,
-  type ManagedPolicyDocument,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

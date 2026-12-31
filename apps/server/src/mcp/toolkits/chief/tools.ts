@@ -1,3 +1,4 @@
+import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefCoordinatorSummary,
   ChiefOverviewLeftOut,
@@ -28,18 +29,19 @@ import {
   ChiefReceiveAnswerResult,
   ChiefWorkStateParameters,
   ChiefWorkStateResult,
+  ChiefApplyReadyParameters,
+  ChiefApplySettingParameters,
+  ChiefApplySettingResult,
+  ChiefError,
+} from "@t3tools/contracts/chief";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import {
   ChiefListParameters,
   ChiefListResult,
   ChiefTrackParameters,
   ChiefTrackResult,
   ChiefWorkReadingResult,
-  ChiefApplyReadyParameters,
-  ChiefApplySettingParameters,
-  ChiefApplySettingResult,
-  ChiefError,
-  NonNegativeInt,
-  OrchestratorMcpFailure,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/promises";
 import * as Schema from "effect/Schema";
 import { Tool, Toolkit } from "effect/ai";
 

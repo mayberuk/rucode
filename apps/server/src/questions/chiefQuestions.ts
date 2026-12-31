@@ -1,22 +1,17 @@
+import { CommandId, MessageId, ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefError,
   ChiefReceiveAnswerResult,
   ChiefReceiveQuestionParameters,
   ChiefReceiveQuestionResult,
-  CommandId,
-  CoordinatorCallId,
-  MessageId,
-  QuestionInboxError,
-  ThreadId,
   type ChiefAnswerCoordinatorParameters,
   type ChiefCard,
   type ChiefCardAnswer,
   ChiefReceiveAnswerParameters,
   type ChiefWorkRef,
-  type CoordinatorCall,
-  type EnvironmentId,
-  type QuestionInboxItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
+import { CoordinatorCallId, type CoordinatorCall } from "@t3tools/contracts/coordinator";
+import { QuestionInboxError, type QuestionInboxItem } from "@t3tools/contracts/questionInbox";
 
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

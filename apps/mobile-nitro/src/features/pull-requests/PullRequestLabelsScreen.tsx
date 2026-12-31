@@ -8,7 +8,7 @@ import {
   toggleSelection,
 } from "@t3tools/client-runtime/pull-request-selection";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { PullRequestLabelCandidate } from "@t3tools/contracts";
+import type { PullRequestLabelCandidate } from "@t3tools/contracts/pullRequest";
 import { withTextDirectionMark } from "@t3tools/shared/textDirection";
 import { AsyncResult } from "effect/reactivity";
 import { msg } from "gt-i18n";

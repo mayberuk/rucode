@@ -1,24 +1,21 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
+import { type AccountRegistrySnapshot, AccountKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
 import {
-  type AccountRegistrySnapshot,
-  AccountKey,
   CoordinatorCallId,
-  EnvironmentId,
-  ProjectId,
-  RunId,
-  ThreadId,
-  type ChiefCard,
-  type ChiefSnapshot,
   type CoordinatorCall,
   type CoordinatorDirectoryResult,
   type CoordinatorSnapshot,
   type CoordinatorWatchCondition,
-  type ExecutionEnvironmentDescriptor,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadShell,
-  type UsageAccountReading,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type { UsageAccountReading } from "@t3tools/contracts/usageLedger";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

@@ -1,12 +1,10 @@
+import { EnvironmentId, RunAttemptId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorCallId,
-  EnvironmentId,
   CoordinatorError,
-  RunAttemptId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
   type TurnContext,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import {
   COORDINATOR_ROLE_INSTRUCTIONS,
   RUCODE_FLAG_INSTRUCTION,

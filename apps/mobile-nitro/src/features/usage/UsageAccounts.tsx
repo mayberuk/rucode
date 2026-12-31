@@ -4,15 +4,11 @@ import type {
   GlanceWindow,
 } from "@t3tools/client-runtime/state/account-glance";
 import { useAtomValue } from "@effect/atom-react";
-import {
-  AuthProvidersManageScope,
-  type AccountIconName,
-  type AccountProvider,
-  type EnvironmentId,
-  type ProviderInstanceId,
-  type UsageAccountReading,
-  type UsageWindowForecast,
-} from "@t3tools/contracts";
+import type { AccountIconName, AccountProvider } from "@t3tools/contracts/accounts";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageAccountReading, UsageWindowForecast } from "@t3tools/contracts/usageLedger";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import { paceRemainingPercent } from "@t3tools/shared/usageLimits";
 import * as DateTime from "effect/DateTime";

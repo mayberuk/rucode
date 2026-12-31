@@ -10,7 +10,7 @@ import {
   isAttachmentOnlyBootstrapPrompt,
   replaceComposerContextReferences,
 } from "@t3tools/shared/composerContextReferences";
-import { isChiefMailId } from "@t3tools/contracts";
+import { isChiefMailId } from "@t3tools/contracts/chief";
 import type { Nodes } from "hast";
 
 import { renderCodexDirectivesForCopy } from "~/markdown/markdownText";

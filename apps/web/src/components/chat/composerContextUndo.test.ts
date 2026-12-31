@@ -1,9 +1,6 @@
-import {
-  ComposerContextId,
-  SlackChannelId,
-  type PreviewAnnotationPayload,
-  type SlackContextRecord,
-} from "@t3tools/contracts";
+import { ComposerContextId, type SlackContextRecord } from "@t3tools/contracts/composerContext";
+import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+import { SlackChannelId } from "@t3tools/contracts/slack";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { ComposerImageAttachment } from "../../composerDraftStore";

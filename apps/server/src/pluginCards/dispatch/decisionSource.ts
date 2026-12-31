@@ -1,3 +1,4 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   decisionWaitsOnPerson,
   type DispatchDecisionCard,
@@ -5,8 +6,7 @@ import {
   type PluginDecisionAnswerProgress,
   type PluginLiveDecision,
   type PluginLiveState,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

@@ -1,21 +1,17 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import { MessageId, ProviderThreadId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefError,
-  MessageId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderThreadId,
-  RunId,
-  ThreadId,
-  WS_METHODS,
   type ChiefAnswerInput,
   type ChiefAnswerReadyInput,
   type ChiefCard,
   type ChiefSnapshot,
-  type CoordinatorSnapshot,
-  type OrchestrationV2ProviderThread,
-  type QuestionInboxState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
+import type { OrchestrationV2ProviderThread } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { QuestionInboxState } from "@t3tools/contracts/questionInbox";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

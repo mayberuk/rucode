@@ -1,4 +1,4 @@
-import { NodeId, RuntimeRequestId, TurnItemId } from "@t3tools/contracts";
+import { NodeId, RuntimeRequestId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 
 import { makeThreadProjectionFixture } from "~/test-fixtures";
 

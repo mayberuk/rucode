@@ -1,10 +1,8 @@
 import "~/index.css";
 
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorError,
-  EnvironmentId,
-  ProjectId,
-  ThreadId,
   type BoardRow,
   type BoardSegment,
   type CoordinatorBoard as CoordinatorBoardData,
@@ -14,7 +12,7 @@ import {
   type Fact,
   type HostView,
   type Spend,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { useSyncExternalStore } from "react";

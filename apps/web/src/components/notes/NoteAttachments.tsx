@@ -1,5 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
-import { IssueTrackerKind, type EnvironmentId, type IssueRef, type Note } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { IssueTrackerKind, type IssueRef } from "@t3tools/contracts/issue";
+import type { Note } from "@t3tools/contracts/note";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { useGT, useMessages } from "gt-react";

@@ -1,4 +1,5 @@
-import { iter8OpenCardKey, type PluginCard } from "@t3tools/contracts";
+import { iter8OpenCardKey } from "@t3tools/contracts/iter8";
+import type { PluginCard } from "@t3tools/contracts/pluginCards";
 import { mSource } from "gt-react";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 

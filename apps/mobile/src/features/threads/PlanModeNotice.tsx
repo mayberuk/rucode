@@ -1,5 +1,5 @@
 import { leavePlanMode } from "@t3tools/client-runtime/state/plan-mode";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react-native";
 import { View } from "react-native";
 

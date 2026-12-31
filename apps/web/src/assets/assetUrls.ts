@@ -13,7 +13,8 @@ import {
 } from "@t3tools/client-runtime/state/assets";
 import type { EnvironmentConnectionPhase } from "@t3tools/client-runtime/connection";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { AssetResource, EnvironmentId } from "@t3tools/contracts";
+import { AssetResource } from "@t3tools/contracts/assets";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useState } from "react";
 

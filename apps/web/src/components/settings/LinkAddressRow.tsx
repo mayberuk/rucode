@@ -1,10 +1,8 @@
 import { readLinkAddress } from "@t3tools/client-runtime/link-address";
-import {
-  AuthAccessWriteScope,
-  type EnvironmentId,
-  isManagedSettingPath,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import { AuthAccessWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
 

@@ -1,4 +1,5 @@
-import type { CoordinatorStage, CoordinatorThreadRecord, ReadyToTryItem } from "@t3tools/contracts";
+import type { CoordinatorStage, CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
+import type { ReadyToTryItem } from "@t3tools/contracts/questionInbox";
 
 const HOUR_MS = 60 * 60_000;
 /** A stale status line is not trouble while the chat itself was heard from this recently. */

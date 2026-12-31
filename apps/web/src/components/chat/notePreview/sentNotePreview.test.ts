@@ -1,10 +1,6 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  type ComposerContextRecord,
-  type IssueSnapshotAttachment,
-  type IssueSnapshotResult,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
+import type { IssueSnapshotAttachment, IssueSnapshotResult } from "@t3tools/contracts/issue";
 import {
   remapComposerContextAttachments,
   toKindScopedComposerContextId,

@@ -1,11 +1,11 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { JarvisCard } from "@t3tools/contracts/jarvis";
 import {
-  type JarvisCard,
   type JarvisProposalCard,
   type PluginCard,
   PluginCardError,
   type PluginCardErrorReason,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as Cache from "effect/Cache";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

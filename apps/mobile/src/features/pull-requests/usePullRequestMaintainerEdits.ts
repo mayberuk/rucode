@@ -5,7 +5,7 @@ import {
   type MaintainerEditsChoice,
 } from "@t3tools/client-runtime/pull-request-editing";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { PullRequestDetail } from "@t3tools/contracts";
+import type { PullRequestDetail } from "@t3tools/contracts/pullRequest";
 import { AsyncResult } from "effect/reactivity";
 import { useMessages, useGT } from "gt-react-native";
 import { useRef, useState } from "react";

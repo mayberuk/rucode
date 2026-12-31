@@ -2,7 +2,7 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import type { Iter8ReviewSnapshot } from "@t3tools/contracts";
+import type { Iter8ReviewSnapshot } from "@t3tools/contracts/iter8";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Logger from "effect/Logger";

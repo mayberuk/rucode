@@ -1,5 +1,5 @@
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { buildNewThreadLink } from "@t3tools/shared/promptLinks";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 

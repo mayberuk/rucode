@@ -2,7 +2,7 @@ import type {
   PendingInboxAnswer,
   PendingInboxItem,
   PendingInboxQuestion,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pendingRequestInbox";
 import {
   buildPendingUserInputAnswers,
   isPendingUserInputOptionSelected,

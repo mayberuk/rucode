@@ -1,21 +1,27 @@
 import { expect, it } from "@effect/vitest";
 import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  RunAttemptId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
   type AgentReport,
   ChiefError,
   type ChiefHeldMessage,
   type ChiefSnapshot,
-  EnvironmentId,
-  MessageId,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
+} from "@t3tools/contracts/chief";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
+import {
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadReadResult,
-  ProjectId,
-  ProviderInstanceId,
-  RunAttemptId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   byteLength,
   COORDINATOR_CONTEXT_MAX_BYTES,

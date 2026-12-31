@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { openQuestions, readyToTry } from "@t3tools/client-runtime/state/chief/view";
-import type { ReadyToTryItem } from "@t3tools/contracts";
+import type { ReadyToTryItem } from "@t3tools/contracts/questionInbox";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 import { useLayoutEffect, useState, type ReactNode } from "react";

@@ -1,13 +1,13 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  type EnvironmentId,
-  type Note,
-  type NoteAnswerInput,
-  type NoteAsk,
-  type NoteHistoryEntry,
-  type NoteKind,
-  type NoteSource,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  Note,
+  NoteAnswerInput,
+  NoteAsk,
+  NoteHistoryEntry,
+  NoteKind,
+  NoteSource,
+} from "@t3tools/contracts/note";
 import { useGT } from "gt-react";
 import { CheckIcon, MessageSquareIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";

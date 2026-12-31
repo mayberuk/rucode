@@ -7,7 +7,7 @@ import {
   type SlackMessage,
   type SlackRow,
   type SlackTs,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 
 export type SlackActivityFilter = "needs-you" | "all";
 

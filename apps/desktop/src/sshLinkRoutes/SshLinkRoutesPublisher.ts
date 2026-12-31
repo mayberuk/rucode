@@ -1,4 +1,4 @@
-import type { SshLinkRoutesState } from "@t3tools/contracts";
+import type { SshLinkRoutesState } from "@t3tools/contracts/sshLinkRoutes";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

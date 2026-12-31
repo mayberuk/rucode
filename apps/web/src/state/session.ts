@@ -7,9 +7,9 @@ import {
   type AuthEnvironmentScope,
   type AuthSessionState,
   AuthRelayConfigureScope,
-  type EnvironmentId,
   sessionGrantsScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 

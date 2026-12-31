@@ -1,5 +1,6 @@
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, IssueRef, IssueUpdateInput } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { IssueRef, IssueUpdateInput } from "@t3tools/contracts/issue";
 import * as Effect from "effect/Effect";
 import { AtomRegistry } from "effect/reactivity";
 import { create } from "zustand";

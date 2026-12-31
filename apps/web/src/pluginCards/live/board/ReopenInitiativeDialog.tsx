@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { initiativeReopenArgs, type PluginInitiativeReopenInput } from "@t3tools/contracts";
+import {
+  initiativeReopenArgs,
+  type PluginInitiativeReopenInput,
+} from "@t3tools/contracts/pluginCards";
 import { useGT } from "gt-react";
 import { useId, useRef, useState } from "react";
 

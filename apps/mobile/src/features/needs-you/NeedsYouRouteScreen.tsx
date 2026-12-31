@@ -1,6 +1,7 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { olderAfterRead } from "@t3tools/client-runtime/state/question-inbox-view";
-import type { EnvironmentId, ReadyToTryItem } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ReadyToTryItem } from "@t3tools/contracts/questionInbox";
 import { useNavigation } from "@react-navigation/native";
 import { useGT, useMessages } from "gt-react-native";
 import { Fragment, type ReactNode, use, useRef, useState } from "react";

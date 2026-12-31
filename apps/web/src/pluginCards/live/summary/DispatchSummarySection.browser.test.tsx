@@ -1,4 +1,5 @@
-import { EnvironmentId, type PluginDispatchSummary } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PluginDispatchSummary } from "@t3tools/contracts/pluginCards";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render } from "../../../../test/render";

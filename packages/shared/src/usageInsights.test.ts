@@ -1,23 +1,21 @@
-import {
-  AccountKey,
-  AccountPoolKey,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  type ServerProviderUsageWindow,
-  type UsageAccountReading,
-  type UsageActivityResult,
-  type UsageConsumer,
-  type UsageFleetRead,
-  type UsageLedgerGroup,
-  type UsageLedgerResult,
-  type UsageMachine,
-  type UsageMachineAnswer,
-  type UsageReadBody,
-  type UsageTotals,
-  type UsageWindowForecast,
-  type UsageWindowResult,
-} from "@t3tools/contracts";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageWindow } from "@t3tools/contracts/providerUsageLimits";
+import type {
+  UsageAccountReading,
+  UsageActivityResult,
+  UsageConsumer,
+  UsageFleetRead,
+  UsageLedgerGroup,
+  UsageLedgerResult,
+  UsageMachine,
+  UsageMachineAnswer,
+  UsageReadBody,
+  UsageTotals,
+  UsageWindowForecast,
+  UsageWindowResult,
+} from "@t3tools/contracts/usageLedger";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

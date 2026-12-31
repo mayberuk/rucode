@@ -1,5 +1,5 @@
 import { RegistryContext } from "@effect/atom-react";
-import type { SlackActivityState, SlackConnectionStatus } from "@t3tools/contracts";
+import type { SlackActivityState, SlackConnectionStatus } from "@t3tools/contracts/slack";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { useSyncExternalStore } from "react";

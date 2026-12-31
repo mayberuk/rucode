@@ -4,7 +4,7 @@ import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   ThreadSyncError,
 } from "@t3tools/client-runtime/state/threads";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { makeThreadProjectionFixture } from "./test-fixtures";

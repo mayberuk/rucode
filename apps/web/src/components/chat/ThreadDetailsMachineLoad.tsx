@@ -5,15 +5,17 @@ import {
   percentOf,
   summarizeHostStorage,
 } from "@t3tools/client-runtime/host-storage";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
-  type HostPressureLevel,
-  type HostResourcesSnapshot,
   REFEREE_MODE_AUTO_COMMAND,
   type RefereeAbsent,
   type RefereePresent,
   type RefereeStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/referee";
+import type {
+  HostPressureLevel,
+  HostResourcesSnapshot,
+} from "@t3tools/contracts/resourceTelemetry";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, plural, part } from "gt-react";
 import { use, useState, useSyncExternalStore } from "react";

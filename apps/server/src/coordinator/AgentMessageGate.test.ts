@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { MessageId, ThreadId, type WakeItem } from "@t3tools/contracts";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { WakeItem } from "@t3tools/contracts/coordinator";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 

@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/global-date -- Tests build the Date values the pure rules take as their clock.
-import type { Fact, SourceHealth } from "@t3tools/contracts";
+import type { Fact, SourceHealth } from "@t3tools/contracts/coordinator";
 import { describe, expect, it } from "vite-plus/test";
 
 import { readFact } from "./freshness.ts";

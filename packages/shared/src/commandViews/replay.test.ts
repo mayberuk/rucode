@@ -3,7 +3,7 @@ import * as NodeFS from "node:fs";
 import type {
   OrchestrationV2CommandSummary,
   OrchestrationV2CommandSummaryChip,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

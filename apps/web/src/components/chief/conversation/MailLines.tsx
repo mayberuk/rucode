@@ -1,12 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { profileForEnvironment } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
-import {
-  type ChiefReadMailInput,
-  type ChiefRide,
-  EnvironmentId,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefReadMailInput, ChiefRide } from "@t3tools/contracts/chief";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { type Mail, type MailDetail, parseMails } from "@t3tools/shared/chief/mail";
 import { formatUsd } from "@t3tools/shared/usageFormat";

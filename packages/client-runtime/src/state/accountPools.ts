@@ -1,11 +1,11 @@
 import {
   AccountPoolError,
-  WS_METHODS,
   type AccountPoolBook,
   type AccountPoolEdit,
   type AccountPoolSnapshot,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountPools";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { emptyPoolBook, mergePoolBooks } from "@t3tools/shared/accountPoolBook";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";

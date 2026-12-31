@@ -1,11 +1,10 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type CoordinatorSnapshot,
-  type CoordinatorThreadRecord,
-  type Fact,
-  type RemoteThread,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorSnapshot,
+  CoordinatorThreadRecord,
+  Fact,
+  RemoteThread,
+} from "@t3tools/contracts/coordinator";
 import { underWay } from "@t3tools/client-runtime/state/chief/view";
 import { describe, expect, it } from "vite-plus/test";
 

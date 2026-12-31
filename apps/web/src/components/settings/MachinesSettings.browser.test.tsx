@@ -1,15 +1,14 @@
 import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
-import {
-  EnvironmentId,
-  PeerLinkError,
-  type AuthMcpClientAccess,
-  type AuthPairingCredentialResult,
-  type AuthRevokePairingLinkInput,
-  type PeerLinkSummary,
-  type SameMachineServer,
-} from "@t3tools/contracts";
+import type {
+  AuthMcpClientAccess,
+  AuthPairingCredentialResult,
+  AuthRevokePairingLinkInput,
+} from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SameMachineServer } from "@t3tools/contracts/environment";
+import { PeerLinkError, type PeerLinkSummary } from "@t3tools/contracts/peerLink";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

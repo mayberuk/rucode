@@ -3,10 +3,10 @@ import {
   EnvironmentId,
   ProjectId,
   type ScheduledTaskId,
-  type ScopedThreadRef,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-i18n";
 import type { ComponentRef } from "react";

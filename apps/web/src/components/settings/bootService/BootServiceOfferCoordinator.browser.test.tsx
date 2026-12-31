@@ -1,4 +1,6 @@
-import { type BootServiceStatus, EnvironmentId, WS_METHODS } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BootServiceStatus } from "@t3tools/contracts/bootService";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

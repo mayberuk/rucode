@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The captured fixtures are read synchronously.
 import * as NodeFS from "node:fs";
-import { OrchestrationV2CommandSummary } from "@t3tools/contracts";
+import { OrchestrationV2CommandSummary } from "@t3tools/contracts/orchestrationV2";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";

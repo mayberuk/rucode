@@ -1,8 +1,8 @@
 import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   SlackChannelId,
   SlackError,
   SlackSendUnconfirmed,
@@ -15,7 +15,7 @@ import {
   type SlackMessage,
   type SlackPerson,
   type SlackRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

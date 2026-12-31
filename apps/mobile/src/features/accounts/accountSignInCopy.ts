@@ -7,7 +7,7 @@ import type {
   AccountProvider,
   AccountRegistryEntry,
   AccountScope,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
 import { derivedPoolKey } from "@t3tools/shared/accountRegistry";
 import { msg, mSource } from "gt-react-native";
 

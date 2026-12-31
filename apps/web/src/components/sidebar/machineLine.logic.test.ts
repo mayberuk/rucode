@@ -1,4 +1,5 @@
-import type { HostResourcesSnapshot, HostView } from "@t3tools/contracts";
+import type { HostView } from "@t3tools/contracts/coordinator";
+import type { HostResourcesSnapshot } from "@t3tools/contracts/resourceTelemetry";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";

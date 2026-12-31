@@ -1,4 +1,4 @@
-import type { FrictionFlag } from "@t3tools/contracts";
+import type { FrictionFlag } from "@t3tools/contracts/coordinator";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

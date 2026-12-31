@@ -1,9 +1,9 @@
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
-  MessageId,
-  ModelSelection,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 export function isSameSwitchTarget(
   selection: Pick<ModelSelection, "instanceId" | "model">,

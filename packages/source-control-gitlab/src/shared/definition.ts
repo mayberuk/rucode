@@ -1,8 +1,6 @@
-import {
-  makeProviderSettingsSchema,
-  SourceControlProviderKind,
-  TrimmedString,
-} from "@t3tools/contracts";
+import { TrimmedString } from "@t3tools/contracts/baseSchemas";
+import { makeProviderSettingsSchema } from "@t3tools/contracts/settings";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import {
   buildCommitUrl,
   changeRequestUrlBelow,

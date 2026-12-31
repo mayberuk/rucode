@@ -1,4 +1,4 @@
-import { AccountKey, type AccountSignIn } from "@t3tools/contracts";
+import { AccountKey, type AccountSignIn } from "@t3tools/contracts/accounts";
 import { ACCOUNT_EXPIRING_WITHIN_HOURS } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 

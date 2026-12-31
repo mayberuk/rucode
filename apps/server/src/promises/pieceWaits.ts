@@ -1,10 +1,6 @@
-import {
-  CoordinatorError,
-  type LoginReading,
-  type PieceWaitParameters,
-  type PieceWaits,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
+import type { LoginReading, PieceWaitParameters, PieceWaits } from "@t3tools/contracts/promises";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

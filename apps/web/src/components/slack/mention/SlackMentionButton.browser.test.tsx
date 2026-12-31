@@ -17,9 +17,9 @@ import {
   ProjectId,
   RunId,
   RuntimeRequestId,
-  SlackChannelId,
   ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { SlackChannelId } from "@t3tools/contracts/slack";
 import { DEFAULT_CLIENT_SETTINGS, type SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

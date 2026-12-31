@@ -5,7 +5,7 @@ import {
   undoSecondsLeft,
   URGENT_MS,
 } from "@t3tools/client-runtime/state/question-inbox-view";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useSyncExternalStore } from "react";

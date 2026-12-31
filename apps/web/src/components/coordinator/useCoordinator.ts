@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
 import { isAuthorizationFailure } from "@t3tools/client-runtime/rpc";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import * as Effect from "effect/Effect";
 import { AsyncResult, Atom } from "effect/reactivity";

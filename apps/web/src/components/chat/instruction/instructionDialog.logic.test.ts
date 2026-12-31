@@ -1,12 +1,12 @@
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   DispatchInstructionRpcError,
-  EnvironmentAuthorizationError,
-  ThreadId,
   type DispatchInstruction,
   type DispatchInstructionEntry,
   type DispatchInstructionGiveResult,
   type DispatchInstructionPreview,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dispatchInstruction";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it } from "vite-plus/test";

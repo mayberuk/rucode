@@ -1,12 +1,11 @@
 import { underWay } from "@t3tools/client-runtime/state/chief/view";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   CoordinatorSnapshot,
   CoordinatorThreadRecord,
-  EnvironmentId,
   OverseenReason,
   RemoteThread,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { budgetState } from "@t3tools/shared/chief/budget";
 
 import { showFact, type SettledFeed, type ShownFact } from "./coordinatorView.logic";

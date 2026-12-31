@@ -1,4 +1,4 @@
-import type { SlackChannelId, SlackMessage, SlackPerson, SlackTs } from "@t3tools/contracts";
+import type { SlackChannelId, SlackMessage, SlackPerson, SlackTs } from "@t3tools/contracts/slack";
 
 export type SlackReaderItem =
   | { kind: "day"; key: string; dayStartMs: number }

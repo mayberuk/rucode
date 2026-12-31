@@ -4,7 +4,7 @@ import {
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   type OrchestrationV2AppThread,
   type OrchestrationV2Run,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 /** At 150,000 more than half of ordinary chats would get the offer; at 250,000 about 40% do. */
 const LONG_CHAT_MIN_TOKENS = 250_000;

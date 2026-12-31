@@ -2,7 +2,7 @@ import type {
   OrchestrationV2CommandSummary,
   OrchestrationV2CommandSummaryChip,
   OrchestrationV2CommandViewKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 import type { WorkLogToolLifecycleStatus } from "../../../session-logic";
 

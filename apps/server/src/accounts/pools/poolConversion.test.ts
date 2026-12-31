@@ -1,13 +1,9 @@
-import {
-  AccountKey,
-  AccountPoolBook,
-  AccountPoolKey,
-  type AccountRegistryEntry,
-  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-  EnvironmentId,
-  ProviderInstanceId,
-  ServerSettings,
-} from "@t3tools/contracts";
+import { AccountPoolBook } from "@t3tools/contracts/accountPools";
+import { DEFAULT_ACCOUNT_SWITCHING_SETTINGS } from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey, type AccountRegistryEntry } from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ServerSettings } from "@t3tools/contracts/settings";
 import { mergePoolBooks } from "@t3tools/shared/accountPoolBook";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";

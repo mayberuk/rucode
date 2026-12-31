@@ -1,29 +1,35 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { describe, expect, it } from "@effect/vitest";
 import {
-  CoordinatorError,
   EnvironmentId,
   MessageId,
   NodeId,
-  OrchestratorMcpFailure,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   RuntimeRequestId,
-  SetHoldParameters,
   ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  CoordinatorError,
+  SetHoldParameters,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
   type Fact,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2OpenQuestion,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2ServerCommand,
+  type StatusNeeds,
+} from "@t3tools/contracts/coordinator";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2OpenQuestion,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2ServerCommand,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  OrchestratorMcpFailure,
   type OrchestratorMcpThreadInterruptInput,
   type OrchestratorMcpThreadSendInput,
   type OrchestratorMcpThreadSendResult,
-  type StatusNeeds,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

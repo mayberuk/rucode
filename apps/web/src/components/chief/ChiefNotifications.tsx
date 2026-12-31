@@ -1,11 +1,9 @@
 import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import { isAtomCommandOutcomeUnknown, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  type ChiefSnapshot,
-  type DesktopNoticeEvent,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefSnapshot } from "@t3tools/contracts/chief";
+import type { DesktopNoticeEvent } from "@t3tools/contracts/ipc";
 import { useLocation, useNavigate } from "@tanstack/react-router";
 import { msg, useMessages } from "gt-react";
 import { useContext, useEffect, useLayoutEffect, useState } from "react";

@@ -1,13 +1,11 @@
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
-  EnvironmentId,
   IssueTrackerKind,
-  ProjectId,
-  ThreadId,
   type IssueDetail,
   type IssueRef,
-  type ScopedThreadRef,
   type ThreadIssueLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";

@@ -1,10 +1,5 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type PluginCard,
-  type PluginCardId,
-  type ReviewdeskQueueRow,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PluginCard, PluginCardId, ReviewdeskQueueRow } from "@t3tools/contracts/pluginCards";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { toastManager } from "~/components/ui/toast";

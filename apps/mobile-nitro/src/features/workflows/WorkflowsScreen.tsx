@@ -12,7 +12,8 @@ import {
   type WorkflowListTab,
   type WorkflowRunNode,
 } from "@t3tools/client-runtime/workflows";
-import type { EnvironmentId, WorkflowRunsSnapshot } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { WorkflowRunsSnapshot } from "@t3tools/contracts/workflow";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
 import { msg, type Msg } from "gt-i18n";

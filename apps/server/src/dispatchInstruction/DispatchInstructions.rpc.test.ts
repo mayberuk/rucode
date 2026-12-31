@@ -1,12 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
-import {
-  type DispatchInstructionList,
-  type OrchestrationV2ThreadShell,
-  ProjectId,
-  ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DispatchInstructionList } from "@t3tools/contracts/dispatchInstruction";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

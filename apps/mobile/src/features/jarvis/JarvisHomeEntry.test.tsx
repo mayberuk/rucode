@@ -2,14 +2,10 @@ import { RegistryContext } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
   EnvironmentAuthorizationError,
-  EnvironmentId,
-  IsoDateTime,
-  JarvisError,
-  ThreadId,
-  type JarvisProposalCard,
-  type JarvisToday,
-  type PluginThreadCards,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { JarvisError, type JarvisToday } from "@t3tools/contracts/jarvis";
+import type { JarvisProposalCard, PluginThreadCards } from "@t3tools/contracts/pluginCards";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { act, createElement, type ReactNode } from "react";

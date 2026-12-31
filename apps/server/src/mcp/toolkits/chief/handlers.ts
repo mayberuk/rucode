@@ -1,9 +1,6 @@
-import {
-  ChiefError,
-  OrchestratorMcpFailure,
-  promiseModeOf,
-  type ChiefTrackParameters,
-} from "@t3tools/contracts";
+import { ChiefError } from "@t3tools/contracts/chief";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { promiseModeOf, type ChiefTrackParameters } from "@t3tools/contracts/promises";
 import type * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,21 +1,18 @@
 import { afterEach, assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
+import type { AccountSwitchRecord, ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import {
-  AccountKey,
-  AccountPoolKey,
-  type AccountSwitchRecord,
   CommandId,
   EnvironmentId,
   EventId,
   MessageId,
-  type ModelSelection,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ThreadId,
   TurnItemId,
-  type ThreadAccountMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";

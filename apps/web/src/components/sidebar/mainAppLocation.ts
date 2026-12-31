@@ -1,4 +1,4 @@
-import { PENDING_PANEL_PATH } from "@t3tools/contracts";
+import { PENDING_PANEL_PATH } from "@t3tools/contracts/pendingRequestInbox";
 import { useNavigate, useRouter, type AnyRouter } from "@tanstack/react-router";
 
 import { GUEST_PAGE_PATH } from "../../guestPage";

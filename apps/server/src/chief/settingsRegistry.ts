@@ -1,4 +1,4 @@
-import { ClientSettingsSchema, ServerSettings } from "@t3tools/contracts";
+import { ClientSettingsSchema, ServerSettings } from "@t3tools/contracts/settings";
 
 export type SettingClass = "undoable" | "needs-you" | "irreversible";
 

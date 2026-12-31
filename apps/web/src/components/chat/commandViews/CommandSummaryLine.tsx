@@ -1,4 +1,4 @@
-import type { OrchestrationV2CommandSummaryChip } from "@t3tools/contracts";
+import type { OrchestrationV2CommandSummaryChip } from "@t3tools/contracts/orchestrationV2";
 import { commandCompoundChips } from "@t3tools/shared/commandViews";
 import { useGT, plural, part } from "gt-react";
 import { TerminalIcon } from "lucide-react";

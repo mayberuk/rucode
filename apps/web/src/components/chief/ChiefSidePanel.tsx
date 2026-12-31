@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { comingUp, openQuestions } from "@t3tools/client-runtime/state/chief/view";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { type ComponentProps, useLayoutEffect, useState } from "react";

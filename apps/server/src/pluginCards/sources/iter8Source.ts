@@ -1,10 +1,9 @@
+import { iter8OpenCardKey, parseIter8OpenCardKey } from "@t3tools/contracts/iter8";
 import {
-  iter8OpenCardKey,
-  parseIter8OpenCardKey,
   PluginCardError,
   type Iter8RoundCardData,
   type PluginCard,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { iter8PageAddress } from "@t3tools/shared/preview";
 import * as Duration from "effect/Duration";

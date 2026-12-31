@@ -1,6 +1,6 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   Decision,
-  EnvironmentId,
   KeptReading,
   PieceFacts,
   PieceRef,
@@ -8,7 +8,7 @@ import type {
   PromiseEntry,
   PromiseLink,
   WorkInitiative,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/promises";
 import * as DateTime from "effect/DateTime";
 
 /** @public How long a login reading stays fresh, in milliseconds. */

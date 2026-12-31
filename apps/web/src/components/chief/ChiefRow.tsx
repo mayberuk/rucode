@@ -1,4 +1,4 @@
-import type { ContextMenuSource } from "@t3tools/contracts";
+import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import { T } from "gt-react";
 import { ConciergeBellIcon } from "lucide-react";
 import { useRef } from "react";

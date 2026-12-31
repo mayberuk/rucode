@@ -5,12 +5,12 @@ import {
   type AccountLabel,
   AccountPoolKey,
   AccountRegistryError,
-  EnvironmentId,
-  ProviderInstanceId,
   type AccountReadBack,
   type AccountRegistryEntry,
-  type ProviderAuthState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";

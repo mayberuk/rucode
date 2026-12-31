@@ -1,4 +1,4 @@
-import { slackConversationKey, slackUnseenCount, type SlackRow } from "@t3tools/contracts";
+import { slackConversationKey, slackUnseenCount, type SlackRow } from "@t3tools/contracts/slack";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import {

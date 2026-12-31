@@ -1,4 +1,4 @@
-import type { MachineAccountScope } from "@t3tools/contracts";
+import type { MachineAccountScope } from "@t3tools/contracts/accounts";
 import { mSource, msg } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";

@@ -1,11 +1,9 @@
 #!/usr/bin/env node
 import * as NodeUtil from "node:util";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  CodexSettings,
-  DEFAULT_TEXT_GENERATION_MODEL,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { DEFAULT_TEXT_GENERATION_MODEL } from "@t3tools/contracts/model";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { CodexSettings } from "@t3tools/contracts/settings";
 import { formatHandoffTranscript } from "@t3tools/provider-core/server/handoffSummaryContext";
 import { renderHandoffSummary } from "@t3tools/provider-core/server/handoffSummaryPrompt";
 import * as Duration from "effect/Duration";

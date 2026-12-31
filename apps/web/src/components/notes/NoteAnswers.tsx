@@ -1,4 +1,4 @@
-import type { NoteAsk } from "@t3tools/contracts";
+import type { NoteAsk } from "@t3tools/contracts/note";
 import { useGT } from "gt-react";
 
 import { Button } from "~/components/ui/button";

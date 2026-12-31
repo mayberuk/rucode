@@ -1,11 +1,11 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  EnvironmentId,
-  type DesktopSshEnvironmentBootstrap,
-  type DesktopSshEnvironmentEnsureOptions,
-  type DesktopSshEnvironmentTarget,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  DesktopSshEnvironmentBootstrap,
+  DesktopSshEnvironmentEnsureOptions,
+  DesktopSshEnvironmentTarget,
+} from "@t3tools/contracts/ipc";
 import * as NetService from "@t3tools/shared/Net";
 import { SshCommandError } from "@t3tools/ssh/errors";
 import * as Deferred from "effect/Deferred";

@@ -1,11 +1,10 @@
+import { ThreadId, type IsoDateTime } from "@t3tools/contracts/baseSchemas";
 import {
   StandingOrderId,
-  ThreadId,
   WatchId,
   type GrantEntry,
-  type IsoDateTime,
   type StandingOrder,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 import { assert, describe, it } from "@effect/vitest";
 import { RUCODE_FLAG_INSTRUCTION } from "@t3tools/provider-core/server/runtimeInstructions";
 import * as Context from "effect/Context";

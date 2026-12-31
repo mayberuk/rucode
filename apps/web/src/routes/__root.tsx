@@ -1,6 +1,7 @@
 import { useBroadcastMode } from "~/hooks/useBroadcastMode";
 import { reportClientError } from "~/lib/clientErrorReporting";
-import { PENDING_PANEL_PATH, type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
+import { PENDING_PANEL_PATH } from "@t3tools/contracts/pendingRequestInbox";
+import type { ServerLifecycleWelcomePayload } from "@t3tools/contracts/server";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   Outlet,

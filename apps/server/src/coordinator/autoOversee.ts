@@ -1,13 +1,10 @@
 import * as DateTime from "effect/DateTime";
-import {
-  type IsoDateTime,
-  type OrchestrationV2Actor,
-  type OrchestrationV2AppThread,
-  type RemoteOversight,
-  type OverseenLink,
-  type OverseenReason,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { RemoteOversight, OverseenLink, OverseenReason } from "@t3tools/contracts/coordinator";
+import type {
+  OrchestrationV2Actor,
+  OrchestrationV2AppThread,
+} from "@t3tools/contracts/orchestrationV2";
 
 import { isPairSeatThreadId } from "../pairSeatThreadId.ts";
 import type { Resolution } from "./CoordinatorDirectory.ts";

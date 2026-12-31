@@ -1,4 +1,5 @@
-import type { EnvironmentId, PluginDispatchSummary } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PluginDispatchSummary } from "@t3tools/contracts/pluginCards";
 
 import type { CardTone, CheckIconName } from "../../cards/dispatchCards.logic";
 

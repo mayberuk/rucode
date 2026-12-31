@@ -12,7 +12,7 @@ import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtim
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { isHeldForInput } from "@t3tools/client-runtime/state/threads";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
-import { type EnvironmentId, ThreadId, type TurnItemId } from "@t3tools/contracts";
+import { type EnvironmentId, ThreadId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   clampMcpAppHeight,
   mcpAppAllowAttribute,

@@ -8,25 +8,27 @@ import {
 import {
   MessageId,
   NodeId,
-  ORCHESTRATION_V2_WS_METHODS,
-  type DispatchDecisionCard,
-  type OrchestrationV2Command,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2ThreadLaunchInput,
-  PluginCardError,
-  type PluginLiveState,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
-  type SidebarProfile,
   ThreadId,
   TurnItemId,
-  WS_METHODS,
-} from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+} from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2Command,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2ThreadLaunchInput,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  type DispatchDecisionCard,
+  PluginCardError,
+  type PluginLiveState,
+} from "@t3tools/contracts/pluginCards";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { DEFAULT_CLIENT_SETTINGS, type SidebarProfile } from "@t3tools/contracts/settings";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,

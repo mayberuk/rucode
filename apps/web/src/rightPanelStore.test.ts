@@ -1,12 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  EnvironmentId,
-  RunId,
-  SlackChannelId,
-  type SlackConversationRef,
-  SlackTs,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { SlackChannelId, type SlackConversationRef, SlackTs } from "@t3tools/contracts/slack";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { useClosedViewStore } from "./closedViewStore";

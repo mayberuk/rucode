@@ -1,5 +1,5 @@
+import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   DispatchInstructionAck,
   type DispatchInstruction,
   DispatchInstructionEntry,
@@ -7,9 +7,7 @@ import {
   DispatchInstructionKind,
   DispatchInstructionPreview,
   DispatchInstructionRpcError,
-  MessageId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dispatchInstruction";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

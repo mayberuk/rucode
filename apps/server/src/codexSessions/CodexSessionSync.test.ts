@@ -4,18 +4,22 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
-  defaultInstanceIdForDriver,
   EventId,
-  isListedThreadLineage,
-  isProviderNativeSubagentThread,
   NodeId,
-  type OrchestrationProjectShell,
   ProjectId,
-  ProviderDriverKind,
   ProviderThreadId,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import {
+  isListedThreadLineage,
+  isProviderNativeSubagentThread,
+} from "@t3tools/contracts/orchestrationV2";
+import {
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+} from "@t3tools/contracts/providerInstance";
 import { codexRunThreadId } from "@t3tools/shared/codexExecRun";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";

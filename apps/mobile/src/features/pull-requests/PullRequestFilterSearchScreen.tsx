@@ -7,12 +7,11 @@ import {
   parsePullRequestQuery,
   pullRequestMenuFilters,
 } from "@t3tools/client-runtime/pull-request-query";
-import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestFilterOptionKind,
-  type PullRequestFilterOptionsInput,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  PullRequestFilterOptionKind,
+  PullRequestFilterOptionsInput,
+} from "@t3tools/contracts/pullRequest";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT } from "gt-react-native";

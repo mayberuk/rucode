@@ -5,7 +5,8 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
-import type { BootServiceStatus, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { BootServiceStatus } from "@t3tools/contracts/bootService";
 import { useGT, useMessages } from "gt-react";
 import { type ReactNode, useContext, useEffect, useState } from "react";
 

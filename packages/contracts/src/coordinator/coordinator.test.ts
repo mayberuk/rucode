@@ -4,9 +4,8 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as RpcSchema from "effect/rpc/RpcSchema";
 
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "../auth.ts";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   BoardRow,
   CallDraft,
   COORDINATOR_RPC_SCOPES,
@@ -38,9 +37,8 @@ import {
   RuleId,
   StageValue,
   TurnContext,
-  WS_METHODS,
-  WsRpcGroup,
-} from "../index.ts";
+} from "./index.ts";
+import { WS_METHODS, WsRpcGroup } from "../rpc.ts";
 
 const T0 = "2026-12-13T09:00:00.000Z";
 const T1 = "2026-12-13T09:05:00.000Z";

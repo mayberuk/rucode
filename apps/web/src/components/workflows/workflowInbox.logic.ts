@@ -13,7 +13,7 @@ import {
   type WorkflowRun,
   type WorkflowRunSubject,
   type WorkflowRunsSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workflow";
 import { parseUrl } from "@t3tools/shared/url";
 
 /** A question open on a run: what a row is decided by. */

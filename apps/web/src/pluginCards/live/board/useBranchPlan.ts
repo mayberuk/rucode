@@ -1,7 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, PluginBranchPlan, PluginInitiativePart } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PluginBranchPlan, PluginInitiativePart } from "@t3tools/contracts/pluginCards";
 import type { AtomRegistry } from "effect/reactivity";
 import { getMessages, msg } from "gt-react";
 import { useContext, useEffect, useRef, useState } from "react";

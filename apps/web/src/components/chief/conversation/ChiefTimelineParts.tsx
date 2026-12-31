@@ -6,12 +6,9 @@ import {
 } from "@t3tools/client-runtime/environment";
 import type { ThreadStructureVisibleTurnItem } from "@t3tools/client-runtime/state/models";
 import { profileForEnvironment } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
-import {
-  isCoordinatorWakeMessageId,
-  type EnvironmentId,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isCoordinatorWakeMessageId } from "@t3tools/contracts/coordinator";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import { useGT, useMessages } from "gt-react";

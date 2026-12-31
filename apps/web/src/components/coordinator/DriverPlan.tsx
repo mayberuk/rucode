@@ -1,4 +1,4 @@
-import type { CoordinatorThreadRecord } from "@t3tools/contracts";
+import type { CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
 import { useGT, useLocale, useMessages } from "gt-react";
 
 import { LeftBar } from "../chief/LeftBar";

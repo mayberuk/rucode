@@ -1,8 +1,8 @@
-import {
-  ClaudeSettings,
-  type ProviderInstanceConfig,
-  type ProviderInstanceEnvironment,
-} from "@t3tools/contracts";
+import type {
+  ProviderInstanceConfig,
+  ProviderInstanceEnvironment,
+} from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";

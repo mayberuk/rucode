@@ -1,22 +1,17 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, expectTypeOf, it } from "@effect/vitest";
-import {
-  type ChiefCard,
-  EnvironmentId,
-  type CoordinatorCall,
-  CoordinatorCallId,
-  EventId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
-  ProjectId,
-  ProviderInstanceId,
-  QuestionInboxState,
-  RunId,
-  type ServerSettings,
-  ThreadId,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+import { EnvironmentId, EventId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard } from "@t3tools/contracts/chief";
+import { type CoordinatorCall, CoordinatorCallId } from "@t3tools/contracts/coordinator";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Command,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { QuestionInboxState } from "@t3tools/contracts/questionInbox";
+import type { ServerSettings } from "@t3tools/contracts/settings";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -1,4 +1,4 @@
-import type { RefereeModeKind } from "@t3tools/contracts";
+import type { RefereeModeKind } from "@t3tools/contracts/referee";
 import { useGT } from "gt-react";
 
 export function useRefereeModeLabel(): (mode: {

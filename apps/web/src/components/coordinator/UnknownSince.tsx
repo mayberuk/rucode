@@ -1,4 +1,4 @@
-import type { CoordinatorSource } from "@t3tools/contracts";
+import type { CoordinatorSource } from "@t3tools/contracts/coordinator";
 import { useGT, useMessages } from "gt-react";
 import { SignalZeroIcon } from "lucide-react";
 

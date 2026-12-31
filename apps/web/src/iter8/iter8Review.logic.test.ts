@@ -1,11 +1,11 @@
+import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
 import type {
   Iter8Note,
   Iter8Page,
   Iter8ReviewSnapshot,
   Iter8Round,
   Iter8Session,
-  PreviewAnnotationPayload,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/iter8";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

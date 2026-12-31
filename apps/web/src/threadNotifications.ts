@@ -1,4 +1,5 @@
-import type { ChiefProfile, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefProfile } from "@t3tools/contracts/chief";
 import type { ClientSettings } from "@t3tools/contracts/settings";
 import { Atom } from "effect/reactivity";
 import { msg, type Msg } from "gt-react";

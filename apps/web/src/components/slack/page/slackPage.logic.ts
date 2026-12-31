@@ -1,13 +1,13 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   SlackChannelId,
   SlackError,
   SlackListTab,
   SlackTs,
   slackConversationKey,
-  type EnvironmentId,
   type SlackConversationRef,
   type SlackRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Schema from "effect/Schema";
 
 export type SlackPageTab = "activity" | SlackListTab;

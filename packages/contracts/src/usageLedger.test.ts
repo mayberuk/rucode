@@ -7,7 +7,7 @@ import {
   UsageRecord,
   UsageToolAnswer,
   UsageTotals,
-} from "./index.ts";
+} from "./usageLedger.ts";
 
 const fleetReadJson = Schema.toCodecJson(UsageFleetRead);
 const totalsJson = Schema.toCodecJson(UsageTotals);

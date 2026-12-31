@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { NoteTab } from "@t3tools/shared/noteList";
 import { part, plural, useGT } from "gt-react";
 import { useState } from "react";

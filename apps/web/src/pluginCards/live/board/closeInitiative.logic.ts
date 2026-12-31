@@ -5,7 +5,7 @@ import {
   type PluginInitiativeCloseInput,
   type PluginInitiativeCloseResult,
   type PluginInitiativeOutcome,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { msg } from "gt-react";
 
 export interface CloseDialogTarget {

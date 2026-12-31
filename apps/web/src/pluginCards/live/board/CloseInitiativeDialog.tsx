@@ -1,4 +1,7 @@
-import { CONSULT_SKIP_MIN_WORDS, type PluginInitiativeCloseInput } from "@t3tools/contracts";
+import {
+  CONSULT_SKIP_MIN_WORDS,
+  type PluginInitiativeCloseInput,
+} from "@t3tools/contracts/pluginCards";
 import { useGT, useMessages } from "gt-react";
 import { useId, useReducer, useRef, useState, type ComponentProps } from "react";
 

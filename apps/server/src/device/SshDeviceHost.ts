@@ -4,7 +4,7 @@ import {
   DeviceToolVersions,
   deviceToolInstallMessage,
   type SshDeviceHostConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/device";
 import {
   baseSshArgs,
   ownForwardBindFailure,

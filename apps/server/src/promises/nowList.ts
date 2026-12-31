@@ -1,18 +1,19 @@
 import { fileContentRevision } from "@t3tools/shared/fileContentRevision";
 import { holdsStage, isRunFinished, mergedWorkAt, saysDone } from "@t3tools/shared/coordinator";
-import {
-  ThreadId,
-  type ChiefCard,
-  type ChiefListRef,
-  type CoordinatorSnapshot,
-  type CoordinatorStage,
-  type CoordinatorThreadRecord,
-  type EnvironmentId,
-  type ListLine,
-  type LoginReading,
-  type PromiseEntry,
-  type PromiseLink,
-} from "@t3tools/contracts";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard } from "@t3tools/contracts/chief";
+import type {
+  CoordinatorSnapshot,
+  CoordinatorStage,
+  CoordinatorThreadRecord,
+} from "@t3tools/contracts/coordinator";
+import type {
+  ChiefListRef,
+  ListLine,
+  LoginReading,
+  PromiseEntry,
+  PromiseLink,
+} from "@t3tools/contracts/promises";
 import { NOBODY_MS } from "../coordinator/budgetWatch.ts";
 import { READING_COUNTS_MS, type JudgedPiece, type JudgeInput } from "./judge.ts";
 import { liveLink } from "./PromiseEntries.ts";

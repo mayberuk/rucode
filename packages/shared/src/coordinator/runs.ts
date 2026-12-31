@@ -1,4 +1,4 @@
-import type { CoordinatorStage, CoordinatorThreadRecord } from "@t3tools/contracts";
+import type { CoordinatorStage, CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
 
 export const isRunFinished = (
   record: Pick<CoordinatorThreadRecord, "settledAt" | "stage">,

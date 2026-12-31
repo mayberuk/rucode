@@ -3,7 +3,7 @@ import type {
   PendingInboxItem,
   PendingInboxPrompt,
   PendingInboxQuestion,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pendingRequestInbox";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   CheckIcon,

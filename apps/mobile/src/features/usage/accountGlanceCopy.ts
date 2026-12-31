@@ -5,7 +5,8 @@ import type {
   GlancePool,
   GlanceWindow,
 } from "@t3tools/client-runtime/state/account-glance";
-import type { AccountProvider, EnvironmentId } from "@t3tools/contracts";
+import type { AccountProvider } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { formatDuration } from "@t3tools/shared/usageLimitsCopy";
 import * as DateTime from "effect/DateTime";
 import { msg, part, plural, mSource } from "gt-react-native";

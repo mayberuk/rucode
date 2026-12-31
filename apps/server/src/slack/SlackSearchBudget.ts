@@ -1,4 +1,8 @@
-import { SLACK_SEARCH_PER_DAY, SLACK_SEARCH_PER_MINUTE, SlackError } from "@t3tools/contracts";
+import {
+  SLACK_SEARCH_PER_DAY,
+  SLACK_SEARCH_PER_MINUTE,
+  SlackError,
+} from "@t3tools/contracts/slack";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

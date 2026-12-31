@@ -2,7 +2,7 @@ import type {
   OrchestratorMcpThreadReadField,
   OrchestratorMcpThreadReadInput,
   OrchestratorMcpThreadReadView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
 
 import type { McpInvocationScope } from "../../McpInvocationContext.ts";
 

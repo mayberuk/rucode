@@ -1,8 +1,8 @@
 import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   SlackChannelId,
   SlackTeamId,
   SlackTs,
@@ -13,7 +13,7 @@ import {
   type SlackConversationRef,
   type SlackConversationSummary,
   type SlackRow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { useState } from "react";

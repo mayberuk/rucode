@@ -1,17 +1,16 @@
 import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   DispatchInstructionRpcError,
-  EnvironmentId,
-  ThreadId,
   type DispatchInstruction,
   type DispatchInstructionAck,
   type DispatchInstructionEntry,
   type DispatchInstructionGiveResult,
   type DispatchInstructionList,
   type DispatchInstructionPreview,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dispatchInstruction";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

@@ -1,22 +1,21 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import type { Note } from "@t3tools/contracts/note";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type { Project } from "@t3tools/contracts/project";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   PullRequestOperationError,
-  RunId,
-  TextGenerationError,
-  ThreadId,
-  type Note,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  type Project,
   type PullRequestDetail,
   type PullRequestDiffResult,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as NotesDriver from "@t3tools/issue-tracker-notes/server/driver";
 import type {
   NoteRepeatCheckGenerationInput,

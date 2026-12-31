@@ -10,7 +10,7 @@ import {
   type Iter8Round as Iter8ReviewRound,
   Iter8RoundStage,
   type Iter8Session,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/iter8";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

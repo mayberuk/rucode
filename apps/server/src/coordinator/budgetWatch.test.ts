@@ -1,10 +1,9 @@
-import {
-  ProjectId,
-  ThreadId,
-  type CoordinatorThreadRecord,
-  type DispatchRunView,
-  type Fact,
-} from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorThreadRecord,
+  DispatchRunView,
+  Fact,
+} from "@t3tools/contracts/coordinator";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import { budgetChanges } from "./budgetWatch.ts";

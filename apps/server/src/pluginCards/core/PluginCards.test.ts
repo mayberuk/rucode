@@ -1,21 +1,19 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type DispatchRunProgressCard,
-  type PluginBoardCard,
-  type PluginCard,
-  type PluginCardAction,
-  type PluginCardError,
-  type PluginClosedInitiative,
-  type PluginLiveDecision,
-  type PluginLiveInitiative,
-  type PluginLiveState,
-  type PluginThreadCards,
-  type ServerSettings,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type {
+  DispatchRunProgressCard,
+  PluginBoardCard,
+  PluginCard,
+  PluginCardAction,
+  PluginCardError,
+  PluginClosedInitiative,
+  PluginLiveDecision,
+  PluginLiveInitiative,
+  PluginLiveState,
+  PluginThreadCards,
+} from "@t3tools/contracts/pluginCards";
+import { DEFAULT_SERVER_SETTINGS, type ServerSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,4 @@
-import type { NoteStatus } from "@t3tools/contracts";
+import type { NoteStatus } from "@t3tools/contracts/note";
 import { noteTab } from "@t3tools/shared/noteList";
 import { useGT } from "gt-react";
 

@@ -13,16 +13,18 @@ import * as Layer from "effect/Layer";
 import * as Mime from "effect/http/Mime";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  IssueOperationError,
-  IssueTrackerKind,
-  IssueUnavailableError,
   isProviderSendTurnSupportedImageMimeType,
   PROVIDER_SEND_TURN_MAX_FILE_BYTES,
   PROVIDER_SEND_TURN_MAX_IMAGE_BYTES,
   PROVIDER_SEND_TURN_MAX_TOTAL_IMAGE_BYTES,
+} from "@t3tools/contracts/chatAttachment";
+import {
+  IssueOperationError,
+  IssueTrackerKind,
+  IssueUnavailableError,
   type IssueTrackerAccountId,
-  SourceControlProviderKind,
   type IssueCandidates,
   type IssueCandidatesInput,
   type IssueCommentInput,
@@ -52,9 +54,9 @@ import {
   type IssueTrackerProjectBinding,
   issueTrackerBindingScopes,
   type IssueUpdateInput,
-  type OrchestrationProjectShell,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import {
   isGeneratedNoteKey,
   NOTES_HOST,

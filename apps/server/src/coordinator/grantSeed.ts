@@ -3,7 +3,7 @@ import {
   StandingOrderId,
   type GrantAction,
   type GrantEntry,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
 
 type SeedEntry = Pick<
   GrantEntry,

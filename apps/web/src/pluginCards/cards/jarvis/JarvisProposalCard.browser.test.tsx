@@ -1,11 +1,10 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { JarvisCard } from "@t3tools/contracts/jarvis";
 import {
-  EnvironmentId,
   PluginCardError,
-  ThreadId,
-  type JarvisCard,
   type PluginCard,
   type PluginThreadCards,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import type { ReactNode } from "react";

@@ -7,7 +7,7 @@ import {
   QuestionInboxState,
   ReadyOlderResult,
   ReadyToTryItem,
-} from "./index.ts";
+} from "./questionInbox.ts";
 
 const at = "2026-12-26T09:00:00.000Z";
 const option = { key: "yes", label: "Ship it" };

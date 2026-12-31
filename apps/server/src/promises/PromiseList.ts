@@ -1,22 +1,22 @@
+import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChiefError, type ChiefProfile } from "@t3tools/contracts/chief";
 import {
-  ChiefError,
-  ChiefWorkReadingResult,
   CoordinatorDirectoryResult,
   type CoordinatorSnapshot,
+} from "@t3tools/contracts/coordinator";
+import type { PeerLinkSummary } from "@t3tools/contracts/peerLink";
+import {
+  ChiefWorkReadingResult,
   PromiseChiefs,
-  EnvironmentId,
   listRunsOn,
   promiseModeOf,
   type ChiefListParameters,
-  type ChiefProfile,
   type KeptReading,
   type ListEvent,
   type ListLine,
-  type PeerLinkSummary,
   type PieceRef,
   type PromiseMode,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/promises";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

@@ -1,25 +1,23 @@
 import { expect, it } from "@effect/vitest";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
   CoordinatorCallId,
   CoordinatorCreateInput,
   CoordinatorUpdateInput,
-  ProviderInstanceId,
   CoordinatorError,
   GrantEntryId,
   StandingOrderId,
-  ThreadId,
   WatchId,
-  WS_METHODS,
-  WsRpcGroup,
   type CoordinatorCall,
   type CoordinatorSnapshot,
   type Fact,
   type GrantEntry,
   type OverseenLink,
   type StandingOrder,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

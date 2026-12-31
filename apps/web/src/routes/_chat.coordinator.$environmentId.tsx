@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { createFileRoute } from "@tanstack/react-router";
 import { CoordinatorPanel } from "../components/coordinator/CoordinatorPanel";
 import { SidebarInset } from "../components/ui/sidebar";

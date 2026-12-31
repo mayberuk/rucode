@@ -5,23 +5,26 @@ import {
   CommandId,
   EventId,
   NodeId,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2UserInputQuestion,
+  ProjectId,
+  ProviderSessionId,
+  RuntimeRequestId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2UserInputQuestion,
+} from "@t3tools/contracts/orchestrationV2";
+import {
   PendingInboxAlreadyAnsweredError,
   type PendingInboxAnswer,
   type PendingInboxPrompt,
   type PendingInboxQuestion,
   PendingInboxNotAnswerableError,
   PendingInboxNotFoundError,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ProviderRequestKind,
-  ProviderSessionId,
-  RuntimeRequestId,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pendingRequestInbox";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderRequestKind } from "@t3tools/contracts/providerPolicy";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

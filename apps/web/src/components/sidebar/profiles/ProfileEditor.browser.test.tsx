@@ -1,13 +1,13 @@
 import "~/index.css";
 
 import { PrimaryConnectionTarget, RelayConnectionTarget } from "@t3tools/client-runtime/connection";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentTheme } from "@t3tools/contracts/server";
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  type EnvironmentTheme,
   type ServerSettingsPatch,
   type SidebarProfile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { BUILT_IN_THEMES } from "@t3tools/shared/themePalettes";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

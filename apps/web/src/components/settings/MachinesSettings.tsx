@@ -8,12 +8,14 @@ import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
-  resolveEnvironmentMachineKind,
   type AuthMcpClientAccess,
-  type EnvironmentId,
-  type ExecutionEnvironmentPlatformOs,
-  type SameMachineServer,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ExecutionEnvironmentPlatformOs,
+  SameMachineServer,
+} from "@t3tools/contracts/environment";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { Link } from "@tanstack/react-router";
 import * as Result from "effect/Result";
 import { AsyncResult } from "effect/reactivity";

@@ -1,10 +1,6 @@
-import {
-  isJarvisThread,
-  type EnvironmentId,
-  type JarvisToday,
-  type PluginCard,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isJarvisThread, type JarvisToday } from "@t3tools/contracts/jarvis";
+import type { PluginCard } from "@t3tools/contracts/pluginCards";
 
 type JarvisEntryView =
   | { readonly kind: "hidden" | "failed" }

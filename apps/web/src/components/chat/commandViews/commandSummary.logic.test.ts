@@ -2,7 +2,7 @@ import type {
   OrchestrationV2CommandSummary,
   OrchestrationV2CommandSummaryChip,
   OrchestrationV2CommandViewKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { GTProvider, useGT } from "gt-react";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

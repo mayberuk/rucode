@@ -1,4 +1,4 @@
-import type { OrchestrationV2Actor } from "@t3tools/contracts";
+import type { OrchestrationV2Actor } from "@t3tools/contracts/orchestrationV2";
 import { assistantCitationsToPlainText } from "@t3tools/shared/assistantCitations";
 import { isAttachmentOnlyBootstrapPrompt } from "@t3tools/shared/composerContextReferences";
 

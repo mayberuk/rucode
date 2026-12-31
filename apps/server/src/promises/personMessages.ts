@@ -1,10 +1,7 @@
-import {
-  chiefTellKey,
-  type OrchestrationV2ConversationMessage,
-  type PersonMessage,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { chiefTellKey } from "@t3tools/contracts/chief";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
+import type { PersonMessage } from "@t3tools/contracts/promises";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

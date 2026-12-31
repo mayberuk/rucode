@@ -1,13 +1,11 @@
-import {
-  CommandId,
-  MessageId,
-  type OrchestrationV2Notification,
-  type OrchestrationV2PendingBackgroundTask,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ThreadWait,
-  type OrchestrationV2TurnItem,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Notification,
+  OrchestrationV2PendingBackgroundTask,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ThreadWait,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   backgroundWorkHoldsCompletion,
   isPullRequestWatchTask,

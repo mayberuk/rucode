@@ -1,4 +1,5 @@
-import { threadIssueKeyOf, type ScopedThreadRef, type ThreadIssueLink } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { threadIssueKeyOf, type ThreadIssueLink } from "@t3tools/contracts/issue";
 import type { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { ChevronDownIcon, NotebookPenIcon } from "lucide-react";

@@ -1,9 +1,9 @@
-import {
-  type OrchestrationV2AppThread,
-  type ProviderInstanceEnvironment,
-  type ProviderInstanceId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import type {
+  ProviderInstanceEnvironment,
+  ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

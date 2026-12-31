@@ -1,12 +1,11 @@
 import { errorDisplayMessage } from "./errors/translatable.ts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { SecretReference, type SecretProviderId } from "@t3tools/contracts/secretReference";
 import {
-  SecretReference,
   secretRequestPageUrl,
-  type OrchestrationV2TurnItem,
-  type SecretProviderId,
   type SecretRequestAnswerInput,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/secretRequest";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import { builtInSecretProviderDefinitions } from "@t3tools/secret-provider-definitions/registry";
 import {
   formatComposerContextHref,

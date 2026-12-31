@@ -1,34 +1,38 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
-  type CoordinatorError,
   EnvironmentId,
-  GitManagerError,
   GitRefName,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  type CoordinatorError,
   type GrantEntry,
   GrantEntryId,
   type GrantRequest,
-  ProjectId,
-  ProviderInstanceId,
+} from "@t3tools/contracts/coordinator";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
+import { GitManagerError } from "@t3tools/contracts/git";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { OrchestrationV2ServerCommand as OrchestrationCommand } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import {
   PullRequestOperationError,
-  RunId,
-  SourceControlProviderKind,
-  ThreadId,
-  type OrchestrationProjectShell,
-  type OrchestrationV2ServerCommand as OrchestrationCommand,
   type PullRequestActionInput,
   type PullRequestActivity,
   type PullRequestDetail,
   type PullRequestDiffResult,
   type PullRequestListInput,
   type PullRequestRef,
-  type PullRequestReviewGuideResult,
   type PullRequestSubmitReviewInput,
   type PullRequestSummary,
   type PullRequestThreadComment,
-  type RepositoryIdentity,
-  type RuntimeMode,
-  type ThreadPullRequestLink,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pullRequest";
+import type { PullRequestReviewGuideResult } from "@t3tools/contracts/pullRequestReviewGuide";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { describe, expect, it } from "@effect/vitest";
 import { evaluateGrant } from "@t3tools/shared/coordinator";
 import * as HostProcess from "@t3tools/shared/HostProcess";

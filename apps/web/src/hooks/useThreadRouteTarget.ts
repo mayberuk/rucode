@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { resolveChief } from "@t3tools/client-runtime/state/chief/resolve";
 import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
-import { EnvironmentId, type ScopedThreadRef, type ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useMatches, type AnyRouter } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";

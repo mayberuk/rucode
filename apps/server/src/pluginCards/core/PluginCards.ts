@@ -1,3 +1,4 @@
+import type { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   type PluginCard,
   type PluginCardActionInput,
@@ -21,9 +22,7 @@ import {
   type PluginInitiativeReopenResult,
   type PluginLiveState,
   type PluginThreadCards,
-  type ThreadId,
-  type TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";

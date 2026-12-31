@@ -32,7 +32,8 @@ import {
   COORDINATOR_OVERSIGHT_INSTRUCTIONS,
   COORDINATOR_ROLE_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/runtimeInstructions";
-import { OrchestratorMcpCapabilitiesResult, UsageToolAnswer } from "@t3tools/contracts";
+import { OrchestratorMcpCapabilitiesResult } from "@t3tools/contracts/orchestratorMcp";
+import { UsageToolAnswer } from "@t3tools/contracts/usageLedger";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import { UsageToolkit } from "../../apps/server/src/mcp/toolkits/usage/tools.ts";
 import { briefRoute, gradeDevice } from "./device-grading.ts";

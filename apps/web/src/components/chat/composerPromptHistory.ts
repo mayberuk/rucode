@@ -5,7 +5,7 @@ import {
   type OrchestrationMessageContext,
   SlackContextRecord,
   ThreadContextRecord,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
 import {
   ATTACHMENT_ONLY_BOOTSTRAP_PROMPT,
   collectComposerContextReferences,

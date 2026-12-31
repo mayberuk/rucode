@@ -1,4 +1,4 @@
-import { SshLinkRoutesState } from "@t3tools/contracts";
+import { SshLinkRoutesState } from "@t3tools/contracts/sshLinkRoutes";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

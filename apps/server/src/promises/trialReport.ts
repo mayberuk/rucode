@@ -1,4 +1,4 @@
-import type { ListEvent } from "@t3tools/contracts";
+import type { ListEvent } from "@t3tools/contracts/promises";
 import * as DateTime from "effect/DateTime";
 
 const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric" });

@@ -1,4 +1,4 @@
-import { SlackChannelId, SlackTeamId, SlackTs, SlackUserId } from "@t3tools/contracts";
+import { SlackChannelId, SlackTeamId, SlackTs, SlackUserId } from "@t3tools/contracts/slack";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

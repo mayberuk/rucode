@@ -1,4 +1,4 @@
-import { SlackError } from "@t3tools/contracts";
+import { SlackError } from "@t3tools/contracts/slack";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";

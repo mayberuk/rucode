@@ -1,16 +1,13 @@
 // oxlint-disable effecttsgo/global-date -- Local-time fixtures keep fixed_time tasks independent of the UTC offset.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
+import { ProjectId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { LaunchFenceHeldError, type LaunchFenceHold } from "@t3tools/contracts/launchFence";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  LaunchFenceHeldError,
-  type LaunchFenceHold,
-  ProjectId,
-  ProviderInstanceId,
-  ScheduledTaskId,
   type ScheduledTaskUpsertInput,
   ScheduledTaskWebhookDeliveryId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/scheduledTask";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

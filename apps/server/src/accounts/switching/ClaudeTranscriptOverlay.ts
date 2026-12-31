@@ -1,16 +1,16 @@
+import type { AccountPoolBook, AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
 import {
   AccountPoolKey,
-  ClaudeSettings,
+  type AccountRegistryEntry,
+  type AccountSignInOrigin,
+} from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   ProviderInstanceId,
-  type AccountPoolBook,
-  type AccountPoolSnapshot,
-  type AccountRegistryEntry,
-  type AccountSignInOrigin,
-  type EnvironmentId,
-  type ServerSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings, type ServerSettings } from "@t3tools/contracts/settings";
 import { expandHomeVariable } from "@t3tools/provider-core/server/pathExpansion";
 import { poolResolver } from "@t3tools/shared/accountPoolBook";
 import { effectivePoolKey } from "@t3tools/shared/accountRegistry";

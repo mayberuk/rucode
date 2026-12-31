@@ -1,13 +1,13 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PluginLiveCliSession } from "@t3tools/contracts/cliSessions";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import type {
-  OrchestrationV2ThreadShell,
   PluginAgentRun,
   PluginInitiativeBoard,
   PluginInitiativeDecision,
-  PluginLiveCliSession,
   PluginLiveInitiative,
   PluginLiveState,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as DateTime from "effect/DateTime";
 import { mSource, msg } from "gt-react";
 

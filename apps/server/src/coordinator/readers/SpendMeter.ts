@@ -1,8 +1,8 @@
 import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
-  UsageTokenTotals,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { UsageTokenTotals } from "@t3tools/contracts/usage";
 
 export interface TurnPricingInput {
   /** Undefined when the turn names no model, so it cannot be priced and counts as unpriced. */

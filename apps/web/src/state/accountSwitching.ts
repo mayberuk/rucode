@@ -30,20 +30,18 @@ import type {
   EnvironmentThreadShell,
   EnvironmentThreadStructure,
 } from "@t3tools/client-runtime/state/models";
-import {
-  AuthDiagnosticsReadScope,
-  EnvironmentId,
-  isJarvisThread,
-  type AccountSignIn,
-  type AccountSwitchingSettings,
-  type AccountPoolBook,
-  type AccountPoolKey,
-  type AccountProvider,
-  type ProviderInstanceId,
-  type ScopedThreadRef,
-  type ServerSettings,
-  type ThreadAccountMode,
-} from "@t3tools/contracts";
+import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
+import type {
+  AccountSwitchingSettings,
+  ThreadAccountMode,
+} from "@t3tools/contracts/accountSwitching";
+import type { AccountSignIn, AccountPoolKey, AccountProvider } from "@t3tools/contracts/accounts";
+import { AuthDiagnosticsReadScope } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isJarvisThread } from "@t3tools/contracts/jarvis";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";

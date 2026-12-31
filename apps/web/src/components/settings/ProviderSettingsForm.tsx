@@ -1,17 +1,16 @@
 import { useState } from "react";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SecretReference } from "@t3tools/contracts/secretReference";
 import {
-  acceptsSecretReference,
-  isSecretReference,
   isSecretSetting,
-  type EnvironmentId,
   type ProviderSettingsFormAnnotation,
   type ProviderSettingsFormControl,
   type ProviderSettingsFormOption,
   type ProviderSettingsFormSchemaAnnotation,
-  type SecretReference,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { acceptsSecretReference, isSecretReference } from "@t3tools/contracts/settingsSecretValue";
 import { mSource, msg, T, useGT, useMessages, type Msg } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 

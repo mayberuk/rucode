@@ -40,8 +40,6 @@ import {
 } from "./chat/threadSubagentsPanel.logic";
 import {
   NodeId,
-  ProviderDriverKind,
-  type ServerProvider,
   CheckpointId,
   CheckpointScopeId,
   ContextHandoffId,
@@ -49,13 +47,14 @@ import {
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   ProviderSessionId,
   ProviderThreadId,
   ThreadId,
   TurnItemId,
   RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as DateTime from "effect/DateTime";
 import { deriveProviderInstanceEntries } from "../providerInstances";
 import {

@@ -1,4 +1,4 @@
-import type { PluginCardKind } from "@t3tools/contracts";
+import type { PluginCardKind } from "@t3tools/contracts/pluginCards";
 import { useMessages } from "gt-react";
 import {
   CheckIcon,

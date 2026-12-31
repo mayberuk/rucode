@@ -7,19 +7,18 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { machineStateText } from "@t3tools/client-runtime/state/accountPoolText";
 import { nextSignInStep } from "@t3tools/client-runtime/state/accountSignInSequence";
+import { DEFAULT_KEEP, type PoolBookPool } from "@t3tools/contracts/accountPools";
 import {
   AccountPoolKey,
   AccountRegistryError,
-  DEFAULT_KEEP,
   type AccountKey,
   type AccountProvider,
   type AccountReadBack,
   type AccountRegistryEntry,
   type AccountRegistryErrorReason,
-  type EnvironmentId,
-  type PoolBookPool,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, useMessages } from "gt-react";

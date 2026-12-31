@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
+import { AuthMcpClientAccess } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  AuthMcpClientAccess,
-  EnvironmentId,
-  ProviderInstanceId,
   SlackChannelId,
   SlackError,
   type SlackConnectionStatus,
@@ -13,8 +13,7 @@ import {
   type SlackSearchResult,
   SlackTs,
   SlackUserId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

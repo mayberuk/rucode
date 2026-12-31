@@ -1,10 +1,6 @@
-import {
-  ChatAttachmentId,
-  ComposerContextId,
-  EnvironmentId,
-  ProjectId,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
 import {

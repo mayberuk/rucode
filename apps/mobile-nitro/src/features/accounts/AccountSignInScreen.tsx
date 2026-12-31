@@ -17,13 +17,9 @@ import {
   type AtomCommand,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import {
-  AccountRegistryError,
-  type AccountProvider,
-  type ProviderAuthInteraction,
-  type ProviderAuthState,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import { AccountRegistryError, type AccountProvider } from "@t3tools/contracts/accounts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthInteraction, ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import { T3UIKit } from "app-t3uikit";
 import * as Schema from "effect/Schema";

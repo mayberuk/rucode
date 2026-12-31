@@ -1,4 +1,4 @@
-import type { RaiseCallParameters } from "@t3tools/contracts";
+import type { RaiseCallParameters } from "@t3tools/contracts/coordinator";
 
 interface CallLintIssue {
   readonly field: string;

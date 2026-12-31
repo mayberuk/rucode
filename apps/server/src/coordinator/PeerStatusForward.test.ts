@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
-import { CoordinatorError, EnvironmentId, PeerReportResult, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError, PeerReportResult } from "@t3tools/contracts/coordinator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

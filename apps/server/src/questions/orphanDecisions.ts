@@ -1,4 +1,5 @@
-import { decisionWaitsOnPerson, MessageId } from "@t3tools/contracts";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
+import { decisionWaitsOnPerson } from "@t3tools/contracts/pluginCards";
 import { truncate } from "@t3tools/shared/String";
 import * as Clock from "effect/Clock";
 import * as Duration from "effect/Duration";

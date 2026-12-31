@@ -1,12 +1,11 @@
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type QuestionInboxItem,
   type QuestionInboxState,
   type QuestionInboxStatus,
   questionReachedAt,
   type ReadyToTryItem,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/questionInbox";
 
 type InEnvironment<A> = A & { readonly environmentId: EnvironmentId };
 

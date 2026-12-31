@@ -1,4 +1,4 @@
-import type { CacheWindow, Fact } from "@t3tools/contracts";
+import type { CacheWindow, Fact } from "@t3tools/contracts/coordinator";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

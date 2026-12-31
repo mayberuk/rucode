@@ -1,5 +1,5 @@
-import type { ChiefCard, ChiefCardOption, SidebarProfile } from "@t3tools/contracts";
-import type { TimestampFormat } from "@t3tools/contracts/settings";
+import type { ChiefCard, ChiefCardOption } from "@t3tools/contracts/chief";
+import type { TimestampFormat, SidebarProfile } from "@t3tools/contracts/settings";
 import { matchAnswer } from "@t3tools/shared/chief/answerMatch";
 import { useGT, useMessages } from "gt-react";
 import { CheckIcon, ChevronDownIcon, ClockIcon, TriangleAlertIcon } from "lucide-react";

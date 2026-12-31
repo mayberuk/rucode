@@ -1,12 +1,8 @@
+import type { AccountPoolError } from "@t3tools/contracts/accountPools";
 import {
   AccountKey,
   AccountRegistryError,
-  CodexSettings,
-  defaultInstanceIdForDriver,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type AccountIdentity,
-  type AccountPoolError,
   type AccountPoolKey,
   type AccountProvider,
   type AccountReadBack,
@@ -14,11 +10,16 @@ import {
   type AccountRegistryErrorReason,
   type AccountRegistrySnapshot,
   type AccountSignIn,
+} from "@t3tools/contracts/accounts";
+import {
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+  ProviderInstanceId,
   type ProviderInstanceConfig,
-  type ServerProvider,
-  type WS_METHODS,
-  type WsRpcGroup,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import type { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { CodexSettings } from "@t3tools/contracts/settings";
 import {
   derivedPoolKey,
   machineVerdict,

@@ -1,15 +1,13 @@
 import { makeForegroundWorkTracker } from "../orchestration-v2/foregroundWork.ts";
 import type { AgentAwarenessThread } from "../orchestration-v2/ProjectionStore.ts";
+import { ThreadId, type EnvironmentId, type RunId } from "@t3tools/contracts/baseSchemas";
+import { isCoordinatorWakeMessageId } from "@t3tools/contracts/coordinator";
 import {
-  DEFAULT_SERVER_SETTINGS,
-  isCoordinatorWakeMessageId,
   isListedThreadLineage,
-  ThreadId,
-  type EnvironmentId,
   type OrchestrationV2DomainEvent,
-  type Project,
-  type RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { Project } from "@t3tools/contracts/project";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
   RelayApi,
   RelayAgentActivityPublishRateLimitedError,

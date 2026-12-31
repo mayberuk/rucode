@@ -1,9 +1,5 @@
-import type {
-  CoordinatorThreadRecord,
-  EnvironmentId,
-  RemoteThread,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorThreadRecord, RemoteThread } from "@t3tools/contracts/coordinator";
 import { mSource, msg, part, plural } from "gt-react";
 
 import type { MessageResolver } from "../../i18n/messages";

@@ -1,4 +1,4 @@
-import type { IssueListEntry } from "@t3tools/contracts";
+import type { IssueListEntry } from "@t3tools/contracts/issue";
 
 import type { NoteChipRef } from "~/lib/noteContext";
 

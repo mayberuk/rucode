@@ -1,5 +1,6 @@
 import { createKeptSummaryStore } from "@t3tools/client-runtime/state/question-inbox";
-import type { EnvironmentId, KeptSummaryInput } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { KeptSummaryInput } from "@t3tools/contracts/questionInbox";
 import { useGT } from "gt-react-native";
 import { useSyncExternalStore } from "react";
 import { Pressable, ScrollView } from "react-native";

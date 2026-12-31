@@ -1,4 +1,4 @@
-import type { SidebarProfileIcon, SidebarProfileIconColor } from "@t3tools/contracts";
+import type { SidebarProfileIcon, SidebarProfileIconColor } from "@t3tools/contracts/settings";
 import {
   BriefcaseIcon,
   CpuIcon,

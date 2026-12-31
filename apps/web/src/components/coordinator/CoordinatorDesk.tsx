@@ -1,10 +1,6 @@
-import {
-  AuthOrchestrationOperateScope,
-  type CallSummary,
-  type CoordinatorCall,
-  type EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CallSummary, CoordinatorCall } from "@t3tools/contracts/coordinator";
 import { Link } from "@tanstack/react-router";
 import { useGT, useLocale, useMessages } from "gt-react";
 import { ChevronRightIcon, SettingsIcon } from "lucide-react";

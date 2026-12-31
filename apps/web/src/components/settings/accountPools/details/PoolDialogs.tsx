@@ -2,8 +2,8 @@ import {
   COMPANY_BACKUP_KEEP,
   type AccountKeepAmount,
   type AccountPoolEdit,
-  type AccountPoolKey,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountPools";
+import type { AccountPoolKey } from "@t3tools/contracts/accounts";
 import { useMessages } from "gt-react";
 import { TriangleAlertIcon, Trash2Icon } from "lucide-react";
 import { useState, type ReactNode } from "react";

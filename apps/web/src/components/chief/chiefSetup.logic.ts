@@ -1,10 +1,8 @@
-import type {
-  AccountPoolBook,
-  EnvironmentId,
-  EnvironmentMachineKind,
-  MachineAccountScope,
-  SidebarProfile,
-} from "@t3tools/contracts";
+import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
+import type { MachineAccountScope } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
+import type { SidebarProfile } from "@t3tools/contracts/settings";
 
 import type { ProviderInstanceEntry } from "../../providerInstances";
 

@@ -3,7 +3,7 @@ import {
   PluginCardError,
   type PluginInitiativeReopenInput,
   type PluginInitiativeReopenResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

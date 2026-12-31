@@ -6,18 +6,20 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { HttpClient } from "effect/http";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentCloudEndpointUnavailableError,
-  type EnvironmentCloudLinkStateResult,
-  type EnvironmentConnectReachability,
   EnvironmentHttpBadRequestError,
   EnvironmentHttpConflictError,
   EnvironmentHttpForbiddenError,
   EnvironmentHttpInternalServerError,
   EnvironmentHttpUnauthorizedError,
-  EnvironmentId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentConnectHttp";
+import {
+  EnvironmentCloudEndpointUnavailableError,
+  type EnvironmentCloudLinkStateResult,
+  type EnvironmentConnectReachability,
+} from "@t3tools/contracts/environmentHttp";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   type RelayEnvironmentLinkResponse,
   type RelayManagedEndpointProviderKind,

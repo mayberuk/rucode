@@ -1,11 +1,7 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  isJarvisThread,
-  jarvisDayOf,
-  type EnvironmentId,
-  type PluginThreadCards,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isJarvisThread, jarvisDayOf } from "@t3tools/contracts/jarvis";
+import type { PluginThreadCards } from "@t3tools/contracts/pluginCards";
 
 type JarvisTagged = { readonly tags?: ReadonlyArray<string> | null | undefined };
 

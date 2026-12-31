@@ -1,26 +1,28 @@
 import {
-  coordinatorWakeMessageId,
   ThreadId,
-  WakeId,
-  type ChiefWakeClass,
-  type PluginCard,
-  type PluginCardPlacement,
-  type PluginDecisionAnswerProgress,
-  type WorktreeSetupSnapshot,
-} from "@t3tools/contracts";
-import {
   CheckpointRef,
   NodeId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderTurnId,
   RunAttemptId,
   TurnItemId,
   RuntimeRequestId,
-  type OrchestrationV2OpenQuestion,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+  MessageId,
+  RunId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ChiefWakeClass } from "@t3tools/contracts/chief";
+import { coordinatorWakeMessageId, WakeId } from "@t3tools/contracts/coordinator";
+import type {
+  OrchestrationV2OpenQuestion,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type {
+  PluginCard,
+  PluginCardPlacement,
+  PluginDecisionAnswerProgress,
+} from "@t3tools/contracts/pluginCards";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import * as DateTime from "effect/DateTime";
 import {
   deriveTimelineEntriesFromVisibleTurnItems,
@@ -36,7 +38,6 @@ import {
 } from "../../test-fixtures";
 import type { TurnDiffSummary } from "../../types";
 import { describe, expect, it } from "vite-plus/test";
-import { MessageId, RunId } from "@t3tools/contracts";
 import {
   computeStableMessagesTimelineRows,
   deriveMessagesTimelineRows,

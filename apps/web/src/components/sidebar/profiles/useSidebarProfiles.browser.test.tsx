@@ -2,14 +2,9 @@ import { RegistryContext } from "@effect/atom-react";
 import { RelayConnectionTarget } from "@t3tools/client-runtime/connection";
 import { scopeThreadShell } from "@t3tools/client-runtime/state/models";
 import { EMPTY_SHELL_STATE } from "@t3tools/client-runtime/state/shell";
-import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type SidebarProfile,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS, type SidebarProfile } from "@t3tools/contracts/settings";
 import {
   createMemoryHistory,
   createRootRoute,

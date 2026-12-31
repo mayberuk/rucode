@@ -1,15 +1,15 @@
 import "~/index.css";
 
-import {
-  ThreadId,
-  type CoordinatorSnapshot,
-  type CoordinatorSource,
-  type CoordinatorSpend,
-  type Fact,
-  type HostJob,
-  type HostView,
-  type ModelMix,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorSnapshot,
+  CoordinatorSource,
+  CoordinatorSpend,
+  Fact,
+  HostJob,
+  HostView,
+  ModelMix,
+} from "@t3tools/contracts/coordinator";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

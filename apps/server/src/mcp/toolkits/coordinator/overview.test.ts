@@ -1,14 +1,12 @@
 import { expect, it } from "@effect/vitest";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorCallId,
-  ProjectId,
-  ThreadId,
   type CoordinatorCall,
   type CoordinatorSnapshot,
   type CoordinatorThreadRecord,
-  type PieceFacts,
-  type PieceWaits,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { PieceFacts, PieceWaits } from "@t3tools/contracts/promises";
 
 import { makeOverview, makeOverviewDetail } from "./overview.ts";
 

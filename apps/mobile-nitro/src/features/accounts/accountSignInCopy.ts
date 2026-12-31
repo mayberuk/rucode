@@ -11,9 +11,8 @@ import type {
   AccountProvider,
   AccountRegistryEntry,
   AccountScope,
-  ProviderAuthInteraction,
-  ProviderAuthState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import type { ProviderAuthInteraction, ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import {
   derivedPoolKey,
   suggestAccountLabelOrdinal,

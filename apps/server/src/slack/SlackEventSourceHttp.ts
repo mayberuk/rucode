@@ -1,4 +1,4 @@
-import { SlackError } from "@t3tools/contracts";
+import { SlackError } from "@t3tools/contracts/slack";
 import * as Effect from "effect/Effect";
 import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";

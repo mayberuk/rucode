@@ -1,10 +1,10 @@
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
-  ProviderInstanceId,
   UsageLimitEstimate,
   UsageLimitEstimateAccount,
   UsageLimitEstimateBucket,
   UsageLimitEstimateWindow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usage";
 import * as DateTime from "effect/DateTime";
 
 import type { UsageLimitSample } from "./UsageLimitHistory.ts";

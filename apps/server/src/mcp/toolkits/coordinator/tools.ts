@@ -15,13 +15,10 @@ import {
   GatherEvidenceResult,
   HandoverContextResult,
   MachineResult,
-  OrchestratorMcpFailure,
   OverseeParameters,
   OverseeResult,
   OverviewParameters,
   OverviewResult,
-  PieceWaitParameters,
-  PieceWaitResult,
   RaiseCallParameters,
   RaiseCallResult,
   RecordCreationParameters,
@@ -42,7 +39,9 @@ import {
   UnwatchResult,
   WatchParameters,
   WatchResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { PieceWaitParameters, PieceWaitResult } from "@t3tools/contracts/promises";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 

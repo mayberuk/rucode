@@ -1,9 +1,6 @@
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   NoteError,
-  ORCHESTRATION_V2_WS_METHODS,
-  ThreadId,
-  WS_METHODS,
   type Note,
   type NoteAddInput,
   type NoteChanged,
@@ -15,8 +12,10 @@ import {
   type NotesListInput,
   type NoteStartInput,
   type NoteUndoInput,
-  type ServerConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/note";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { isByAuthor, noteTab } from "@t3tools/shared/noteList";
 import * as Effect from "effect/Effect";

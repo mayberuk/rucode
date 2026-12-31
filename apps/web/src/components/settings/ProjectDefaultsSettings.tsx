@@ -1,13 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { managedRuntimeModeDenial } from "@t3tools/client-runtime/contract-labels";
-import {
-  type AccountPoolKey,
-  DEFAULT_SERVER_SETTINGS,
-  type AccountProvider,
-  type EnvironmentId,
-  type ModelSelection,
-  type WorktreeSubmodules,
-} from "@t3tools/contracts";
+import type { AccountPoolKey, AccountProvider } from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { WorktreeSubmodules } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { createModelSelection, pickModelSelection } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";

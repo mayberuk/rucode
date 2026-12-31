@@ -1,9 +1,9 @@
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   PluginCardId,
   PluginLiveDecision,
   PluginLiveState,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 
 /** A dispatch decision that waits on a person and can be answered in one thread. */
 export interface ThreadDispatchDecision {

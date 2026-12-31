@@ -1,12 +1,11 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefApplySettingResult,
   ChiefError,
-  ClientServerSettingsPatch,
-  ServerSettings,
   type ChiefCard,
   type ChiefDone,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/chief";
+import { ClientServerSettingsPatch, ServerSettings } from "@t3tools/contracts/settings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

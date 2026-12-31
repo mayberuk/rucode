@@ -1,5 +1,5 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   PluginCardError,
   type PluginBoardColumn,
   type PluginBoardEdit,
@@ -15,7 +15,7 @@ import {
   type PluginInitiativePhase,
   type PluginInitiativeWave,
   type PluginLiveState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { formatUsd } from "@t3tools/shared/usageFormat";
 import * as Schema from "effect/Schema";
 

@@ -1,4 +1,5 @@
-import type { AccountPoolError, AccountSwitchCause } from "@t3tools/contracts";
+import type { AccountPoolError } from "@t3tools/contracts/accountPools";
+import type { AccountSwitchCause } from "@t3tools/contracts/accountSwitching";
 import { msg, part, plural, type Msg } from "gt-react";
 
 const memoryUnavailable = msg("The pool's memory folder could not be used.");

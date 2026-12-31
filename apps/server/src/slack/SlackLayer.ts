@@ -1,4 +1,4 @@
-import { SLACK_DEFAULT_COMMAND } from "@t3tools/contracts";
+import { SLACK_DEFAULT_COMMAND } from "@t3tools/contracts/slack";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import type * as FileSystem from "effect/FileSystem";

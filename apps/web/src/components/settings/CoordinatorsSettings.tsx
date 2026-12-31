@@ -1,15 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthOrchestrationOperateScope,
-  resolveEnvironmentMachineKind,
-  type CoordinatorProfile,
-  type CoordinatorSnapshot,
-  type EnvironmentId,
-  type GrantAction,
-  type GrantEntry,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  CoordinatorProfile,
+  CoordinatorSnapshot,
+  GrantAction,
+  GrantEntry,
+} from "@t3tools/contracts/coordinator";
+import { resolveEnvironmentMachineKind, type ServerProvider } from "@t3tools/contracts/server";
 import { Link, useSearch } from "@tanstack/react-router";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useLocale } from "gt-react";

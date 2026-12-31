@@ -1,7 +1,8 @@
 import "~/index.css";
 
 import { isDriverTroubled } from "@t3tools/client-runtime/state/sidebar-profiles/arrange";
-import { EnvironmentId, ThreadId, type CoordinatorSnapshot } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import { describe, expect, it } from "vite-plus/test";
 
 import { render } from "../../../../test/render";

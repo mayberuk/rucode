@@ -1,4 +1,5 @@
-import type { AccountIdentity, PoolBookPool } from "@t3tools/contracts";
+import type { PoolBookPool } from "@t3tools/contracts/accountPools";
+import type { AccountIdentity } from "@t3tools/contracts/accounts";
 import { msg } from "gt-react";
 
 import type { MessageResolver } from "../../../../i18n/messages";

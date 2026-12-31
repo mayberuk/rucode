@@ -1,10 +1,7 @@
-import type {
-  AccountKey,
-  CoordinatorSnapshot,
-  EnvironmentId,
-  ThreadId,
-  UsageAccountReading,
-} from "@t3tools/contracts";
+import type { AccountKey } from "@t3tools/contracts/accounts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
+import type { UsageAccountReading } from "@t3tools/contracts/usageLedger";
 import { blockingWindows, resetPeriod } from "@t3tools/shared/usageInsights";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

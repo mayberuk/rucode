@@ -1,14 +1,7 @@
-import {
-  AccountKey,
-  AccountPoolKey,
-  EnvironmentId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type AccountRegistryEntry,
-  type AccountSwitchRecord,
-  type ThreadAccountMode,
-} from "@t3tools/contracts";
+import type { AccountSwitchRecord, ThreadAccountMode } from "@t3tools/contracts/accountSwitching";
+import { AccountKey, AccountPoolKey, type AccountRegistryEntry } from "@t3tools/contracts/accounts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";

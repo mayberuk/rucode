@@ -13,7 +13,8 @@ import {
   type SettledGroup,
 } from "@t3tools/client-runtime/state/sidebar-profiles/live-facts";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
-import type { EnvironmentId, SidebarProfile } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { SidebarProfile } from "@t3tools/contracts/settings";
 import { useMessages } from "gt-react";
 import { type MouseEvent, type ReactNode, useId, useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";

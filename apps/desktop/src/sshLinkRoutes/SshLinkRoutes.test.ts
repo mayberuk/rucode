@@ -3,9 +3,8 @@ import { assert, describe, it } from "@effect/vitest";
 import type {
   DesktopSshEnvironmentBootstrap,
   DesktopSshEnvironmentTarget,
-  SshLinkRoute,
-  SshLinkRoutesState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
+import type { SshLinkRoute, SshLinkRoutesState } from "@t3tools/contracts/sshLinkRoutes";
 import * as NetService from "@t3tools/shared/Net";
 import { targetConnectionKey } from "@t3tools/ssh/command";
 import * as Clock from "effect/Clock";

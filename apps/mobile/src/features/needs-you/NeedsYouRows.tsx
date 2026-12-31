@@ -9,12 +9,9 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ReadyToTryItem,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ReadyToTryItem } from "@t3tools/contracts/questionInbox";
 import { StackActions, useNavigation } from "@react-navigation/native";
 import { useGT, useLocale, useMessages } from "gt-react-native";
 import { Fragment, type ReactNode, useRef, useState } from "react";

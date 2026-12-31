@@ -3,11 +3,10 @@ import {
   AuthOrchestrationReadScope,
   type AuthEnvironmentScope,
   type AuthSessionState,
-  EnvironmentId,
-  QuestionInboxError,
-  ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { QuestionInboxError } from "@t3tools/contracts/questionInbox";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

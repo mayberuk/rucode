@@ -1,7 +1,7 @@
 import type {
   OrchestrationV2CommandSummaryChip,
   OrchestrationV2CommandViewKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 /** The shell text around a program that `analyzeCommandLine` accepted, as typed. */
 export interface CommandCompound {

@@ -1,6 +1,7 @@
 import "~/index.css";
 
-import { EnvironmentId, ThreadId, type CoordinatorSnapshot } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import type { ThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import type { LivePill } from "@t3tools/client-runtime/state/sidebar-profiles/live-facts";
 import { useState } from "react";

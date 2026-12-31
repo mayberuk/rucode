@@ -1,9 +1,9 @@
+import { TextGenerationError } from "@t3tools/contracts/git";
 import {
-  TextGenerationError,
   type ThreadRecap,
   ThreadRecapError,
   type ThreadRecapGenerateInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadRecap";
 import { formatThreadRecapContext } from "@t3tools/provider-core/server/threadRecapContext";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveThreadRecapModelSelection } from "@t3tools/shared/serverSettings";

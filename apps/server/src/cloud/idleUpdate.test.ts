@@ -1,10 +1,10 @@
 import { describe, expect, it } from "@effect/vitest";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ServerSelfUpdateError,
   type ServerSelfUpdateResult,
   type ServerUpdateWait,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";

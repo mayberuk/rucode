@@ -1,20 +1,17 @@
 import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChiefError, type ChiefMemory, type ChiefProfile } from "@t3tools/contracts/chief";
 import {
-  ChiefError,
   CoordinatorError,
-  EnvironmentId,
-  ThreadId,
   type CoordinatorProfile,
-  type ChiefMemory,
-  type ChiefProfile,
   type CoordinatorSnapshot,
   type GrantAction,
   type GrantEntry,
-  type ServerProvider,
   type StandingOrder,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
 import { Atom, AsyncResult, AtomRegistry } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";

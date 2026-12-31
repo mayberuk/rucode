@@ -4,9 +4,9 @@ import type {
   AccountReadBack,
   AccountRegistryEntry,
   AccountRegistryErrorReason,
-  EnvironmentId,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accounts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { AccountFleet } from "@t3tools/shared/accountRegistry";
 import { parseUrl } from "@t3tools/shared/url";
 

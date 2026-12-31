@@ -1,13 +1,10 @@
+import { IsoDateTime, MessageId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { CoordinatorError } from "@t3tools/contracts/coordinator";
 import {
-  CoordinatorError,
-  IsoDateTime,
-  MessageId,
-  ProviderInstanceId,
   OrchestratorMcpFailure,
   type OrchestratorMcpThreadTimelineItem,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestratorMcp";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { readFact } from "@t3tools/shared/coordinator";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";

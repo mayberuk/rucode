@@ -14,7 +14,7 @@ import {
   slackUnlabelledMentionIds,
   SlackUserId,
   slackWebUrl,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

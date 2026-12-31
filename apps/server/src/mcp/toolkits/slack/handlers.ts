@@ -1,4 +1,4 @@
-import type { SlackError, SlackMessage } from "@t3tools/contracts";
+import type { SlackError, SlackMessage } from "@t3tools/contracts/slack";
 import * as Effect from "effect/Effect";
 
 import * as SlackService from "../../../slack/SlackService.ts";

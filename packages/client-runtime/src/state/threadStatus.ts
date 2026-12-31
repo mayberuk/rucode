@@ -1,4 +1,4 @@
-import type { AccountRunWait } from "@t3tools/contracts";
+import type { AccountRunWait } from "@t3tools/contracts/accountSwitching";
 
 import { resolveThreadConnectionStatus, type EnvironmentThreadShell } from "./models.ts";
 import { hasUnseenRunFailure } from "./threadSettled.ts";

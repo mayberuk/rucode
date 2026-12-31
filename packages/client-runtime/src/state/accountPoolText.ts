@@ -1,4 +1,4 @@
-import type { AccountRunWait } from "@t3tools/contracts";
+import type { AccountRunWait } from "@t3tools/contracts/accountSwitching";
 import {
   choosePoolAccount,
   compareKeys,

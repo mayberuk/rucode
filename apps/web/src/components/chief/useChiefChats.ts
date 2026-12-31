@@ -1,12 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
 import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  type ServerProvider,
-  type SidebarProfile,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { SidebarProfile } from "@t3tools/contracts/settings";
 
 import { accountPools } from "../../state/accountPools";
 import { useProjects, useQuietThreadShells } from "../../state/entities";

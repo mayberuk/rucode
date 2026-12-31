@@ -1,4 +1,4 @@
-import type { CoordinatorScope } from "@t3tools/contracts";
+import type { CoordinatorScope } from "@t3tools/contracts/coordinator";
 import { describe, expect, it } from "vite-plus/test";
 
 import { matchCoordinatorScope, pickCoordinatorForSubject } from "./index.ts";

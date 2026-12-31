@@ -1,11 +1,7 @@
-import {
-  IssueTrackerKind,
-  WS_METHODS,
-  type EnvironmentId,
-  type IssueSnapshotResult,
-  type Note,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { IssueTrackerKind, type IssueSnapshotResult } from "@t3tools/contracts/issue";
+import type { Note } from "@t3tools/contracts/note";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { createNoteEnvironmentAtoms } from "@t3tools/client-runtime/state/notes";
 import {
   createEnvironmentRpcCommand,

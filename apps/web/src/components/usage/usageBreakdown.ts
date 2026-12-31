@@ -1,4 +1,5 @@
-import type { EnvironmentId, UsageTokenSplit } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageTokenSplit } from "@t3tools/contracts/usageLedger";
 import { formatTokens, formatUsd } from "@t3tools/shared/usageFormat";
 import * as DateTime from "effect/DateTime";
 import { msg, useLocale, useMessages, type Msg } from "gt-react";

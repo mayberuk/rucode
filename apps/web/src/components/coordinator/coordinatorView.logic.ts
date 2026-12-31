@@ -1,7 +1,7 @@
 import { toServerClock } from "@t3tools/client-runtime/clock";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CoordinatorError,
-  WS_METHODS,
   type CallStatus,
   type CoordinatorSnapshot,
   type CoordinatorSource,
@@ -9,14 +9,13 @@ import {
   type CoordinatorThreadGroup,
   type CoordinatorThreadRecord,
   type DispatchRunView,
-  type EnvironmentId,
   type EvidenceSource,
   type Fact,
   type GrantAction,
   type Spend,
   type StageValue,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/coordinator";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { isRunFinished, readFact, stageTrackPosition } from "@t3tools/shared/coordinator";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";

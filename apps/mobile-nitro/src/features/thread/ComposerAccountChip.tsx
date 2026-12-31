@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AccountIconName, ScopedThreadRef } from "@t3tools/contracts";
+import type { AccountIconName } from "@t3tools/contracts/accounts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ThreadAccountChipData } from "@t3tools/shared/accountSwitching";
 import { formatMessageTimestamp } from "@t3tools/shared/messageTimestamp";
 import * as DateTime from "effect/DateTime";

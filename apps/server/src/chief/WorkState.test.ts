@@ -9,15 +9,9 @@ import {
 import { expect, expectTypeOf, it } from "@effect/vitest";
 import type { CoordinatorLive } from "../coordinator/CoordinatorLive.ts";
 import type { PeerLinks } from "../peer/PeerLinks.ts";
-import {
-  EnvironmentId,
-  ThreadId,
-  EventId,
-  RunId,
-  OrchestratorMcpFailure,
-  type ChiefCard,
-  type ChiefWorkRef,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, EventId, RunId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefCard, ChiefWorkRef } from "@t3tools/contracts/chief";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

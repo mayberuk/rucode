@@ -1,15 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import {
-  ChatAttachmentId,
-  ChatFileAttachment,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ProviderSessionId,
-  ScheduledTaskId,
-  TextGenerationError,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { ProviderSessionId, ScheduledTaskId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ChatAttachmentId, ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type {
   HandoffSummaryGenerationInput,
   HandoffSummaryGenerationResult,

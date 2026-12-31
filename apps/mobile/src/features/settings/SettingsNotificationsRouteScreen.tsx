@@ -6,9 +6,9 @@ import {
   AuthRelayConfigureScope,
   AuthRelayWriteScope,
   AuthSettingsWriteScope,
-  type EnvironmentId,
-  isManagedSettingPath,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
 import { DateTimePicker } from "@expo/ui/community/datetime-picker";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { useEnvironments } from "../../state/environments";

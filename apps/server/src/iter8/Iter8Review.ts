@@ -6,7 +6,7 @@ import {
   type Iter8SendRoundInput,
   type Iter8SendRoundResult,
   type Iter8UpdateNoteInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/iter8";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

@@ -1,4 +1,5 @@
-import { EnvironmentId, IsoDateTime, ThreadId, type OverseenLink } from "@t3tools/contracts";
+import { EnvironmentId, IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OverseenLink } from "@t3tools/contracts/coordinator";
 import { assert, describe, it } from "@effect/vitest";
 
 import * as DateTime from "effect/DateTime";

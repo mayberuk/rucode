@@ -1,4 +1,5 @@
-import type { ComposerContextId, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { useGT, useLocale, plural, part } from "gt-react";
 import { useRef, useState, type ReactElement } from "react";
 

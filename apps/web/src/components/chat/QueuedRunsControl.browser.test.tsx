@@ -1,7 +1,8 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import * as DateTime from "effect/DateTime";
-import { AccountKey, RunId } from "@t3tools/contracts";
+import { AccountKey } from "@t3tools/contracts/accounts";
+import { RunId } from "@t3tools/contracts/baseSchemas";
 import * as Option from "effect/Option";
 import { AsyncResult, type Atom, AtomRegistry } from "effect/reactivity";
 import { createRef, Profiler, type ComponentProps } from "react";

@@ -1,22 +1,21 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import {
-  CommandId,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type Note,
-  type NoteChanged,
-  type NoteError,
-  type NoteSource,
-  type NotesListInput,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  type Project,
-} from "@t3tools/contracts";
+import { CommandId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  Note,
+  NoteChanged,
+  NoteError,
+  NoteSource,
+  NotesListInput,
+} from "@t3tools/contracts/note";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type { Project } from "@t3tools/contracts/project";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NotesDriver from "@t3tools/issue-tracker-notes/server/driver";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";

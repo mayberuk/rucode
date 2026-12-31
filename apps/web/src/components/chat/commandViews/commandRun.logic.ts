@@ -1,4 +1,4 @@
-import type { OrchestrationV2CommandSummary } from "@t3tools/contracts";
+import type { OrchestrationV2CommandSummary } from "@t3tools/contracts/orchestrationV2";
 import {
   commandViewInvocation,
   gatewayCallArguments,

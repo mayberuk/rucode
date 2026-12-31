@@ -3,7 +3,7 @@ import type {
   PluginCheckState,
   PluginInitiativePartStatus,
   PluginStepState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/pluginCards";
 import { useGT } from "gt-react";
 import {
   CircleAlertIcon,

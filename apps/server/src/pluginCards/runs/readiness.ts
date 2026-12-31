@@ -1,4 +1,4 @@
-import type { PluginDispatchReadiness } from "@t3tools/contracts";
+import type { PluginDispatchReadiness } from "@t3tools/contracts/pluginCards";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

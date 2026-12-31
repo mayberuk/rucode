@@ -1,18 +1,18 @@
+import { EnvironmentId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   IssueOperationError,
   IssueTrackerKind,
-  NoteError,
   threadIssueKeysEqual,
   type IssueDetail,
   type IssueRef,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2TurnItem,
-  type OrchestratorMcpEnvironmentLink,
-  type ProjectId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
+import { NoteError } from "@t3tools/contracts/note";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ThreadShell,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type { OrchestratorMcpEnvironmentLink } from "@t3tools/contracts/orchestratorMcp";
 import {
   isGeneratedNoteKey,
   NOTES_HOST,

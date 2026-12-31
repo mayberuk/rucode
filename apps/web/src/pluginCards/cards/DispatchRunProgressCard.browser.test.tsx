@@ -1,10 +1,9 @@
-import {
-  EnvironmentId,
-  ThreadId,
-  type DispatchRunChild,
-  type DispatchRunProgressCardData,
-  type PluginCard,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  DispatchRunChild,
+  DispatchRunProgressCardData,
+  PluginCard,
+} from "@t3tools/contracts/pluginCards";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 

@@ -1,6 +1,7 @@
 import { createBrowserHistory, createRootRoute, createRouter } from "@tanstack/react-router";
 import { RouterProvider } from "@tanstack/react-router";
-import { NoteError, ThreadId, type Note } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { NoteError, type Note } from "@t3tools/contracts/note";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import type { ComponentProps, ReactNode } from "react";

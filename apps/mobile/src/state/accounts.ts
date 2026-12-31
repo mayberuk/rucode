@@ -12,19 +12,16 @@ import {
   createUsageInsightsAtoms,
 } from "@t3tools/client-runtime/state/usage-insights";
 import {
-  AuthSettingsWriteScope,
-  type AccountRegistryError,
-  type AccountRegistrySnapshot,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
-  EnvironmentId,
-  isManagedSettingPath,
-  WS_METHODS,
   type AccountSwitchingSettings,
   type ThreadAccountMode,
-  type ThreadId,
-  type UsageFleetRead,
-  type UsageMachine,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountSwitching";
+import type { AccountRegistryError, AccountRegistrySnapshot } from "@t3tools/contracts/accounts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isManagedSettingPath } from "@t3tools/contracts/managedPolicy";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { UsageFleetRead, UsageMachine } from "@t3tools/contracts/usageLedger";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";

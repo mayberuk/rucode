@@ -2,8 +2,8 @@ import "~/index.css";
 
 import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentRpcUnavailableError } from "@t3tools/client-runtime/rpc";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   SlackChannelId,
   SlackError,
   SlackTeamId,
@@ -17,7 +17,7 @@ import {
   type SlackListTab,
   type SlackRow,
   type SlackSearchResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/slack";
 import {
   createMemoryHistory,
   createRootRoute,
@@ -128,7 +128,7 @@ vi.mock(import("./useSlackPageEnvironmentId"), () => ({
   }),
 }));
 vi.mock(import("../SlackConversationReader"), async (original) => {
-  const { slackConversationKey: key } = await import("@t3tools/contracts");
+  const { slackConversationKey: key } = await import("@t3tools/contracts/slack");
   const { SlackConversationReader: Reader } = await original();
   return {
     SlackConversationReader: (props: Parameters<typeof Reader>[0]) =>
