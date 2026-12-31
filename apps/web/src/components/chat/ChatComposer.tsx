@@ -304,6 +304,8 @@ import {
   ComposerPrimaryActions,
   type ComposerStopHandle,
 } from "./ComposerPrimaryActions";
+import { SendLaterButton } from "./sendLater/SendLaterButton";
+import { useSendLaterAccess } from "./sendLater/sendLaterState";
 import { FileLinkOpenerContext } from "../files/fileLinkOpener";
 import { openFileLinkFromChat } from "../files/FilePreviewDialog";
 import { CommentTray } from "./comments/CommentTray";
@@ -658,7 +660,13 @@ export interface ChatComposerProps {
     e?: { preventDefault: () => void },
     dispatchMode?: ComposerDispatchMode,
     submissionIntent?: ComposerSubmissionIntent,
+    directAnnotation?: undefined,
+    detachedOverride?: undefined,
+    openWorkspace?: undefined,
+    sendAt?: string,
   ) => boolean;
+  /** The message being edited waits for the clock. */
+  isEditingScheduledMessage: boolean;
   onSteerNextQueuedMessage: () => boolean;
   captureDetachedSend?: () => ((
     e?: { preventDefault: () => void },
@@ -870,6 +878,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     onRestoreEditingQueuedAttachment,
     canMoveEditingQueuedMessageToStash,
     onMoveEditingQueuedMessageToStash,
+    isEditingScheduledMessage,
   } = props;
   const {
     activePendingProgress: incomingPendingProgress,
@@ -3144,6 +3153,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly afterDictation?: boolean;
       readonly fromShortcut?: boolean;
       readonly ctrlEnter?: boolean;
+      readonly sendAt?: string;
     },
   ) => {
     if (voiceInputActive && !options?.afterDictation) {
@@ -3271,7 +3281,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       return true;
     }
     // An empty draft has nothing to send; Enter does what the Resume thread button does.
-    if (showResumeAction && !activePendingProgress && promptRef.current.trim().length === 0) {
+    if (
+      showResumeAction &&
+      options?.sendAt === undefined &&
+      !activePendingProgress &&
+      promptRef.current.trim().length === 0
+    ) {
       event?.preventDefault();
       if (isSendBusy || environmentUnavailable !== null) return false;
       onResume();
@@ -3294,6 +3309,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               canSteer,
             }),
           submissionIntent,
+          undefined,
+          undefined,
+          undefined,
+          options?.sendAt,
         );
         return taken && !providerInputRejectedRef.current;
       },
@@ -3341,6 +3360,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       );
     },
   });
+  const sendLaterAccess = useSendLaterAccess(environmentId);
   const handleSubmitMessage = (event: React.MouseEvent<HTMLButtonElement>) => {
     event.preventDefault();
     const running = phase === "running" || phase === "connecting";
@@ -5853,6 +5873,40 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     canResume={showResumeAction}
                     preserveComposerFocusOnPointerDown={isMobileViewport}
                     isEditingQueuedMessage={isEditingQueuedMessage}
+                    isEditingScheduledMessage={isEditingScheduledMessage}
+                    sendLaterButton={
+                      sendLaterAccess.canSchedule &&
+                      routeKind === "server" &&
+                      (!isEditingQueuedMessage || isEditingScheduledMessage) &&
+                      activePendingProgress === null &&
+                      pendingApprovals.length === 0 &&
+                      multipleModelSelections === null &&
+                      !voiceInputActive &&
+                      (composerSendState.hasSendableContent || messageHasPreparingImages) ? (
+                        <SendLaterButton
+                          disabled={
+                            !canOperateThread ||
+                            isSendBusy ||
+                            composerSendHeld ||
+                            primaryActionSendDisabledReason !== null ||
+                            primaryActionEnvironmentUnavailable
+                          }
+                          timestampFormat={settings.timestampFormat}
+                          onPointerDown={
+                            isMobileViewport ? (event) => event.preventDefault() : undefined
+                          }
+                          onSendWhenFinished={
+                            !isEditingQueuedMessage &&
+                            (phase === "running" || phase === "connecting")
+                              ? () => submitComposerStable(undefined, "queue")
+                              : undefined
+                          }
+                          onSchedule={(sendAt) =>
+                            submitComposerStable(undefined, "queue", undefined, { sendAt })
+                          }
+                        />
+                      ) : null
+                    }
                     onSubmitMessage={handleSubmitMessageStable}
                     onResume={onResume}
                     onPreviousPendingQuestion={onPreviousActivePendingUserInputQuestion}

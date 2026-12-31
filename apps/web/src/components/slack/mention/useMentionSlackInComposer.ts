@@ -10,6 +10,7 @@ import type {
 import { useGT } from "gt-react";
 import { useContext } from "react";
 
+import { activeSendLaterEditDraftId } from "~/components/chat/sendLater/useSendLaterEdit";
 import { activeQueuedRunEditDraftId } from "~/components/chat/useQueuedRunEdit";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { toastManager } from "~/components/ui/toast";
@@ -85,7 +86,10 @@ export function useMentionSlackInComposer(): (input: SlackMentionInput) => void 
       addSlackContexts(
         mentionComposerTarget(
           routeTarget,
-          routeTarget.kind === "server" ? activeQueuedRunEditDraftId(routeTarget.threadRef) : null,
+          routeTarget.kind === "server"
+            ? (activeSendLaterEditDraftId(routeTarget.threadRef) ??
+                activeQueuedRunEditDraftId(routeTarget.threadRef))
+            : null,
         ),
         [record],
       );
@@ -111,7 +115,7 @@ export function useMentionSlackInComposer(): (input: SlackMentionInput) => void 
     addSlackContexts(
       mentionComposerTarget(
         { kind: "server", threadRef: target },
-        activeQueuedRunEditDraftId(target),
+        activeSendLaterEditDraftId(target) ?? activeQueuedRunEditDraftId(target),
       ),
       [record],
     );

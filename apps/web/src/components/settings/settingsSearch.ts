@@ -1080,6 +1080,12 @@ const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
+    id: "send-later",
+    title: msg("Send later"),
+    to: "/settings/chat",
+    searchTerms: [msg("schedule scheduled message timer delay send later composer")],
+  },
+  {
     id: "side-thread-open-target",
     title: msg("Open subagents and side chats in"),
     to: "/settings/chat",

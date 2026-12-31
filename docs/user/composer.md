@@ -203,6 +203,12 @@ If you stop the agent or the server restarts, queued messages pause in order. Cl
 
 After a restart, a message that was on its way says **RuCode restarted. The agent may not have got this.** RuCode does not resend it, because the agent may already have it. Check the last reply, then choose **Send now**, edit it, or remove it. A message that was still waiting its turn cannot have arrived; a line above the queue says it waits until you send it.
 
+## Send later
+
+On web and desktop, write a message in a chat and press the clock beside send, then choose when it goes. While the agent works you can also choose **When it's finished**, which queues it.
+
+A scheduled message waits at the end of the thread, where you can send it now, edit it or cancel it. The server sends it, so the computer running RuCode has to be on. A message is held, and says why, when you stop the chat, archive it or that computer was off at the time. Turning off **Settings → Chat → Send later** holds everything waiting.
+
 ## Commands and skills
 
 Type `/` for commands or `$` for skills from the selected environment and provider.

@@ -74,6 +74,10 @@ import {
   resolveThreadErrorBanner,
 } from "./ChatView.logic";
 import { useQueuedRunEdit } from "./chat/useQueuedRunEdit";
+import { SendLaterMessages } from "./chat/sendLater/SendLaterMessages";
+import { useScheduleSend } from "./chat/sendLater/useScheduleSend";
+import { useSendLaterMessages } from "./chat/sendLater/sendLaterState";
+import { useSendLaterEdit } from "./chat/sendLater/useSendLaterEdit";
 import { recallCheckoutIsRepo, rememberCheckoutIsRepo } from "./ChatView.logic";
 import { useLogicalProjectEnvironments } from "../hooks/useLogicalProjectEnvironments";
 import { useStableCallback } from "../hooks/useStableCallback";
@@ -742,7 +746,19 @@ export default function ChatView(props: ChatViewProps) {
     promptRef,
     composerRef,
   });
-  const composerDraftTarget = queuedRunEdit.draftTarget;
+  const scheduledEdit = useSendLaterEdit({
+    environmentId,
+    routeThreadRef,
+    currentRouteThreadKeyRef,
+    threadDraftTarget: baseComposerDraftTarget,
+    activeThreadId: serverThread !== null ? threadId : null,
+    promptRef,
+    composerRef,
+    queuedEdit: queuedRunEdit,
+  });
+  const messageEdit = scheduledEdit.edit;
+  const composerDraftTarget = messageEdit.draftTarget;
+  const scheduleSend = useScheduleSend(environmentId, routeThreadKey);
   const reportedModelSelection = serverProjection
     ? deriveReportedModelSelection(serverProjection)
     : null;
@@ -1850,7 +1866,7 @@ export default function ChatView(props: ChatViewProps) {
     sources: serverConfig?.usageLimitSources ?? EMPTY_USAGE_LIMIT_SOURCES,
   });
   // Updating a queued message saves `/usage-limits` as its text.
-  const usageLimitsOffered = providerOffersUsageLimits && !queuedRunEdit.isEditing;
+  const usageLimitsOffered = providerOffersUsageLimits && !messageEdit.isEditing;
   const {
     beginLocalDispatch,
     resetLocalDispatch,
@@ -3209,7 +3225,7 @@ export default function ChatView(props: ChatViewProps) {
   };
   // While a question, approval or queued edit owns the composer, its text belongs to that, not the next send.
   const canRunThreadCommand =
-    activePendingApproval === null && pendingUserInputs.length === 0 && !queuedRunEdit.isEditing;
+    activePendingApproval === null && pendingUserInputs.length === 0 && !messageEdit.isEditing;
   const freshSessionCommandAvailable = freshSessionAvailable && canRunThreadCommand;
   const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
   const composerSendHeld = useComposerSendHeld(composerDraftTargetKey);
@@ -3289,7 +3305,7 @@ export default function ChatView(props: ChatViewProps) {
   );
   const sendDisabledReason = !canOperateThread
     ? gt`This connection cannot change threads.`
-    : ((missingWorkspace && !queuedRunEdit.isEditing ? gt`Workspace folder missing` : null) ??
+    : ((missingWorkspace && !messageEdit.isEditing ? gt`Workspace folder missing` : null) ??
       threadHandoffSendBlockReason(activeThreadShell, messages) ??
       cliSessionComposer.sendDisabledReason ??
       (isEnvironmentChanging
@@ -3538,7 +3554,7 @@ export default function ChatView(props: ChatViewProps) {
       draftThreadRoute: routeKind === "draft",
       turnRunning: phase === "running" || phase === "connecting",
       composerEmpty: composerShortcutEmpty({
-        editingQueuedMessage: queuedRunEdit.isEditing,
+        editingQueuedMessage: messageEdit.isEditing,
         pendingQuestion: pendingUserInputs.length > 0,
         hasNonPromptContent:
           (composerRef.current?.hasHeldItems() ?? false) ||
@@ -3884,7 +3900,8 @@ export default function ChatView(props: ChatViewProps) {
     composerFilesRef,
     composerTerminalContextsRef,
     feedbackUploadsInFlightRef,
-    queuedRunEdit,
+    queuedRunEdit: messageEdit,
+    scheduleSend,
     isRevertingCheckpoint,
     threadDetailLoading,
     activeEnvironmentUnavailable,
@@ -4131,19 +4148,40 @@ export default function ChatView(props: ChatViewProps) {
           threadId={activeThread.id}
           optimisticMessages={optimisticUserMessages}
           editingRunId={queuedRunEdit.editingRunId}
-          isSavingEdit={queuedRunEdit.isSaving}
+          isSavingEdit={messageEdit.isSaving}
           workspaceMissing={missingWorkspace !== null}
           editBlockedReason={queuedRunEditBlockedReason(
             { openQuestionCount: pendingUserInputs.length },
             messages,
           )}
-          onEditQueuedRun={queuedRunEdit.beginEdit}
+          onEditQueuedRun={(request) => {
+            scheduledEdit.cancelEdit();
+            queuedRunEdit.beginEdit(request);
+          }}
           onCancelEdit={queuedRunEdit.cancelEdit}
           timestampFormat={timestampFormat}
           onOpenThread={onOpenRelatedThreadStable}
           onImageExpand={onExpandDraftImage}
         />
       </>
+    ) : null;
+  const sendLaterMessages =
+    isServerThread && activeThread ? (
+      <SendLaterMessages
+        environmentId={activeThread.environmentId}
+        threadId={activeThread.id}
+        editingMessageId={scheduledEdit.editingMessageId}
+        isSavingEdit={messageEdit.isSaving}
+        editBlockedReason={queuedRunEditBlockedReason(
+          { openQuestionCount: pendingUserInputs.length },
+          messages,
+        )}
+        onEdit={scheduledEdit.beginEdit}
+        onCancelEdit={scheduledEdit.cancelEdit}
+        timestampFormat={timestampFormat}
+        onOpenThread={onOpenRelatedThreadStable}
+        onImageExpand={onExpandDraftImage}
+      />
     ) : null;
   const resendAfterWorkLocally = () => {
     setWorkLocallyResendDraftId(null);
@@ -4199,6 +4237,8 @@ export default function ChatView(props: ChatViewProps) {
         message.inputIntent === "queued_turn" &&
         !serverProjection?.messages.some((committed) => committed.id === message.id),
     );
+  const hasScheduledMessages =
+    (useSendLaterMessages(environmentId, isServerThread ? threadId : null)?.length ?? 0) > 0;
   const scrollToEndSummary =
     [
       childInputNow?.waitingLabel ?? null,
@@ -4222,6 +4262,7 @@ export default function ChatView(props: ChatViewProps) {
     threadStatusLine === null &&
     pendingGuestMessageCount === 0 &&
     !hasQueuedTurns &&
+    !hasScheduledMessages &&
     missingWorkspace === null ? (
       pendingHandoff
     ) : (
@@ -4242,6 +4283,7 @@ export default function ChatView(props: ChatViewProps) {
           />
         ) : null}
         {hasQueuedTurns ? queuedRunsControl : null}
+        {hasScheduledMessages ? sendLaterMessages : null}
         {missingWorkspace !== null && activeThreadRef !== null ? (
           <MissingWorkspaceWarning
             thread={activeThreadRef}
@@ -4709,8 +4751,8 @@ export default function ChatView(props: ChatViewProps) {
                   <div className="relative">
                     <ComposerSurface.Shell contextRow={showComposerContextStrip}>
                       <ComposerSurface.Host
-                        inert={queuedRunEdit.isSaving}
-                        aria-busy={queuedRunEdit.isSaving}
+                        inert={messageEdit.isSaving || scheduleSend.isStoring}
+                        aria-busy={messageEdit.isSaving || scheduleSend.isStoring}
                       >
                         <div className="relative z-10">
                           {showProviderSubagentBar ? (
@@ -4749,8 +4791,7 @@ export default function ChatView(props: ChatViewProps) {
                                         <ChiefComposerShelf
                                           chief={chief}
                                           typingElsewhere={
-                                            queuedRunEdit.isEditing ||
-                                            activePendingApproval !== null
+                                            messageEdit.isEditing || activePendingApproval !== null
                                           }
                                           timestampFormat={timestampFormat}
                                           onFocusMessageBox={focusComposerStable}
@@ -4800,7 +4841,7 @@ export default function ChatView(props: ChatViewProps) {
                                 (isSendBusy && !sendQueuesBehindSetup) ||
                                 (setupQueueSendThreadKey !== null &&
                                   setupQueueSendThreadKey === activeThreadKey) ||
-                                queuedRunEdit.isSaving ||
+                                messageEdit.isSaving ||
                                 isResuming ||
                                 chief?.answering === true
                               }
@@ -4908,18 +4949,17 @@ export default function ChatView(props: ChatViewProps) {
                               setThreadError={setThreadError}
                               onExpandImage={onExpandDraftImage}
                               onFileOpen={openFileAttachmentStable}
-                              editingQueuedAttachments={queuedRunEdit.editingAttachments}
+                              isEditingScheduledMessage={scheduledEdit.editingMessageId !== null}
+                              editingQueuedAttachments={messageEdit.editingAttachments}
                               removedEditingQueuedAttachments={
-                                queuedRunEdit.removedEditingAttachments
+                                messageEdit.removedEditingAttachments
                               }
-                              onRemoveEditingQueuedAttachment={
-                                queuedRunEdit.removeEditingAttachment
-                              }
+                              onRemoveEditingQueuedAttachment={messageEdit.removeEditingAttachment}
                               onRestoreEditingQueuedAttachment={
-                                queuedRunEdit.restoreEditingAttachment
+                                messageEdit.restoreEditingAttachment
                               }
-                              canMoveEditingQueuedMessageToStash={queuedRunEdit.canMoveEditToStash}
-                              onMoveEditingQueuedMessageToStash={queuedRunEdit.removeEditedRun}
+                              canMoveEditingQueuedMessageToStash={messageEdit.canMoveEditToStash}
+                              onMoveEditingQueuedMessageToStash={messageEdit.removeEditedRun}
                             />
                           )}
                         </div>

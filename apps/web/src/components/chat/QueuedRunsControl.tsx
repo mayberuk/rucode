@@ -364,11 +364,7 @@ export function QueuedRunsControl({
           const shownText = isServerMessage ? serverMessageText(item.text, messages) : item.text;
           const previewText = isAttachmentOnlyBootstrapPrompt(item.text)
             ? ""
-            : trimMessageText(
-                composerFileLinksToPlainText(
-                  replaceComposerContextReferences(shownText, (reference) => reference.label),
-                ),
-              );
+            : unsentPreviewText(shownText);
           const lastCollapsedRow = collapsible && !showAll && position === visibleItems.length - 1;
           const isEditing = item.runId !== null && item.runId === props.editingRunId;
           // The server decides on the agent's text, and a goal command can stop the turn.
@@ -652,8 +648,15 @@ function QueuedMessageText(props: {
   );
 }
 
+export const unsentPreviewText = (text: string) =>
+  trimMessageText(
+    composerFileLinksToPlainText(
+      replaceComposerContextReferences(text, (reference) => reference.label),
+    ),
+  );
+
 /** A queued turn wears its sent form's attribution; only the dashed edge and controls differ. */
-function QueuedMessage(props: {
+export function QueuedMessage(props: {
   readonly environmentId: EnvironmentId;
   readonly message: QueuedRunMessage | undefined;
   readonly previewText: string;
