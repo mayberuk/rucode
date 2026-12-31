@@ -48,7 +48,12 @@ export function mergeWakeItems(items: ReadonlyArray<WakeItem>): ReadonlyArray<Wa
       continue;
     }
     const newest = Date.parse(item.observedAt) >= Date.parse(existing.observedAt) ? item : existing;
-    merged.set(key, { ...newest, count: existing.count + item.count });
+    const fireIds = [...(existing.fireIds ?? []), ...(item.fireIds ?? [])];
+    merged.set(key, {
+      ...newest,
+      count: existing.count + item.count,
+      ...(fireIds.length === 0 ? {} : { fireIds }),
+    });
   }
   return [...merged.values(), ...messages];
 }

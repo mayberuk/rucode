@@ -737,6 +737,8 @@ export const WakeItem = Schema.Struct({
   threadId: Schema.NullOr(ThreadId),
   threadTitle: Schema.NullOr(Schema.String),
   fact: Schema.Struct({ kind: Schema.String, text: Text(160) }),
+  /** The fired-once records behind an idle line, marked untold if it is dropped unsent. */
+  fireIds: Schema.optionalKey(Schema.Array(Schema.String)),
   /** The end of the chat's own last message, when its words may hold what it waits for. */
   quote: Schema.optionalKey(Text(400)),
   question: Schema.optionalKey(WakeQuestion),

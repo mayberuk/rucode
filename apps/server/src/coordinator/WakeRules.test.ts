@@ -2206,9 +2206,37 @@ describe("dispatch runs", () => {
         ["nobody has worked on this for at least 10 minutes"],
       );
 
-      yield* setState(worker, { lastRunEndedAt: at(-900), snoozedUntil: at(86_400) });
+      yield* setState(worker, { lastRunEndedAt: at(-900), snoozedUntil: at(3600) });
+      assert.isEmpty(yield* scheduler.pending);
       yield* sentinel;
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+
+      yield* ticks(130);
+      assert.lengthOf(yield* idleSaid, 1);
+      yield* ticks(30);
+      assert.isEmpty(yield* idleSaid);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an end-of-turn idle alert dropped by a snooze is said again, once", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const turnEnded = publish({ kind: "thread-idle", threadId: worker, since: at(-900) });
+      yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
+      yield* setState(worker, { lastRunEndedAt: at(-900) });
+      yield* turnEnded;
+      yield* setState(worker, { lastRunEndedAt: at(-900), snoozedUntil: at(3600) });
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+
+      yield* setState(worker, { lastRunEndedAt: at(-900) });
+      yield* turnEnded;
+      const again = yield* idleSaid;
+      assert.lengthOf(again, 1);
+      assert.include(again[0]!, "idle since");
+      yield* turnEnded;
+      yield* ticks(30);
+      assert.isEmpty(yield* idleSaid);
     }).pipe(Effect.provide(testLayer)),
   );
 

@@ -426,16 +426,37 @@ const make = Effect.gen(function* () {
     if (spokeAt !== null) nextAt = Math.max(nextAt, spokeAt + Duration.toMillis(PERSON_QUIET));
   });
 
+  /** The items without the idle alerts whose chat is snoozed at that time. */
+  const unsnoozed = (items: ReadonlyArray<WakeItem>, nowMs: number) =>
+    Effect.filter(items, (item) =>
+      IDLE_FACTS.has(item.fact.kind) && item.threadId !== null
+        ? Effect.map(activity.snoozedUntil(item.threadId), (until) => (until ?? 0) <= nowMs)
+        : Effect.succeed(true),
+    );
+
+  /** A dropped alert told nobody, so it may be said again once the snooze ends. */
+  const forget = (items: ReadonlyArray<WakeItem>) =>
+    Effect.forEach(
+      items.flatMap((item) => item.fireIds ?? []),
+      (id) =>
+        store.getRecord("rule-fire", id).pipe(
+          Effect.flatMap(
+            Option.match({
+              onNone: () => Effect.void,
+              onSome: (record) => store.putRecord({ ...record, status: "snoozed" }),
+            }),
+          ),
+        ),
+      { discard: true },
+    ).pipe(Effect.mapError(storeFailed));
+
   const flush = Effect.gen(function* () {
     const coordinator = yield* registry.coordinatorThreadId;
     if (coordinator === null || pending.length === 0 || !(yield* mayWake)) return;
     const startedMs = yield* Clock.currentTimeMillis;
-    const wanted = yield* Effect.filter(pending, (item) =>
-      IDLE_FACTS.has(item.fact.kind) && item.threadId !== null
-        ? Effect.map(activity.snoozedUntil(item.threadId), (until) => (until ?? 0) <= startedMs)
-        : Effect.succeed(true),
-    );
+    const wanted = yield* unsnoozed(pending, startedMs);
     if (wanted.length < pending.length) {
+      yield* forget(pending.filter((item) => !wanted.includes(item)));
       pending = wanted;
       // What only rides along goes on waiting for something that starts a wake.
       if (!pending.some(startsWake)) {
@@ -662,7 +683,7 @@ const make = Effect.gen(function* () {
     closeQuestions,
     replan: Queue.offer(signal, undefined).pipe(Effect.asVoid),
     dropPending,
-    pending: Effect.sync(() => pending),
+    pending: Effect.flatMap(Clock.currentTimeMillis, (nowMs) => unsnoozed(pending, nowMs)),
     nextBatchAt: Effect.sync(() => (nextAt === null ? null : isoOf(nextAt))),
     cacheWindow: Effect.sync(() => window),
     lastWake: Effect.sync(() => lastWake),
