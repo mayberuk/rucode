@@ -377,4 +377,20 @@ describe("the Bird's-eye view", () => {
     await list.behind.send([]);
     await leaves(notMoving.getByText("Shed manual"));
   });
+
+  it("names a row by the request its chat works on", async () => {
+    await using list = await openList({ cards: [], work: coordinating("Paint the shed") });
+    await list.chief.send({
+      ...chiefSnapshot([]),
+      requests: [
+        {
+          environmentId: ENVIRONMENT_ID,
+          threadId: ThreadId.make("Paint the shed"),
+          name: "Winter-proof the garden shed",
+        },
+      ],
+    });
+    await shows(running.getByText("Winter-proof the garden shed"));
+    await leaves(running.getByText("Paint the shed"));
+  });
 });
