@@ -15,6 +15,34 @@ differs() {
   failed=1
 }
 
+# Zig 0.17.0's build runner crashes ("General protection exception") while it unpacks packages on a runner
+# with few cores, so the ones libghostty-vt needs are unpacked first. `zig fetch` prints each one's hash.
+unpack_packages() {
+  local revision source zig url archive hash
+  revision="$(tr -d '[:space:]' < native/libghostty-vt/VERSION)"
+  source="$HOME/.cache/t3code/ghostty-${revision:0:8}"
+  zig="$HOME/.cache/t3code/zig-0.17.0/zig"
+  if [[ ! -x "$zig" ]]; then
+    mkdir -p "$(dirname "$zig")"
+    curl -fsSL --retry 3 "https://ziglang.org/download/0.17.0/zig-$(uname -m)-linux-0.17.0.tar.xz" |
+      tar -xJ --strip-components=1 -C "$(dirname "$zig")"
+  fi
+  if [[ ! -d "$source/.git" ]]; then
+    git clone --quiet --filter=blob:none --no-checkout https://github.com/ghostty-org/ghostty.git "$source"
+    git -C "$source" fetch --quiet --depth=1 origin "$revision"
+    git -C "$source" checkout --quiet --detach "$revision"
+  fi
+  for url in $(git -C "$source" grep -hoE 'https://deps\.files\.ghostty\.org/(aro|highway|translate_c|uucode|wuffs)-[^"]+' -- '*build.zig.zon' | sort -u); do
+    archive="$scratch/${url##*/}"
+    curl -fsSL --retry 3 "$url" -o "$archive"
+    hash="$("$zig" fetch "$archive")"
+    mkdir -p "$source/zig-pkg/$hash"
+    tar -xzf "$archive" -C "$source/zig-pkg/$hash" --strip-components=1
+  done
+}
+export GHOSTTY_ZIG="$HOME/.cache/t3code/zig-0.17.0/zig"
+unpack_packages
+
 # "web-ios" or one Android ABI. The Android build script rejects anything else.
 target="${1-all}"
 
