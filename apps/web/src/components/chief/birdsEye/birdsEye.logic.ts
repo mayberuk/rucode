@@ -106,7 +106,9 @@ export function birdsEyeSections<
   const asked = new Set(
     waiting.flatMap((card) => {
       const chat = linkedChat(card);
-      return chat ? scopedThreadKey(scopeThreadRef(chat.environmentId, ThreadId.make(chat.id))) : [];
+      return chat
+        ? scopedThreadKey(scopeThreadRef(chat.environmentId, ThreadId.make(chat.id)))
+        : [];
     }),
   );
   const workLoading = !chiefLost && input.workLoading;
