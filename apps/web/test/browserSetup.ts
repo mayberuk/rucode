@@ -1,5 +1,6 @@
-import { beforeEach } from "vite-plus/test";
+import { beforeEach, vi } from "vite-plus/test";
 import { commands } from "vite-plus/test/browser";
+import type { StoreApi } from "zustand";
 
 declare module "vite-plus/test/browser" {
   interface BrowserCommands {
@@ -28,6 +29,36 @@ await Promise.all(
       }),
   ),
 );
+
+// A file's tests share one module graph, so the app atom registry, the zustand stores and web
+// storage keep what the last test put there. Random order then changes what each test starts with.
+const storeResets = vi.hoisted(() => new Set<() => void>());
+vi.mock("zustand", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("zustand")>();
+  type Store = Pick<StoreApi<unknown>, "setState" | "getInitialState">;
+  // `create(init)` and the curried `create<T>()(init)` both end in one call with an initializer.
+  const tracked = (make: (initializer: never) => Store) =>
+    function build(initializer?: never): unknown {
+      if (initializer === undefined) return build;
+      const store = make(initializer);
+      storeResets.add(() => store.setState(store.getInitialState(), true));
+      return store;
+    };
+  return {
+    ...actual,
+    create: tracked(actual.create as never),
+    createStore: tracked(actual.createStore as never),
+  };
+});
+
+const { appAtomRegistry } = await import("../src/rpc/atomRegistry");
+beforeEach(() => {
+  appAtomRegistry.reset();
+  for (const reset of storeResets) reset();
+  // After the stores: a persisted one writes to storage when it is reset.
+  localStorage.clear();
+  sessionStorage.clear();
+});
 
 // Playwright's mouse outlives each test and each file, so whatever the next test mounts
 // under its last position starts hovered. Registered here rather than in render() so tests
