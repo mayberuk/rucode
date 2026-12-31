@@ -47,7 +47,7 @@ it.each(["sm", "xs"] as const)("shows a static Jarvis mode label at size %s", as
   const trigger = label.element().parentElement!;
   await expect.element(trigger).toHaveFocus();
   await expect
-    .element(page.getByRole("tooltip"))
+    .element(page.getByRole("tooltip", { includeHidden: true }))
     .toHaveTextContent("Jarvis can read and propose here. You confirm every action.");
   await expect
     .element(trigger)

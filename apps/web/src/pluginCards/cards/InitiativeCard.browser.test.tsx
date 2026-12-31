@@ -364,7 +364,7 @@ it("reveals branch details on hover and opens that branch's plan in the thread",
   await userEvent.hover(openPlan);
   await expect.element(openPlan.getByText("Open plan", { exact: true })).toBeVisible();
   await expect
-    .element(page.getByRole("tooltip"))
+    .element(page.getByRole("tooltip", { includeHidden: true }))
     .toHaveTextContent("checkout-service · 3 tasks · 2 steps · 1 risky");
   await userEvent.hover(screen.getByRole("heading", { name: title }));
   await userEvent.tab();

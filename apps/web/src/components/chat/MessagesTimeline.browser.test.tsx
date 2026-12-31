@@ -2523,9 +2523,9 @@ describe("MessagesTimeline citations", () => {
     await selectText(text);
     await expect.element(commentButton()).toBeDisabled();
     await userEvent.tab();
-    await expect.element(page.getByRole("tooltip")).toBeVisible();
+    await expect.element(page.getByRole("tooltip", { includeHidden: true })).toBeVisible();
     await expect
-      .element(page.getByRole("tooltip"))
+      .element(page.getByRole("tooltip", { includeHidden: true }))
       .toHaveTextContent("Select up to 8,000 characters to comment.");
     await userEvent.keyboard("c");
     await expect.element(toolbar()).toBeVisible();

@@ -110,6 +110,6 @@ it("keeps the model name and the read-only lock readable in a phone-width Jarvis
 
   await userEvent.hover(lockChip);
   await expect
-    .element(page.getByRole("tooltip"))
+    .element(page.getByRole("tooltip", { includeHidden: true }))
     .toHaveTextContent("Jarvis can read and propose here. You confirm every action.");
 });

@@ -96,7 +96,7 @@ const ANTIGRAVITY_PROMPT_ACTIVITY: ReadonlySet<string> = new Set([
   "tool_call_update",
   "plan",
 ]);
-// Built-in agy slash commands neutralized in quoted replies before session commands arrive.
+// Built-in agy slash commands neutralized inside `<assistant_citations>` before session commands arrive.
 const ANTIGRAVITY_BUILTIN_SLASH_COMMANDS = [
   "goal",
   "swarm",

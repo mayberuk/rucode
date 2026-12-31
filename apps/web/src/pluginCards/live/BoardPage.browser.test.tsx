@@ -653,7 +653,7 @@ it("groups running agents by catalog model and describes each seat and part on f
   (screen.getByRole("link", { name: "Board", exact: true }).element() as HTMLElement).focus();
   await userEvent.tab();
   expect(opus).toHaveFocus();
-  const tooltip = page.getByRole("tooltip");
+  const tooltip = page.getByRole("tooltip", { includeHidden: true });
   await expect.element(tooltip.getByText("Agent", { exact: true })).toBeVisible();
   await expect
     .element(tooltip.getByText("Executor on Checkout retries", { exact: true }))

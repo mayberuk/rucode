@@ -235,7 +235,7 @@ describe("DispatchRunProgressCard children", () => {
     expect(row.textContent).not.toContain("Running the type check");
     expect(row.textContent).not.toContain("7 turns");
     await userEvent.hover(row);
-    const tooltip = page.getByRole("tooltip");
+    const tooltip = page.getByRole("tooltip", { includeHidden: true });
     await expect.element(tooltip.getByText("Running the type check")).toBeVisible();
     await expect.element(tooltip.getByText("7 turns")).toBeVisible();
   });

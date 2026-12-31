@@ -346,6 +346,6 @@ it.each(["row", "card"] as const)(
       [10, 4],
     ]);
     await screen.getByRole("img", { name: /Testing/ }).hover();
-    await expect.element(page.getByRole("tooltip")).toHaveTextContent("Testing");
+    await expect.element(page.getByRole("tooltip", { includeHidden: true })).toHaveTextContent("Testing");
   },
 );

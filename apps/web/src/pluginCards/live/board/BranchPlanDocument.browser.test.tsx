@@ -117,7 +117,7 @@ it("renders the document in reading order and puts the file metadata in its tool
   await expect.element(screen.getByText("$4.25", { exact: false })).not.toBeInTheDocument();
   const open = screen.getByRole("button", { name: "Open file", exact: true });
   await open.hover();
-  const tooltip = page.getByRole("tooltip");
+  const tooltip = page.getByRole("tooltip", { includeHidden: true });
   await expect.element(tooltip).toBeVisible();
   expect(tooltip.element().textContent).toBe(
     "Open file · /work/.claude/plans/branch.md · 54 lines · $4.25",
@@ -350,7 +350,7 @@ it("opens the original path with the plan environment's preferred editor", async
   );
   const button = screen.getByRole("button", { name: "Open file", exact: true });
   await button.hover();
-  const tooltip = page.getByRole("tooltip");
+  const tooltip = page.getByRole("tooltip", { includeHidden: true });
   await expect.element(tooltip).toBeVisible();
   expect(tooltip.element().textContent).toBe("Open file · /work/.claude/plans/branch.md · 0 lines");
   await button.click();

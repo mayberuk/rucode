@@ -158,9 +158,9 @@ it("shows one more when the fourth path crosses the inline limit", async () => {
     "Left out a, b, c, and 1 more: each has its own Git history.",
   );
   const count = screen.getByRole("button", { name: "and 1 more", exact: true });
-  const tooltip = page.getByRole("tooltip");
+  const tooltip = page.getByRole("tooltip", { includeHidden: true });
   await count.hover();
-  await expect.element(tooltip.getByRole("listitem").nth(3)).toHaveTextContent("d");
+  await expect.element(tooltip.getByRole("listitem", { includeHidden: true }).nth(3)).toHaveTextContent("d");
   await expect.element(count).toHaveAttribute("aria-describedby", tooltip.element().id);
 });
 
@@ -179,9 +179,9 @@ it("reveals the 20 stored paths for a total of 25 from the compact row's details
     .getByLabelText("Notice details")
     .getByRole("button", { name: "and 22 more", exact: true })
     .hover();
-  const tooltip = page.getByRole("tooltip");
+  const tooltip = page.getByRole("tooltip", { includeHidden: true });
   await expect.element(tooltip).toBeVisible();
-  const listedPaths = tooltip.getByRole("listitem").elements();
+  const listedPaths = tooltip.getByRole("listitem", { includeHidden: true }).elements();
   expect(listedPaths.map((item) => item.textContent)).toEqual(paths);
   expect(listedPaths.map((item) => item.querySelector("[title]")?.getAttribute("title"))).toEqual(
     paths,

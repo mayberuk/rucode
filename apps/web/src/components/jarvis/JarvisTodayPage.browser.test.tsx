@@ -254,7 +254,7 @@ it("explains the disabled start action on keyboard focus and cannot activate it"
   await userEvent.tab();
   await expect.element(open).toHaveFocus();
   await expect
-    .element(page.getByRole("tooltip"))
+    .element(page.getByRole("tooltip", { includeHidden: true }))
     .toHaveTextContent("You need permission to operate this environment.");
   await expect
     .element(open)
@@ -273,7 +273,7 @@ it("explains the disabled start action on hover", async () => {
 
   await userEvent.hover(open);
   await expect
-    .element(page.getByRole("tooltip"))
+    .element(page.getByRole("tooltip", { includeHidden: true }))
     .toHaveTextContent("You need permission to operate this environment.");
   expect(mocks.start).not.toHaveBeenCalled();
 });

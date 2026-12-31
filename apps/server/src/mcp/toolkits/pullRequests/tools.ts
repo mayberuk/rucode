@@ -588,7 +588,7 @@ const WritePullRequestGuidesTool = Tool.make("write_pull_request_guides", {
   .annotate(Tool.OpenWorld, true);
 
 const ReadPullRequestGuideTool = Tool.make("read_pull_request_guide", {
-  description: "Read the stored PR guide and run state.",
+  description: "Read stored PR guide (or null); starts none.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...GuideTarget.fields,
@@ -996,7 +996,7 @@ const MergePullRequestTool = Tool.make("pull_request_merge", {
     settleThread: Schema.optional(Schema.Boolean),
     auto: Schema.optional(
       Schema.Boolean.annotate({
-        description: "Merge when required checks pass. GitLab: a push cancels.",
+        description: "When checks pass, later pushes too. GitLab: push cancels.",
       }),
     ),
     stack: Schema.optional(
