@@ -1,3 +1,4 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChiefCard } from "@t3tools/contracts/chief";
 import { describe, expect, it } from "vite-plus/test";
@@ -197,5 +198,19 @@ describe("birdsEyeSections", () => {
   it("keeps a question that is being checked in its place", () => {
     const { lines } = birdsEyeSections(input).waiting;
     expect(lines[1]).toMatchObject({ id: "c2", checking: true });
+  });
+
+  it("leaves out stuck work whose chat already waits for an answer", () => {
+    const stuck = (id: string) =>
+      work(scopedThreadKey(scopeThreadRef(HOME, ThreadId.make(id))), "still");
+    const view = birdsEyeSections({
+      ...input,
+      snapshot: {
+        ...input.snapshot!,
+        cards: [card("asked", day(1)), card("closed", day(1), { status: "answered" })],
+      },
+      work: [stuck("chat-asked"), stuck("chat-closed")],
+    });
+    expect(view.notMoving.lines.map(({ key }) => key)).toEqual([stuck("chat-closed").key]);
   });
 });

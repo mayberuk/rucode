@@ -52,6 +52,7 @@ it("assigns every Chief, coordinator switch and plan RPC its wire name and scope
     "chief.readMail",
     "chief.pushKey",
     "chief.switchCost",
+    "chief.behindProjects",
     "plans.subscribe",
   ];
   const operate = [
@@ -85,7 +86,7 @@ it("assigns every Chief, coordinator switch and plan RPC its wire name and scope
   );
   expect(
     rpcs.filter((rpc) => RpcSchema.isStreamSchema(rpc.successSchema)).map((rpc) => rpc._tag),
-  ).toStrictEqual(["chief.subscribe", "plans.subscribe"]);
+  ).toStrictEqual(["chief.subscribe", "chief.behindProjects", "plans.subscribe"]);
 });
 
 it("decodes the coordinator switch command through its registered RPC", () => {

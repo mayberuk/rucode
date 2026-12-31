@@ -1,6 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChiefBehindProject, ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
 import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
@@ -172,6 +172,7 @@ const expanded = (locator: Locator, value: string) =>
 async function openList(options: {
   readonly cards: ReadonlyArray<ChiefCard>;
   readonly work?: CoordinatorSnapshot;
+  readonly behind?: ReadonlyArray<ChiefBehindProject>;
   readonly width?: number;
   readonly pair?: (stack: AsyncDisposableStack) => Promise<void>;
 }) {
@@ -205,10 +206,12 @@ async function openList(options: {
   );
   stack.use(answerRpc(WS_METHODS.chiefSubscribe, chief.subscribe));
   stack.use(answerRpc(WS_METHODS.coordinatorSubscribe, coordinator.subscribe));
+  const behind = feed(options.behind ?? []);
+  stack.use(answerRpc(WS_METHODS.chiefBehindProjects, behind.subscribe));
   await options.pair?.(stack);
   stack.use(await openApp(`/${ENVIRONMENT_ID}/${CHIEF}`));
   const owned = stack.move();
-  return { chief, coordinator, [Symbol.asyncDispose]: () => owned.disposeAsync() };
+  return { chief, coordinator, behind, [Symbol.asyncDispose]: () => owned.disposeAsync() };
 }
 
 const retry = (environmentId: EnvironmentId) =>
@@ -354,5 +357,24 @@ describe("the Bird's-eye view", () => {
     await expanded(header("Running"), "true");
     await expanded(header("Waits for you"), "false");
     await shows(running.getByText("Paint the shed"));
+  });
+
+  it("shows a folder that stays behind until it is up to date", async () => {
+    await using list = await openList({
+      cards: [],
+      behind: [
+        {
+          projectId: ProjectId.make("shed-docs"),
+          name: "Shed manual",
+          since: "2020-01-01T00:00:00.000Z",
+          reason: "changed-files",
+          files: 3,
+        },
+      ],
+    });
+    await shows(notMoving.getByText("3 changed files"));
+    await shows(notMoving.getByText("Shed manual"));
+    await list.behind.send([]);
+    await leaves(notMoving.getByText("Shed manual"));
   });
 });

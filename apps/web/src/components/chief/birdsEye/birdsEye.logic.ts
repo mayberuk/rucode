@@ -1,6 +1,13 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { comingUp, openQuestions } from "@t3tools/client-runtime/state/chief/view";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ChiefCard, ChiefComingUp, ChiefDone, ChiefFinished } from "@t3tools/contracts/chief";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ChiefBehindProject,
+  ChiefCard,
+  ChiefComingUp,
+  ChiefDone,
+  ChiefFinished,
+} from "@t3tools/contracts/chief";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import type { UsageAccountReading, UsageWindowForecast } from "@t3tools/contracts/usageLedger";
 import type { AccountFleetAccount } from "@t3tools/shared/accountRegistry";
@@ -73,6 +80,8 @@ export function birdsEyeSections<
   } | null;
   readonly work: ReadonlyArray<BirdsEyeWork>;
   readonly workLoading: boolean;
+  /** Project folders on Chief's machine that stay behind. */
+  readonly behind?: ReadonlyArray<ChiefBehindProject>;
   readonly ready: ReadonlyArray<Ready>;
   readonly readyLoading: boolean;
   /** The question lines on screen before, in their order. */
@@ -93,6 +102,14 @@ export function birdsEyeSections<
   const questions = shownQuestions(waiting, input.shown);
 
   const work = input.work.filter((item) => !gone(item.environmentId) && !gone(item.reportedBy));
+  // Stuck work that only waits for an answer already shows under "Waits for you".
+  const asked = new Set(
+    waiting.flatMap((card) =>
+      card.refs
+        .filter(({ kind }) => kind === "thread")
+        .map((ref) => scopedThreadKey(scopeThreadRef(ref.environmentId, ThreadId.make(ref.id)))),
+    ),
+  );
   const workLoading = !chiefLost && input.workLoading;
 
   const ready = input.ready.filter(
@@ -132,10 +149,11 @@ export function birdsEyeSections<
     },
     notMoving: {
       lines: work
-        .filter(({ place }) => place === "still")
+        .filter(({ place, key }) => place === "still" && !asked.has(key))
         .toSorted((a, b) => Date.parse(a.heardAt) - Date.parse(b.heardAt)),
+      projects: chiefLost ? [] : (input.behind ?? []),
       loading: workLoading,
-    } satisfies Section<BirdsEyeWork>,
+    },
     running: {
       lines: work
         .filter(({ place }) => place === "moving")

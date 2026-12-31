@@ -2,7 +2,9 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { profileForEnvironment } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ChiefCard } from "@t3tools/contracts/chief";
+import type { ChiefBehindProject, ChiefCard } from "@t3tools/contracts/chief";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { part, plural, useGT } from "gt-react";
 import {
   ArrowUpRightIcon,
@@ -15,6 +17,7 @@ import {
   Maximize2Icon,
   MessageCircleQuestionMarkIcon,
   Minimize2Icon,
+  FolderGit2Icon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -23,6 +26,7 @@ import { useFormattingLocale } from "../../../i18n/I18nProvider";
 import { useThreadShell } from "../../../state/entities";
 import { useEnvironments } from "../../../state/environments";
 import { environmentSummaries } from "../../../state/presentation";
+import { chiefBehindProjectsAtomFamily } from "../../../rpc/chief";
 import { ThreadDetailsControl } from "../../chat/ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS as ROW,
@@ -106,6 +110,31 @@ function QuestionLine({
   );
 }
 
+function BehindLine({ project, when }: { project: ChiefBehindProject; when: string }) {
+  const gt = useGT();
+  const reason = {
+    "changed-files": gt`${{ count: project.files ?? 0 }} changed files`,
+    "local-commits": gt`local commits`,
+    "other-branch": gt`on another branch`,
+    "no-upstream": gt`no upstream`,
+    "not-pulled": gt`not pulled`,
+  }[project.reason];
+  return (
+    <div className="flex min-h-8 items-start gap-2 border border-transparent px-[calc(--spacing(3)-1px)] py-1.5 text-sm">
+      <FolderGit2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon-muted" />
+      <span className="flex min-w-0 flex-1 flex-col @xl/birds-eye:flex-row @xl/birds-eye:items-center @xl/birds-eye:gap-3">
+        <span dir="auto" className="min-w-0 flex-1 truncate text-foreground/90">
+          {project.name}
+        </span>
+        <span className="flex min-w-0 gap-2 text-xs text-muted-foreground tabular-nums">
+          <span className="truncate">{reason}</span>
+          <span className="shrink-0">{when}</span>
+        </span>
+      </span>
+    </div>
+  );
+}
+
 function WorkLine({
   item,
   icon: Icon,
@@ -167,6 +196,10 @@ export function BirdsEyeView({
   const connected = useAtomValue(environmentSummaries.connectedEnvironmentIdsAtom);
   const iconFor = useWorkspaceIcon();
   const shown = useBirdsEyeStore((state) => state.shown);
+  const behind =
+    Option.getOrNull(
+      AsyncResult.value(useAtomValue(chiefBehindProjectsAtomFamily({ environmentId, input: {} }))),
+    ) ?? [];
   const { environments } = useEnvironments();
   const lostAt = new Map(
     status.homes.flatMap(({ environmentId: home, feed }) =>
@@ -197,6 +230,7 @@ export function BirdsEyeView({
     connected: new Set(connected),
     snapshot: status.snapshot,
     work: status.listed,
+    behind,
     workLoading: status.homes.some(({ feed }) => feed.kind === "loading"),
     ready: [...status.first, ...status.more],
     readyLoading: false,
@@ -239,7 +273,11 @@ export function BirdsEyeView({
   const [chosen, setChosen] = useState<SectionId | null | undefined>(undefined);
   const sections = [
     ["waiting", view.waiting.lines.length, view.waiting.loading],
-    ["notMoving", view.notMoving.lines.length, view.notMoving.loading],
+    [
+      "notMoving",
+      view.notMoving.lines.length + view.notMoving.projects.length,
+      view.notMoving.loading,
+    ],
     ["running", view.running.lines.length, view.running.loading],
     ["comingUp", view.comingUp.lines.length, view.comingUp.loading],
     ["done", doneCount, view.done.loading],
@@ -324,17 +362,26 @@ export function BirdsEyeView({
 
   const still = view.notMoving.lines;
   const quiet = (item: BirdsEyeWork) => gt`quiet ${{ time: quietFor(item.heardAt, now, locale) }}`;
-  const notMoving = present(view.notMoving) ? (
+  const { projects } = view.notMoving;
+  const behindFor = (project: ChiefBehindProject) =>
+    gt`behind ${{ time: quietFor(project.since, now, locale) }}`;
+  const notMoving = present({
+    lines: [...still, ...projects],
+    loading: view.notMoving.loading,
+  }) ? (
     <BirdsEyeSection
       icon={ClockAlertIcon}
       title={gt`Not moving`}
-      count={still.length}
-      summary={still[0] ? quiet(still[0]) : null}
+      count={still.length + projects.length}
+      summary={still[0] ? quiet(still[0]) : projects[0] ? behindFor(projects[0]) : null}
       loading={view.notMoving.loading}
-      empty={still.length === 0}
+      empty={still.length + projects.length === 0}
       {...accordion("notMoving")}
     >
       {capped("moreStill", gt`More not moving`, still, quiet)}
+      {projects.map((project) => (
+        <BehindLine key={project.projectId} project={project} when={behindFor(project)} />
+      ))}
     </BirdsEyeSection>
   ) : null;
 

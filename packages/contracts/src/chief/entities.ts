@@ -1,6 +1,13 @@
 import * as Schema from "effect/Schema";
 
-import { EnvironmentId, IsoDateTime, MessageId, ThreadId, isNonBlank } from "../baseSchemas.ts";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  isNonBlank,
+} from "../baseSchemas.ts";
 import { PromiseChiefs, PromiseMode } from "../promises/entities.ts";
 import { CHIEF_RIDE_LIMIT, ChiefRide } from "./mail.ts";
 import { CHIEF_SNAPSHOT_WAKE_LIMIT, ChiefWake } from "./wake.ts";
@@ -174,6 +181,8 @@ export const ChiefProfile = Schema.Struct({
   birdsEye: Schema.optionalKey(Schema.Boolean),
   /** Chief's panel names a chat's row after the request it works on. On unless set to false. */
   requestNames: Schema.optionalKey(Schema.Boolean),
+  /** Chief's panel lists project folders that stay behind. On unless set to false. */
+  behindProjects: Schema.optionalKey(Schema.Boolean),
 });
 export type ChiefProfile = typeof ChiefProfile.Type;
 
@@ -182,6 +191,23 @@ export const ChiefRequest = Schema.Struct({
   name: Title,
 });
 export type ChiefRequest = typeof ChiefRequest.Type;
+
+/** A project folder that has missed main for more than a day. */
+export const ChiefBehindProject = Schema.Struct({
+  projectId: ProjectId,
+  name: Schema.String,
+  /** When the oldest commit it lacks was made. */
+  since: At,
+  reason: Schema.Literals([
+    "changed-files",
+    "local-commits",
+    "other-branch",
+    "no-upstream",
+    "not-pulled",
+  ]),
+  files: Schema.optionalKey(Schema.Int),
+});
+export type ChiefBehindProject = typeof ChiefBehindProject.Type;
 
 export const ChiefSnapshot = Schema.Struct({
   chiefThreadId: Schema.NullOr(ChiefThreadRef.fields.threadId),

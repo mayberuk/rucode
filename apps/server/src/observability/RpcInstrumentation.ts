@@ -202,6 +202,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.chiefAcceptAlways]: "chief",
   [WS_METHODS.chiefSendDraft]: "chief",
   [WS_METHODS.chiefSwitchCost]: "chief",
+  [WS_METHODS.chiefBehindProjects]: "chief",
   [WS_METHODS.chiefAnswerReady]: "chief",
   [WS_METHODS.chiefUndo]: "chief",
   [WS_METHODS.chiefRemember]: "chief",
