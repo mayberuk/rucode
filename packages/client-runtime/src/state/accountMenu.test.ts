@@ -585,6 +585,16 @@ describe("modelAccountLine", () => {
     });
   });
 
+  it("judges a row on another account as picking it, not against the pin it ends", () => {
+    const thread = { accountChoice: { _tag: "pinned", accountKey: home } } as const;
+    const missing = { ...input, thread, withoutModel: new Set([instance(home)]) };
+    expect(modelAccountLine(missing)).toMatchObject({ _tag: "unavailable", pinned: true });
+    expect(modelAccountLine({ ...missing, instanceId: instance(spare) })).toMatchObject({
+      _tag: "runsOn",
+      accountKey: spare,
+    });
+  });
+
   it("checks the pin even before the thread has moved to it", () => {
     expect(
       modelAccountLine({

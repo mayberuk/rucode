@@ -1,6 +1,10 @@
 import { modelPickRow } from "@t3tools/client-runtime/state/accountMenu";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useMessages } from "gt-react";
+import { useRef } from "react";
+
+import { useStableCallback } from "../../hooks/useStableCallback";
 
 import { accountPoolCopy as copy } from "../../state/accountPoolCopy";
 import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
@@ -10,13 +14,16 @@ import type { ComposerAccount } from "./ComposerAccountMenu";
 /** A person's model pick on another account ends the chat's pin, as the account menu would. */
 export function useReplaceAccountWithModelPick(account: ComposerAccount | null) {
   const m = useMessages();
-  return (instanceId: ProviderInstanceId) => {
+  const asked = useRef<ReturnType<typeof toastManager.add> | null>(null);
+  const latest = useStableCallback(() => account);
+  return (instanceId: ProviderInstanceId, threadRef: ScopedThreadRef) => {
+    if (asked.current !== null) toastManager.close(asked.current);
     if (!account || account.disabled) return;
     const row = modelPickRow(account.menu, account.input, instanceId);
     if (!row) return;
     const { choice, crossing } = row;
     if (!crossing) return account.onChange({ choice });
-    // The account menu's question, asked before the chat may cross to the other owner.
+    const openedOn = JSON.stringify(account.menu._tag === "ready" && account.menu.choice);
     const name = row.name ?? m(copy.page.account);
     const id = toastManager.add(
       stackedThreadToast({
@@ -31,14 +38,19 @@ export function useReplaceAccountWithModelPick(account: ComposerAccount | null) 
               ),
         ),
         timeout: 0,
+        data: { threadRef },
         actionProps: {
           children: m(copy.dialogs.useAccount(name)),
           onClick: () => {
             toastManager.close(id);
-            account.onChange({ choice, crossings: [crossing.answer] });
+            const now = latest();
+            // A choice made since this card opened wins over it.
+            if (now?.menu._tag !== "ready" || JSON.stringify(now.menu.choice) !== openedOn) return;
+            now.onChange({ choice, crossings: [crossing.answer] });
           },
         },
       }),
     );
+    asked.current = id;
   };
 }

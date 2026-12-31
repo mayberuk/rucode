@@ -551,6 +551,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
         const model = option.slug;
         const line = modelAccountLine({
           ...accountInput,
+          instanceId: entry.instanceId,
           model,
           withoutModel: missingModelInstances(instanceEntries, model),
         });

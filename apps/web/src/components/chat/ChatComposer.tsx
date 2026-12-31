@@ -3832,7 +3832,12 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
+  const menu = props.account && "menu" in props.account ? props.account.menu : null;
   const modelSwitch = useModelSwitchAsk({
+    accountChoice:
+      menu?._tag === "ready" && (menu.choice._tag === "pinned" || menu.choice._tag === "picked")
+        ? `${menu.choice._tag}:${menu.choice.accountKey}`
+        : null,
     enabled: shelfKeepsModel,
     threadRef: routeThreadRef,
     shown: { instanceId: selectedInstanceId, model: selectedModel },

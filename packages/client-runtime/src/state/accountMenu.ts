@@ -357,7 +357,28 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
   } as const;
 }
 
-export function modelAccountLine(input: MenuInput) {
+export function modelAccountLine(given: MenuInput & { readonly instanceId?: ProviderInstanceId }) {
+  // A row on another account is judged as the pick it would make, not against the pin it ends.
+  const chosen = threadAccountChoice(given.thread)._tag;
+  const row =
+    given.instanceId && (chosen === "pinned" || chosen === "picked")
+      ? modelPickRow(accountMenuModel(given), given, given.instanceId)
+      : null;
+  const input: MenuInput = row
+    ? {
+        ...given,
+        thread: {
+          ...given.thread,
+          accountChoice: row.choice,
+          ...(row.crossing && {
+            acceptedCrossings: [
+              ...(given.thread.acceptedCrossings ?? []),
+              { ...row.crossing.answer, at: given.now },
+            ],
+          }),
+        },
+      }
+    : given;
   const issue = accountViewIssue(input);
   if (issue) return issue;
   const plan: PoolTurnPlan = poolUnrecorded(input) ? { _tag: "stay" } : planPoolTurn(input);

@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
@@ -203,7 +204,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         shownSelection.instanceId === instanceId &&
         shownSelection.model === resolvedModel)
     ) {
-      if (resolvedModel) replaceAccountWithModelPick(instanceId);
+      if (resolvedModel)
+        replaceAccountWithModelPick(instanceId, scopeThreadRef(environmentId, activeThread.id));
       // Re-picking the shown model keeps its options and saves it again if that save failed.
       if (resolvedModel && !isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
       if (options?.focusComposer !== false) scheduleComposerFocus();
@@ -255,7 +257,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
     });
     setStickyComposerModelSelection(nextModelSelection);
     // Another model on the instance already shown is no choice of account.
-    if (instanceId !== shownInstanceId) replaceAccountWithModelPick(instanceId);
+    if (instanceId !== shownInstanceId)
+      replaceAccountWithModelPick(instanceId, scopeThreadRef(environmentId, activeThread.id));
     if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };
