@@ -768,7 +768,8 @@ it.effect("forPost twice in a row writes no row and calls no login", () =>
       expect(state.calls).toEqual(calls);
       expect((yield* list.turnText).split("\n")).toHaveLength(15);
       expect((yield* list.list("now")).text).toEqual(
-        first?.list.text + "\n\nNot linked to an open request: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12.",
+        first?.list.text +
+          "\n\nNot linked to an open request: 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12.",
       );
       expect((yield* events).map((r) => r.body)).toEqual([
         { type: "cut", at: at(12, 0, 1), shown: 12, leftOut: 28 },
