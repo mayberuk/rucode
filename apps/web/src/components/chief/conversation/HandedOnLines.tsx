@@ -31,10 +31,13 @@ export function HandedOnLines({
             className="group/handed flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-2 text-left text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11"
           >
             <WorkspaceMark workspace={row.workspace} />
-            <span className="min-w-0 flex-1 truncate text-foreground/90">{row.title}</span>
-            <span className="flex min-w-0 max-w-1/2 items-center gap-2 text-muted-foreground text-xs">
-              {row.bar}
-              <span className="min-w-0 wrap-anywhere">{row.now}</span>
+            {/* On a phone the report goes under the title; beside it, the title has no room. */}
+            <span className="flex min-w-0 flex-1 flex-col py-1 sm:flex-row sm:items-center sm:gap-2.5">
+              <span className="min-w-0 truncate text-foreground/90 sm:flex-1">{row.title}</span>
+              <span className="flex min-w-0 items-center gap-2 text-muted-foreground text-xs sm:max-w-1/2">
+                {row.bar}
+                <span className="min-w-0 wrap-anywhere">{row.now}</span>
+              </span>
             </span>
             <ChevronRightIcon
               aria-hidden
