@@ -258,6 +258,10 @@ export function useComposerMenuItems({
   const noteList = useIssueList(noteListTargets);
   const noteListPending =
     noteListTargets.length > 0 && noteList.isPending && noteList.answers.length === 0;
+  const noteWordPending =
+    noteListTargets.length > 0 &&
+    noteSearchWord !== "" &&
+    noteSearchWord !== debouncedNoteSearchWord;
   const workspaceEntries = useComposerPathSearch(
     {
       environmentId,
@@ -622,7 +626,8 @@ export function useComposerMenuItems({
   const settled = settleComposerSearch({
     trigger: composerTrigger,
     results,
-    isPending: workspaceEntries.isPending || isThreadSearchPending || noteListPending,
+    isPending:
+      workspaceEntries.isPending || isThreadSearchPending || noteListPending || noteWordPending,
   });
   // A note matches its title's words in any order, which the shared name check would drop.
   const notesPastSpace =
@@ -636,9 +641,7 @@ export function useComposerMenuItems({
   const isLoading =
     (isPathTrigger && workspaceEntries.isPending) ||
     noteListPending ||
-    (noteListTargets.length > 0 &&
-      noteSearchWord !== "" &&
-      noteSearchWord !== debouncedNoteSearchWord) ||
+    noteWordPending ||
     ((composerTriggerKind === "skill" || composerTriggerKind === "slash-command") &&
       workspaceSkillsScanning) ||
     (composerTriggerKind === "pull-request" &&

@@ -394,20 +394,24 @@ it.each(["dismisses", "selects", "finds no match"] as const)(
     await act(() => vi.advanceTimersByTimeAsync(200));
     if (outcome === "finds no match") {
       await vi.waitFor(() => expect(calls.at(-1)?.query).toBe("unavailable"));
-      await vi.waitFor(() =>
-        expect(commandDrawer()?.textContent).toBe("Searching workspace files..."),
-      );
+      expect(commandDrawer()).toBeNull();
       await act(() => noMatchReply.resolve());
       await vi.waitFor(() => expect(commandDrawer()).toBeNull());
       expect(environment.editor.element().textContent).toBe("See @release unavailable");
-      const settledCalls = calls.length;
+      // One more word is searched before the search ends.
       await insertText(" documentation");
       await act(() => vi.advanceTimersByTimeAsync(200));
       expect(environment.editor.element().textContent).toBe(
         "See @release unavailable documentation",
       );
       expect(commandDrawer()).toBeNull();
+      const settledCalls = calls.length;
+      const settledFileQueries = pathQueries.length;
+      await insertText(" today");
+      await act(() => vi.advanceTimersByTimeAsync(200));
+      expect(commandDrawer()).toBeNull();
       expect(calls).toHaveLength(settledCalls);
+      expect(pathQueries).toHaveLength(settledFileQueries);
     } else {
       await expect.element(noteOption(releaseNote.title)).toBeVisible();
       await expect.element(noteOption(calendarNote.title)).not.toBeInTheDocument();
@@ -428,9 +432,42 @@ it.each(["dismisses", "selects", "finds no match"] as const)(
         expect(commandDrawer()).toBeNull();
       }
     }
-    expect(pathQueries).toEqual(initialFileQueries);
+    expect(outcome === "finds no match" ? pathQueries.slice(0, 2) : pathQueries).toEqual([
+      "release",
+      `release ${word}`,
+    ]);
   },
 );
+
+it("offers a note that only a longer second word's search returns", async () => {
+  using environment = installMentionEnvironment("second-word-mention");
+  const olderNote: IssueListEntry = {
+    ...releaseNote,
+    key: "older",
+    title: "Checklist for a retrospective",
+  };
+  using _notes = answerRpc(WS_METHODS.issuesList, (input: IssueListInput) =>
+    Effect.succeed(issueAnswer(input.query === "retrospective" ? [olderNote] : [releaseNote])),
+  );
+  using _files = answerRpc(WS_METHODS.projectsSearchEntries, () =>
+    Effect.succeed({ entries: [], truncated: false }),
+  );
+  await environment.load();
+  // AppRoot owns the application router.
+  await using _screen = await render(<AppRoot router={environment.router} />, { router: false });
+  await userEvent.click(environment.editor);
+  using _timers = fakeTimers();
+  await insertText("See @checklist");
+  await act(() => vi.advanceTimersByTimeAsync(200));
+  await expect.element(noteOption(releaseNote.title)).toBeVisible();
+  await userEvent.keyboard(" ");
+  await expect.element(noteOption(releaseNote.title)).toBeVisible();
+  await insertText("retrospective");
+  expect(commandDrawer()).toBeNull();
+  await act(() => vi.advanceTimersByTimeAsync(200));
+  await expect.element(noteOption(olderNote.title)).toBeVisible();
+  await expect.element(noteOption(releaseNote.title)).not.toBeInTheDocument();
+});
 
 it("keeps file suggestions when issues are unsupported and closes on Escape", async () => {
   using environment = installMentionEnvironment("unsupported-issues-mention", false);
