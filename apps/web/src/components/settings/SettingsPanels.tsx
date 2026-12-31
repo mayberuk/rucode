@@ -1583,6 +1583,28 @@ export function ChatSettingsPanel() {
             </Select>
           }
         />
+        <SettingsRow
+          serverScoped
+          settingKeys={["sendLater"]}
+          {...setting("send-later")}
+          description={gt`Off: no new messages can be scheduled, and waiting ones are held.`}
+          resetAction={
+            settings.sendLater !== DEFAULT_UNIFIED_SETTINGS.sendLater ? (
+              <SettingResetButton
+                ariaLabel={gt`Reset Send later to default`}
+                onClick={() => updateSettings({ sendLater: DEFAULT_UNIFIED_SETTINGS.sendLater })}
+              />
+            ) : null
+          }
+          control={
+            <ScopedSwitch
+              settingKeys={["sendLater"]}
+              checked={settings.sendLater}
+              onCheckedChange={(checked) => updateSettings({ sendLater: Boolean(checked) })}
+              aria-label={gt`Send later`}
+            />
+          }
+        />
       </SettingsSection>
 
       <SettingsSection id="side-threads" title={gt`Subagents and side chats`}>

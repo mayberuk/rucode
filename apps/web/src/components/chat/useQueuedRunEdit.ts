@@ -109,7 +109,7 @@ const queuedRunEdits = makeQueuedRunEditStore<EditingQueuedRun>({
   label: "web-queued-run-edits",
 });
 
-interface QueuedRunEditContent {
+export interface QueuedRunEditContent {
   readonly modelSelection: ModelSelection;
   readonly prompt: string;
   readonly images: ReadonlyArray<ComposerImageAttachment>;
@@ -123,18 +123,61 @@ interface QueuedRunEditContent {
   readonly replyTo?: ResponseContextRecord | null;
 }
 
+/** A stored message as the composer holds it, with the context its text still points at. */
+export function readEditedMessage(
+  storedText: string,
+  context: OrchestrationMessageContext | undefined,
+) {
+  const sentText = stripAttachmentOnlyBootstrapPrompt(storedText);
+  const referenced = new Set(collectInlineContextIds(sentText));
+  const records = (context?.records ?? []).filter((record) => referenced.has(record.contextId));
+  // A reply shows above the composer while its message is edited, not as a chip in the text.
+  // Only the reply the text still points at: a removed or replaced one stays behind as a record.
+  const reply = records.find(isResponseContextRecord);
+  const text = restoreTrailingTokenSpace(
+    reply ? removeInlineContextReference(sentText, reply.contextId).prompt : sentText,
+    collectComposerPromptInlineTokens,
+  );
+  return { text, reply, records, referenced };
+}
+
+export function fillEditDraft(
+  target: ComposerThreadTarget,
+  { text, reply, records }: ReturnType<typeof readEditedMessage>,
+  modelSelection: ModelSelection | undefined,
+) {
+  const store = useComposerDraftStore.getState();
+  store.clearComposerContent(target);
+  store.clearDraftThread(target);
+  store.setPrompt(target, text);
+  if (modelSelection)
+    store.setModelSelection(target, modelSelection, { explicit: true, replaceOptions: true });
+  store.setThreadContexts(
+    target,
+    records.filter((record): record is ThreadContextRecord => record.kind === "thread"),
+  );
+  store.setEnvironmentContexts(
+    target,
+    records.filter((record): record is EnvironmentContextRecord => record.kind === "environment"),
+  );
+  store.setSlackContexts(
+    target,
+    records.filter((record): record is SlackContextRecord => record.kind === "slack"),
+  );
+  if (reply) store.setReplyTo(target, reply);
+}
+
 const isDraftOwnedRecord = (record: ComposerContextRecord) =>
   record.kind === "thread" || record.kind === "environment" || record.kind === "slack";
 
-async function submitQueuedRunEdit(input: {
+/** The edit draft's content as the message a save would store, or why it cannot be saved. */
+export async function buildEditedMessage(input: {
   readonly environmentId: EnvironmentId;
   readonly draftTarget: ComposerThreadTarget;
-  readonly editing: EditingQueuedRun;
+  readonly editing: Pick<EditingQueuedRun, "existingAttachments" | "context">;
   readonly content: QueuedRunEditContent;
-  readonly modelSelection?: ModelSelection;
-  readonly editQueuedRun: ReturnType<typeof useEditQueuedRunCommand>;
   readonly draftChanged: () => boolean;
-}): Promise<string | null> {
+}) {
   const m = await getMessages();
   const { environmentId, draftTarget, editing, content } = input;
   const editText = trimMessageText(content.prompt);
@@ -174,7 +217,9 @@ async function submitQueuedRunEdit(input: {
       uploadFiles,
     });
     if (input.draftChanged())
-      return m(msg("Draft changed while preparing this message. Review it and save again."));
+      return {
+        error: m(msg("Draft changed while preparing this message. Review it and save again.")),
+      };
     // The edit draft owns thread, machine and Slack mentions, so a chip removed while editing is dropped.
     const keptRecords = (editing.context?.records ?? []).filter(
       (record) =>
@@ -198,37 +243,122 @@ async function submitQueuedRunEdit(input: {
           attachmentId: uploads[editing.existingAttachments.length + index]?.id ?? attachment.id,
         })),
       })?.records ?? [];
-    const result = await input.editQueuedRun({
-      environmentId,
-      input: {
-        threadId: editing.threadId,
-        runId: editing.runId,
-        text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
-        ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
-        edit: {
-          messageId: editing.messageId,
-          attachments: uploads,
-          context: {
-            version: 1,
-            records: [
-              ...new Map(
-                [...keptRecords, ...newRecords].map(
-                  (record) => [record.contextId, record] as const,
-                ),
-              ).values(),
-            ],
-          },
-        },
+    return {
+      error: null,
+      text: restoreAttachmentOnlyBootstrapPrompt(editText, uploads.length > 0),
+      attachments: uploads,
+      context: {
+        version: 1 as const,
+        records: [
+          ...new Map(
+            [...keptRecords, ...newRecords].map((record) => [record.contextId, record] as const),
+          ).values(),
+        ],
       },
-    });
-    return result._tag === "Failure" ? m(msg("Could not save the edited queued message.")) : null;
+    };
   } catch (error) {
-    return thrownErrorMessage(error, m) ?? m(msg("Could not save the edited queued message."));
+    return {
+      error: thrownErrorMessage(error, m) ?? m(msg("Could not save the edited queued message.")),
+    };
   }
+}
+
+async function submitQueuedRunEdit(input: {
+  readonly environmentId: EnvironmentId;
+  readonly draftTarget: ComposerThreadTarget;
+  readonly editing: EditingQueuedRun;
+  readonly content: QueuedRunEditContent;
+  readonly modelSelection?: ModelSelection;
+  readonly editQueuedRun: ReturnType<typeof useEditQueuedRunCommand>;
+  readonly draftChanged: () => boolean;
+}): Promise<string | null> {
+  const edited = await buildEditedMessage(input);
+  if (edited.error !== null) return edited.error;
+  const { editing } = input;
+  const result = await input.editQueuedRun({
+    environmentId: input.environmentId,
+    input: {
+      threadId: editing.threadId,
+      runId: editing.runId,
+      text: edited.text,
+      ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+      edit: {
+        messageId: editing.messageId,
+        attachments: edited.attachments,
+        context: edited.context,
+      },
+    },
+  });
+  if (result._tag !== "Failure") return null;
+  return (await getMessages())(msg("Could not save the edited queued message."));
 }
 
 function useEditQueuedRunCommand() {
   return useAtomCommand(threadEnvironment.editQueuedRun, { reportFailure: false });
+}
+
+/** The composer's attachment chips for a message being edited: the kept ones and the removed. */
+export function useEditingAttachments(
+  environmentId: EnvironmentId,
+  editing: Pick<
+    EditingQueuedRun,
+    "originalText" | "originalAttachments" | "existingAttachments" | "context"
+  > | null,
+) {
+  const imageResources = (editing?.existingAttachments ?? [])
+    .filter((attachment) => attachment.type === "image")
+    .map((attachment) => ({ _tag: "attachment" as const, attachmentId: attachment.id }));
+  const imageUrls = useAssetUrls(environmentId, imageResources);
+  const urlByAttachmentId = new Map(
+    imageResources.map((resource, index) => [resource.attachmentId, imageUrls[index] ?? null]),
+  );
+  const originalReferencedContextIds =
+    editing === null ? null : new Set(collectInlineContextIds(editing.originalText));
+  const attachmentContextIds = (attachment: ChatAttachment) =>
+    editing === null
+      ? []
+      : attachmentContextIdsForRecord(editing.context, attachment).filter((contextId) =>
+          originalReferencedContextIds!.has(contextId),
+        );
+  const editingAttachments =
+    editing === null
+      ? null
+      : editing.existingAttachments.map((attachment) => ({
+          attachment,
+          url: urlByAttachmentId.get(attachment.id) ?? null,
+          contextIds: attachmentContextIds(attachment),
+        }));
+  const existingAttachmentIds = new Set(
+    (editing?.existingAttachments ?? []).map((attachment) => attachment.id),
+  );
+  const removedEditingAttachments =
+    editing === null
+      ? []
+      : editing.originalAttachments
+          .filter((attachment) => !existingAttachmentIds.has(attachment.id))
+          .map((attachment) => ({
+            attachment,
+            contextIds: attachmentContextIds(attachment),
+          }));
+
+  return { editingAttachments, removedEditingAttachments };
+}
+
+/** Takes a removed attachment's chips out of the edit's text. */
+export function removeAttachmentReferences(
+  target: ComposerThreadTarget,
+  context: OrchestrationMessageContext | undefined,
+  removed: ChatAttachment | undefined,
+) {
+  const contextIds = removed ? attachmentContextIdsForRecord(context, removed) : [];
+  if (contextIds.length === 0) return;
+  const store = useComposerDraftStore.getState();
+  const currentPrompt = store.getComposerDraft(target)?.prompt ?? "";
+  const nextPrompt = contextIds.reduce(
+    (prompt, contextId) => removeInlineContextReference(prompt, contextId).prompt,
+    currentPrompt,
+  );
+  if (nextPrompt !== currentPrompt) store.setPrompt(target, nextPrompt);
 }
 
 export function activeQueuedRunEditDraftId(routeThreadRef: ScopedThreadRef) {
@@ -268,21 +398,6 @@ export function useQueuedRunEdit(input: {
   const draftTarget =
     editing === null ? threadDraftTarget : queuedRunEditDraftId(routeThreadRef, editing.runId);
 
-  const imageResources = (editing?.existingAttachments ?? [])
-    .filter((attachment) => attachment.type === "image")
-    .map((attachment) => ({ _tag: "attachment" as const, attachmentId: attachment.id }));
-  const imageUrls = useAssetUrls(environmentId, imageResources);
-  const urlByAttachmentId = new Map(
-    imageResources.map((resource, index) => [resource.attachmentId, imageUrls[index] ?? null]),
-  );
-  const originalReferencedContextIds =
-    editing === null ? null : new Set(collectInlineContextIds(editing.originalText));
-  const attachmentContextIds = (attachment: ChatAttachment) =>
-    editing === null
-      ? []
-      : attachmentContextIdsForRecord(editing.context, attachment).filter((contextId) =>
-          originalReferencedContextIds!.has(contextId),
-        );
   // A stash entry holds only the draft, so it must hold everything a save would keep: thread and
   // machine records and the referenced reply live in the draft; any other kept record does not.
   const canMoveEditToStash =
@@ -294,26 +409,10 @@ export function useQueuedRunEdit(input: {
         "attachmentId" in record ||
         (record.kind === "response" && record.contextId === editing.originalReplyContextId),
     );
-  const editingAttachments =
-    editing === null
-      ? null
-      : editing.existingAttachments.map((attachment) => ({
-          attachment,
-          url: urlByAttachmentId.get(attachment.id) ?? null,
-          contextIds: attachmentContextIds(attachment),
-        }));
-  const existingAttachmentIds = new Set(
-    (editing?.existingAttachments ?? []).map((attachment) => attachment.id),
+  const { editingAttachments, removedEditingAttachments } = useEditingAttachments(
+    environmentId,
+    editing,
   );
-  const removedEditingAttachments =
-    editing === null
-      ? []
-      : editing.originalAttachments
-          .filter((attachment) => !existingAttachmentIds.has(attachment.id))
-          .map((attachment) => ({
-            attachment,
-            contextIds: attachmentContextIds(attachment),
-          }));
 
   const focusComposerSoon = () => {
     window.requestAnimationFrame(() => {
@@ -344,48 +443,21 @@ export function useQueuedRunEdit(input: {
     )
       return;
     if (editing !== null && editing.runId !== request.runId) clearEditDraft(editing.runId);
-    const sentText = stripAttachmentOnlyBootstrapPrompt(request.text);
     const message = serverProjection?.messages.find((message) => message.id === request.messageId);
     const context = message?.context;
-    const referenced = new Set(collectInlineContextIds(sentText));
-    const records = (context?.records ?? []).filter((record) => referenced.has(record.contextId));
-    // A reply shows above the composer while its message is edited, not as a chip in the text.
-    // Only the reply the text still points at: a removed or replaced one stays behind as a record.
-    const reply = records.find(isResponseContextRecord);
-    const text = restoreTrailingTokenSpace(
-      reply ? removeInlineContextReference(sentText, reply.contextId).prompt : sentText,
-      collectComposerPromptInlineTokens,
-    );
+    const restored = readEditedMessage(request.text, context);
+    const { text, reply, referenced } = restored;
     const run = serverProjection?.runs.find((run) => run.id === request.runId);
     const followsThreadSelection = message?.followsThreadSelection === true;
     const originalModelSelection = followsThreadSelection
       ? serverProjection?.thread.modelSelection
       : run?.modelSelection;
     if (!resume) {
-      const store = useComposerDraftStore.getState();
-      store.clearComposerContent(target);
-      store.clearDraftThread(target);
-      store.setPrompt(target, text);
-      if (run && !followsThreadSelection)
-        store.setModelSelection(target, run.modelSelection, {
-          explicit: true,
-          replaceOptions: true,
-        });
-      store.setThreadContexts(
+      fillEditDraft(
         target,
-        records.filter((record): record is ThreadContextRecord => record.kind === "thread"),
+        restored,
+        run && !followsThreadSelection ? run.modelSelection : undefined,
       );
-      store.setEnvironmentContexts(
-        target,
-        records.filter(
-          (record): record is EnvironmentContextRecord => record.kind === "environment",
-        ),
-      );
-      store.setSlackContexts(
-        target,
-        records.filter((record): record is SlackContextRecord => record.kind === "slack"),
-      );
-      if (reply) store.setReplyTo(target, reply);
     }
     // Only the prompt was saved. As in the composer, a file goes with its last chip; an image stays.
     const savedChipIds = resume ? new Set(collectInlineContextIds(savedDraft?.prompt ?? "")) : null;
@@ -556,22 +628,18 @@ export function useQueuedRunEdit(input: {
     const removed = editing?.existingAttachments.find(
       (attachment) => attachment.id === attachmentId,
     );
-    const contextIds = removed ? attachmentContextIdsForRecord(editing?.context, removed) : [];
     queuedRunEdits.update(editKey, (current) => ({
       ...current,
       existingAttachments: current.existingAttachments.filter(
         (attachment) => attachment.id !== attachmentId,
       ),
     }));
-    if (editing !== null && contextIds.length > 0) {
-      const target = queuedRunEditDraftId(routeThreadRef, editing.runId);
-      const store = useComposerDraftStore.getState();
-      const currentPrompt = store.getComposerDraft(target)?.prompt ?? "";
-      const nextPrompt = contextIds.reduce(
-        (prompt, contextId) => removeInlineContextReference(prompt, contextId).prompt,
-        currentPrompt,
+    if (editing !== null) {
+      removeAttachmentReferences(
+        queuedRunEditDraftId(routeThreadRef, editing.runId),
+        editing.context,
+        removed,
       );
-      if (nextPrompt !== currentPrompt) store.setPrompt(target, nextPrompt);
     }
   });
   const restoreEditingAttachment = useStableCallback((attachment: ChatAttachment) => {
@@ -621,6 +689,10 @@ export function useQueuedRunEdit(input: {
     submission?: {
       readonly dispatchMode: ComposerDispatchMode;
       readonly submissionIntent: ComposerSubmissionIntent;
+      /** A new time for a message that waits for the clock; a queued message has none. */
+      readonly sendAt?: string | undefined;
+      /** Puts the permission mode shown in the box on the chat; throws when it could not. */
+      readonly keepRuntimeMode?: (threadId: ThreadId) => Promise<void>;
     },
   ) => {
     if (editing === null || isSaving) return;

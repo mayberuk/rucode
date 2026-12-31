@@ -225,6 +225,7 @@ import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as SameMachineDiscovery from "./peer/SameMachineDiscovery.ts";
+import * as SendLater from "./sendLater/SendLaterService.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
@@ -5123,6 +5124,7 @@ const layerUnusedRpcServices = Layer.mergeAll(
   Layer.mock(PullRequestService.PullRequestService)({ pollsChecks: () => false }),
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(SlackService.SlackService)({}),
+  Layer.mock(SendLater.SendLaterService)({ holdStopped: () => Effect.void }),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(AccountRegistry.AccountRegistry)({}),
   Layer.mock(AccountPoolStore.AccountPoolStore)({}),
@@ -6294,6 +6296,51 @@ it.effect("launchThread hands the launch service a new thread's initial account 
     assert.deepEqual(launched[0]?.accountMode, accountMode);
     assert.deepInclude(launched[0], account);
     assert.notProperty(launched[1], "accountMode");
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+const dispatchCommandRpcs = pickWsRpcs([ORCHESTRATION_V2_WS_METHODS.dispatchCommand]);
+
+it.effect("a person's Stop holds the chat's timed messages before it reaches the run", () =>
+  Effect.gen(function* () {
+    const steps: Array<string> = [];
+    const services = Layer.mergeAll(
+      overrideService(ServerRuntimeStartup.ServerRuntimeStartup, {
+        enqueueCommand: () =>
+          Effect.sync(() => steps.push("stop")).pipe(Effect.andThen(Effect.interrupt)),
+      }),
+      overrideService(SendLater.SendLaterService, {
+        holdStopped: (threadId) => Effect.sync(() => void steps.push(`hold ${threadId}`)),
+      }),
+    );
+    const client = yield* RpcTest.makeClient(dispatchCommandRpcs).pipe(
+      Effect.provide(
+        Ws.layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("stop-holds-test"),
+            subject: "stop-holds-test",
+            method: "browser-session-cookie",
+            scopes: [AuthOrchestrationOperateScope],
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(
+          Layer.provide(services),
+          Layer.merge(RpcAuthorization.layer([AuthOrchestrationOperateScope])),
+        ),
+      ),
+    );
+    yield* Effect.exit(
+      client[ORCHESTRATION_V2_WS_METHODS.dispatchCommand]({
+        type: "run.interrupt",
+        commandId: CommandId.make("command-stop"),
+        threadId: ThreadId.make("thread-stop"),
+        runId: RunId.make("run-stop"),
+      }),
+    );
+    assert.deepEqual(steps, ["hold thread-stop", "stop"]);
   }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );
 

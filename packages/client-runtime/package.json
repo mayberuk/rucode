@@ -153,6 +153,10 @@
       "types": "./src/state/questionInboxView.ts",
       "default": "./src/state/questionInboxView.ts"
     },
+    "./state/send-later": {
+      "types": "./src/state/sendLater.ts",
+      "default": "./src/state/sendLater.ts"
+    },
     "./state/slack": {
       "types": "./src/state/slack.ts",
       "default": "./src/state/slack.ts"

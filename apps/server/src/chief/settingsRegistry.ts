@@ -53,6 +53,7 @@ export const SETTING_CLASSES = {
   telemetryTierUpdatedAt: "needs-you",
   autoUpdateProviders: "needs-you",
   claudeTerminalSessions: "needs-you",
+  sendLater: "needs-you",
   requireConnectDeviceApproval: "needs-you",
   enableAgentBrowserAccess: "needs-you",
   enablePreviewTunnel: "needs-you",

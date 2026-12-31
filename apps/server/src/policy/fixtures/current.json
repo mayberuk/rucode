@@ -111,6 +111,7 @@
     "reviewGuidesEnabled": { "value": false, "locked": true },
     "reviewdeskQueueCardEnabled": { "value": false, "locked": true },
     "secretProviders": { "value": {}, "locked": true },
+    "sendLater": { "value": false, "locked": true },
     "sidebarAutoSettleAfterDays": { "value": 7, "locked": true },
     "sidebarAutoSettleKeepPullRequests": { "value": false, "locked": true },
     "sidebarAutoSettleOnMerge": { "value": true, "locked": true },

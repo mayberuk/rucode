@@ -229,6 +229,7 @@ import type { useLogicalProjectEnvironments } from "../../hooks/useLogicalProjec
 import type { useDraftEnvironmentRouting } from "./useDraftEnvironmentRouting";
 import type { useLocalDispatchState } from "./useLocalDispatchState";
 import type { usePendingThreadRequests } from "./usePendingThreadRequests";
+import type { useScheduleSend } from "./sendLater/useScheduleSend";
 import type { useQueuedRunEdit } from "./useQueuedRunEdit";
 import type { useTimelineFollow } from "./useTimelineFollow";
 import type { useUsageLimitsPanel } from "./useUsageLimitsPanel";
@@ -343,6 +344,7 @@ interface ComposerSendInput {
   readonly composerTerminalContextsRef: { current: TerminalContextDraft[] };
   readonly feedbackUploadsInFlightRef: { readonly current: Set<string> };
   readonly queuedRunEdit: ReturnType<typeof useQueuedRunEdit>;
+  readonly scheduleSend: ReturnType<typeof useScheduleSend>;
   readonly isRevertingCheckpoint: boolean;
   readonly threadDetailLoading: boolean;
   readonly activeEnvironmentUnavailable: boolean;
@@ -455,6 +457,7 @@ export function useComposerSend(input: ComposerSendInput) {
     composerTerminalContextsRef,
     feedbackUploadsInFlightRef,
     queuedRunEdit,
+    scheduleSend,
     isRevertingCheckpoint,
     threadDetailLoading,
     activeEnvironmentUnavailable,
@@ -775,6 +778,16 @@ export function useComposerSend(input: ComposerSendInput) {
     }
   };
 
+  // The server sends later under the chat's stored mode, so what the box shows goes there first.
+  const keepRuntimeMode = async (threadId: ThreadId) => {
+    const result = await persistThreadSettingsForNextTurn({
+      threadId,
+      createdAt: new Date().toISOString(),
+      runtimeMode,
+    });
+    if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+  };
+
   const onSend = async function sendComposerMessage(
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -789,12 +802,29 @@ export function useComposerSend(input: ComposerSendInput) {
     },
     // Read at the press, before any wait, so a switch in flight does not move a new chat.
     openWorkspace = readOpenWorkspace(),
+    /** Set to keep the message on the server until then instead of sending it. */
+    sendAt?: string,
   ): Promise<void> {
     e?.preventDefault();
     // What the user pressed send on; uploads below can take a while, and a redirect must not
     // decline approvals for a draft that changed meanwhile.
     let promptAtSend = detachedOverride ? detachedOverride.prompt : promptRef.current;
     const isCurrentRouteThread = () => currentRouteThreadKeyRef.current === routeThreadKey;
+    // These act at the press; sent later they would reach the agent as plain text.
+    if (
+      sendAt !== undefined &&
+      !queuedRunEdit.isEditing &&
+      (isForkComposerCommand(promptAtSend) ||
+        isUsageLimitsCommand(promptAtSend) ||
+        isClearComposerCommand(promptAtSend) ||
+        parseSideChatCommand(promptAtSend) !== null ||
+        parseHandoffCommand(promptAtSend) !== null ||
+        parseCodexFeedbackCommand(promptAtSend.trim()) !== null ||
+        readNoteCommand(promptAtSend, false))
+    ) {
+      toastManager.add({ type: "warning", title: m(msg("This command can't be sent later")) });
+      return;
+    }
     const fork =
       !queuedRunEdit.isEditing &&
       !activePendingUserInput &&
@@ -1269,7 +1299,7 @@ export function useComposerSend(input: ComposerSendInput) {
           replyTo,
         },
         setThreadError,
-        { dispatchMode, submissionIntent },
+        { dispatchMode, submissionIntent, sendAt, keepRuntimeMode },
       );
       return;
     }
@@ -1376,10 +1406,12 @@ export function useComposerSend(input: ComposerSendInput) {
         : null;
     // A handoff needs the current session's context. An arm belongs to the next regular message.
     const freshArm =
-      freshSessionAvailable && handoffCommand === null
+      freshSessionAvailable && handoffCommand === null && sendAt === undefined
         ? readFreshSessionArm(routeThreadKey)
         : undefined;
+    // Held answers and comments belong to the next message sent now.
     const includesHeldItems =
+      sendAt === undefined &&
       handoffCommand === null &&
       approvalFeedbackTarget === undefined &&
       multipleModelSelections === null;
@@ -1526,14 +1558,14 @@ export function useComposerSend(input: ComposerSendInput) {
       dispatchMode,
       freshContext: freshArm !== undefined,
     });
-    if (missingWorktreeBaseBranch) {
+    if (missingWorktreeBaseBranch && sendAt === undefined) {
       setThreadError(
         threadIdForSend,
         m(msg("Select a base branch before sending in New worktree mode.")),
       );
       return;
     }
-    const prepareWorktree = baseBranchForWorktree !== null;
+    const prepareWorktree = baseBranchForWorktree !== null && sendAt === undefined;
     // A project may set its worktrees up with its own commands, which run only once a person
     // has approved their text. Asking takes as long as the user does, so the draft is compared
     // across it like any other wait before a send.
@@ -1724,6 +1756,49 @@ export function useComposerSend(input: ComposerSendInput) {
         : (readEnvironmentPresentation(environmentId)?.serverConfig ?? null) !== null;
     // Uploads finish after the message shows as sending; the turn starts once they land.
     if (turnUsesAttachmentUploads) startDraftAttachmentUploads(composerAttachmentsSnapshot);
+
+    if (sendAt !== undefined) {
+      const error = await scheduleSend.store(async () => {
+        await keepRuntimeMode(threadIdForSend);
+        const attachments = await prepareTurnAttachments({
+          environmentId,
+          attachments: composerAttachmentsSnapshot,
+          usesAttachmentUploads: turnUsesAttachmentUploads,
+          draftTarget: composerDraftTarget,
+        });
+        return {
+          messageId: messageIdForSend,
+          threadId: threadIdForSend,
+          ...withMessageContext({
+            text: outgoingMessageText,
+            context: buildOutgoingMessageContext(
+              boundAttachmentIds(attachments, composerAttachmentsSnapshot),
+            ),
+          }),
+          attachments: [...attachments, ...noteAttachments],
+          modelSelection: ctxSelectedModelSelection,
+          sendAt,
+          creationSource: "web",
+        };
+      });
+      sendInFlightRef.current = false;
+      setThreadError(threadIdForSend, error);
+      if (error !== null || draftChangedDuringPreparation()) return;
+      clearComposerDraftContent(composerDraftTarget);
+      if (isCurrentRouteThread()) writeToEditor("");
+      if (turnUsesAttachmentUploads) releaseDraftAttachments(composerAttachmentsSnapshot);
+      if (sentNotes.length > 0) {
+        void linkSentNotes({
+          notes: sentNotes,
+          environmentId,
+          threadId: threadIdForSend,
+          projectId: activeProject.id,
+          readLinkMetadata: readNoteLinkMetadata,
+          link: linkNoteToThread,
+        }).then(reportUnlinkedNotes);
+      }
+      return;
+    }
 
     if (
       isCurrentRouteThread() &&
@@ -2554,6 +2629,7 @@ export function useComposerSend(input: ComposerSendInput) {
       annotation,
       detached,
       workspace = pressedWorkspaceRef.current ?? readOpenWorkspace(),
+      sendAt,
     ] = pressed;
     const args: Parameters<typeof onSend> = [
       event,
@@ -2562,7 +2638,10 @@ export function useComposerSend(input: ComposerSendInput) {
       annotation,
       detached,
       workspace,
+      sendAt,
     ];
+    // Only an existing chat schedules, so there is no new chat to route.
+    if (sendAt !== undefined) return onSend(...args);
     const workspaceDefault =
       draftId && !sendInFlightRef.current ? readPendingWorkspaceDefault(draftId) : null;
     if (workspaceDefault === null) return sendWithEnvironmentRefresh(...args);

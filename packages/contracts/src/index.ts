@@ -49,6 +49,7 @@ export * from "./pullRequestReviewGuide.ts";
 export * from "./issue.ts";
 export * from "./note.ts";
 export * from "./questionInbox.ts";
+export * from "./sendLater.ts";
 export * from "./orchestrationDispatch.ts";
 export * from "./orchestrationProject.ts";
 export * from "./orchestrationV2.ts";

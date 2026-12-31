@@ -310,6 +310,14 @@ import {
   ReadyThreadInput,
 } from "./questionInbox.ts";
 import {
+  SendLaterError,
+  SendLaterList,
+  SendLaterMessageInput,
+  SendLaterScheduleInput,
+  SendLaterSubscribeInput,
+  SendLaterUpdateInput,
+} from "./sendLater.ts";
+import {
   SlackActivityKeyInput,
   SlackConnectionStatus,
   SlackConversation,
@@ -993,6 +1001,11 @@ export const WS_METHODS = {
   questionInboxAnswer: "questionInbox.answer",
   questionInboxNotNeeded: "questionInbox.notNeeded",
   questionInboxUndo: "questionInbox.undo",
+  sendLaterSubscribe: "sendLater.subscribe",
+  sendLaterSchedule: "sendLater.schedule",
+  sendLaterUpdate: "sendLater.update",
+  sendLaterSendNow: "sendLater.sendNow",
+  sendLaterCancel: "sendLater.cancel",
   readyToTryDone: "readyToTry.done",
   readyToTryUndoDone: "readyToTry.undoDone",
   readyToTryOlder: "readyToTry.older",
@@ -2126,6 +2139,35 @@ const WsQuestionInboxNotNeededRpc = Rpc.make(WS_METHODS.questionInboxNotNeeded, 
 const WsQuestionInboxUndoRpc = Rpc.make(WS_METHODS.questionInboxUndo, {
   payload: QuestionIdInput,
   error: QuestionInboxRpcError,
+});
+
+const SendLaterRpcError = Schema.Union([SendLaterError, EnvironmentAuthorizationError]);
+
+const WsSendLaterSubscribeRpc = Rpc.make(WS_METHODS.sendLaterSubscribe, {
+  payload: SendLaterSubscribeInput,
+  success: SendLaterList,
+  error: SendLaterRpcError,
+  stream: true,
+});
+
+const WsSendLaterScheduleRpc = Rpc.make(WS_METHODS.sendLaterSchedule, {
+  payload: SendLaterScheduleInput,
+  error: SendLaterRpcError,
+});
+
+const WsSendLaterUpdateRpc = Rpc.make(WS_METHODS.sendLaterUpdate, {
+  payload: SendLaterUpdateInput,
+  error: SendLaterRpcError,
+});
+
+const WsSendLaterSendNowRpc = Rpc.make(WS_METHODS.sendLaterSendNow, {
+  payload: SendLaterMessageInput,
+  error: SendLaterRpcError,
+});
+
+const WsSendLaterCancelRpc = Rpc.make(WS_METHODS.sendLaterCancel, {
+  payload: SendLaterMessageInput,
+  error: SendLaterRpcError,
 });
 
 const WsReadyToTryDoneRpc = Rpc.make(WS_METHODS.readyToTryDone, {
@@ -3671,6 +3713,11 @@ export const WsRpcGroup = RpcGroup.make(
   WsQuestionInboxAnswerRpc,
   WsQuestionInboxNotNeededRpc,
   WsQuestionInboxUndoRpc,
+  WsSendLaterSubscribeRpc,
+  WsSendLaterScheduleRpc,
+  WsSendLaterUpdateRpc,
+  WsSendLaterSendNowRpc,
+  WsSendLaterCancelRpc,
   WsReadyToTryDoneRpc,
   WsReadyToTryUndoDoneRpc,
   WsReadyToTryOlderRpc,

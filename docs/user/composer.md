@@ -205,6 +205,12 @@ After a restart, a message that was on its way says **RuCode restarted. The agen
 
 A chat's first message that never reached the agent goes out by itself after an update or restart, with [Continue threads after restarts](./updating.md#continue-threads-after-restarts) on. After a crash it waits for you.
 
+## Send later
+
+On web and desktop, write a message in a chat and press the clock beside send, then choose when it goes. While the agent works you can also choose **When it's finished**, which queues it.
+
+A scheduled message waits at the end of the thread, where you can send it now, edit it or cancel it. The server sends it, so the computer running RuCode has to be on. A message is held, and says why, when you stop the chat, archive it or that computer was off at the time. Turning off **Settings → Chat → Send later** holds everything waiting.
+
 ## Commands and skills
 
 Type `/` for commands or `$` for skills from the selected environment and provider.

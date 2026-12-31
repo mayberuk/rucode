@@ -68,6 +68,10 @@ interface ComposerPrimaryActionsProps {
   canResume?: boolean;
   preserveComposerFocusOnPointerDown?: boolean;
   isEditingQueuedMessage?: boolean;
+  /** The message being edited waits for the clock rather than for the queue. */
+  isEditingScheduledMessage?: boolean;
+  /** Sits directly before Send. */
+  sendLaterButton?: ReactNode;
   onSubmitMessage?: MouseEventHandler<HTMLButtonElement>;
   onResume?: () => void;
   onPreviousPendingQuestion: () => void;
@@ -293,6 +297,8 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   canResume = false,
   preserveComposerFocusOnPointerDown = false,
   isEditingQueuedMessage = false,
+  isEditingScheduledMessage = false,
+  sendLaterButton = null,
   onSubmitMessage,
   onResume,
   onPreviousPendingQuestion,
@@ -469,7 +475,9 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
   const submitLabel = showResume
     ? gt`Resume thread`
     : isEditingQueuedMessage
-      ? gt`Update queued message`
+      ? isEditingScheduledMessage
+        ? gt`Update scheduled message`
+        : gt`Update queued message`
       : compactsBeforeSend
         ? gt`Compact and send`
         : isQueuing
@@ -578,6 +586,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
     return withStopButton(
       <>
         {children}
+        {sendLaterButton}
         {submit}
       </>,
     );
@@ -619,6 +628,7 @@ export const ComposerPrimaryActions = memo(function ComposerPrimaryActions({
         <span className="text-muted-foreground">{compactTokens}</span>
       </SharedTooltipTrigger>
       {children}
+      {sendLaterButton}
       {submit}
     </div>,
   );

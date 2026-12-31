@@ -98,6 +98,7 @@ import * as ResourceAttribution from "../src/resourceTelemetry/ResourceAttributi
 import * as ResourceTelemetry from "../src/resourceTelemetry/ResourceTelemetry.ts";
 import * as ReviewService from "../src/review/ReviewService.ts";
 import * as SecretResolver from "../src/secrets/SecretResolver.ts";
+import * as SendLater from "../src/sendLater/SendLaterService.ts";
 import * as ServerLifecycleEvents from "../src/serverLifecycleEvents.ts";
 import * as ServerRuntimeStartup from "../src/serverRuntimeStartup.ts";
 import * as ServerSettings from "../src/serverSettings.ts";
@@ -337,6 +338,7 @@ export function makeWireBenchmarkServicesLayer(input: WireBenchmarkServicesInput
         readPressure: Effect.succeed(CALM_HOST_PRESSURE),
       }),
     ),
+    Layer.mock(SendLater.SendLaterService)({ holdStopped: () => Effect.void }),
     Layer.succeed(
       ServerRuntimeStartup.ServerRuntimeStartup,
       ServerRuntimeStartup.ServerRuntimeStartup.of({

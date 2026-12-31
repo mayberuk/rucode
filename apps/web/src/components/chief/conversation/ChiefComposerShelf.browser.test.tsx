@@ -205,6 +205,7 @@ async function openChat(
     /** Lays these over the runs and items of Chief's chat. */
     readonly chief?: Partial<ReturnType<typeof threadWithHistory>>;
     readonly providers?: ReadonlyArray<unknown>;
+    readonly capabilities?: Record<string, unknown>;
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
@@ -249,6 +250,7 @@ async function openChat(
         acceptCommands: true,
         settings: { chiefThreadId: CHIEF },
         ...(options.providers ? { providers: options.providers } : {}),
+        ...(options.capabilities ? { capabilities: options.capabilities } : {}),
       },
     ),
   );
@@ -556,6 +558,35 @@ describe("Chief's message box", () => {
     ]);
     await vi.waitFor(() => expect(editor().element().textContent).toBe(""));
     expect(sentMessages()).toEqual([]);
+  });
+
+  it("keeps a line for later without answering the open question with it", async () => {
+    const stored: unknown[] = [];
+    await using chat = await openChat(
+      CHIEF,
+      { cards: [card()] },
+      {
+        capabilities: { sendLater: true },
+        rpc: {
+          [WS_METHODS.sendLaterSubscribe]: () =>
+            Stream.concat(Stream.make({ messages: [] }), Stream.never),
+          [WS_METHODS.sendLaterSchedule]: (input: { readonly text: string }) => {
+            stored.push(input.text);
+            return Effect.void;
+          },
+        },
+      },
+    );
+
+    await expect.element(strip()).toBeVisible();
+    await type("leave them");
+    settle();
+    await userEvent.click(button("Send later"));
+    await userEvent.click(page.getByRole("menuitem", { name: /^5 minutes/ }));
+
+    await vi.waitFor(() => expect(stored).toEqual(["leave them"]));
+    expect(chat.answers).toEqual([]);
+    await expect.element(strip()).toBeVisible();
   });
 
   it("sends a line that is only close to an answer to Chief as a message", async () => {
