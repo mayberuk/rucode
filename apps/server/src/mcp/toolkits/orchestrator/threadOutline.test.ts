@@ -560,6 +560,9 @@ const toolServer = McpHttpServer.layerOrchestratorToolkit.pipe(
     Layer.mergeAll(layer, DocumentText.layer.pipe(Layer.provide(layer)), FetchHttpClient.layer),
   ),
 );
+const toolServerWithCaller = Layer.effectDiscard(seed([], { id: caller })).pipe(
+  Layer.provideMerge(toolServer),
+);
 
 /** What the agent receives from `t3_thread_read`, as text and parsed. */
 const read = (args: Record<string, unknown>) =>
@@ -582,10 +585,9 @@ const exchanges = (count: number, say: (label: string) => string = (label) => la
     { answer: say(`answer ${index}`), run: `run-${index}` },
   ]).flat();
 
-it.layer(toolServer, { excludeTestServices: true })("t3_thread_read outline", (it) => {
+it.layer(toolServerWithCaller, { excludeTestServices: true })("t3_thread_read outline", (it) => {
   it.effect("answers an agent under 10,000 characters on every page", () =>
     Effect.gen(function* () {
-      yield* seed([], { id: caller });
       yield* seed(exchanges(90, noisy));
       let beforePosition: number | undefined;
       let entries = 0;
@@ -615,10 +617,9 @@ it.layer(toolServer, { excludeTestServices: true })("t3_thread_read outline", (i
   );
 });
 
-it.layer(toolServer, { excludeTestServices: true })("t3_thread_read default", (it) => {
+it.layer(toolServerWithCaller, { excludeTestServices: true })("t3_thread_read default", (it) => {
   it.effect("points at the outline on a long thread's first page only", () =>
     Effect.gen(function* () {
-      yield* seed([], { id: caller });
       yield* seed(exchanges(21));
       const first = (yield* read({ threadId: thread })).answer;
       expect(first.note).toBe('Long thread: view:"outline" maps it.');
@@ -654,10 +655,9 @@ it.layer(toolServer, { excludeTestServices: true })("t3_thread_read default", (i
   );
 });
 
-it.layer(toolServer, { excludeTestServices: true })("t3_thread_read of a fork", (it) => {
+it.layer(toolServerWithCaller, { excludeTestServices: true })("t3_thread_read of a fork", (it) => {
   it.effect("numbers inherited history so that answerPosition opens its answer", () =>
     Effect.gen(function* () {
-      yield* seed([], { id: caller });
       const source = ThreadId.make("thread:source");
       yield* seed(
         exchanges(2, (label) => `source ${label}`),
