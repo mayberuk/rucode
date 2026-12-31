@@ -20,6 +20,7 @@ export function useNotificationMode() {
   const updateSettings = useUpdateScopedSettings();
   const [permissionMessage, setPermissionMessage] = useState<string | null>(null);
   const [requesting, setRequesting] = useState(false);
+  const blocked = gt`Blocked. Allow notifications for RuCode in your browser or system settings, then try again.`;
 
   const setMode = async (value: ClientSettings["notificationMode"]) => {
     setPermissionMessage(null);
@@ -42,7 +43,9 @@ export function useNotificationMode() {
       }
       if (permission.value !== "granted") {
         setPermissionMessage(
-          gt`Allow notifications in your browser or system settings, then choose this option again. Sound only is still available.`,
+          permission.value === "denied"
+            ? blocked
+            : gt`Choose this option again to allow notifications. Sound only is still available.`,
         );
         return;
       }
@@ -50,5 +53,6 @@ export function useNotificationMode() {
     updateSettings({ notificationMode: value });
   };
 
-  return { mode, setMode, requesting, permissionMessage };
+  const denied = typeof Notification !== "undefined" && Notification.permission === "denied";
+  return { mode, setMode, requesting, permissionMessage: denied ? blocked : permissionMessage };
 }

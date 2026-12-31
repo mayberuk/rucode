@@ -11,6 +11,7 @@ import { ComposerHandleContext } from "../composerHandleContext";
 import type { ChatComposerHandle } from "./chat/ChatComposer";
 import { ThreadContextDragGhost } from "./chat/ThreadContextDragGhost";
 import type { CommandPaletteReturnContext } from "./CommandPalette.logic";
+import { NoteCaptureDialogHost } from "./issue/NoteCaptureDialog";
 import { CommandDialog } from "./ui/command";
 
 const LazyCommandPaletteDialog = lazy(() =>
@@ -35,6 +36,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   return (
     <ComposerHandleContext value={composerHandleRef}>
       <ThreadContextDragGhost />
+      <NoteCaptureDialogHost />
       <CommandDialog
         open={state.open}
         onOpenChange={(open, eventDetails) => {

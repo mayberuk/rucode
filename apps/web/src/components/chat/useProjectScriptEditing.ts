@@ -39,8 +39,10 @@ import { stackedThreadToast, toastManager } from "../ui/toast";
 import { useAtomValue } from "@effect/atom-react";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { suggestProjectActions } from "../../state/projectActions";
-import { scriptsAfterUndo, type ProjectActionSuggestionsController } from "../projectActionSuggestions.logic";
-
+import {
+  scriptsAfterUndo,
+  type ProjectActionSuggestionsController,
+} from "../projectActionSuggestions.logic";
 
 /** Write script settings before reconciling shortcuts in environment keybindings. */
 export function useProjectScriptEditing(input: {

@@ -1,6 +1,7 @@
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
+  AuthRequestsAnswerScope,
   type AuthAccessStreamEvent,
   type AuthConnectDevice,
   type AuthEnvironmentScope,
@@ -961,7 +962,11 @@ export const permissionRows = (
   environments: ReadonlyArray<AccessEnvironment>,
   resolve: M,
 ): ReadonlyArray<MatrixRow> =>
-  AUTH_SCOPE_OPTIONS.map(({ scope, title }): MatrixRow => {
+  AUTH_SCOPE_OPTIONS.filter(
+    ({ scope }) =>
+      scope !== AuthRequestsAnswerScope ||
+      environments.some(({ scopes }) => scopes?.includes(scope) === true),
+  ).map(({ scope, title }): MatrixRow => {
     const states = environments.map(
       ({ environmentId, scopes, read }): [EnvironmentId, MatrixState] => [
         environmentId,

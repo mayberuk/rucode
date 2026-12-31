@@ -17,8 +17,6 @@ import { isEscapedAlertQuote, isMarkdownHardBreak, markdownTree } from "~/markdo
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 import { isChiefMailId } from "@t3tools/contracts/chief";
 
-
-
 export type KnowsModel = (instanceId: string, model: string) => boolean;
 
 interface ModelChips {

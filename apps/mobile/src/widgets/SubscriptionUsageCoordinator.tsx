@@ -9,7 +9,11 @@ import { environmentCatalog } from "../connection/catalog";
 import { environmentPresentations } from "../state/presentation";
 import { republishAgentActivityWidget } from "./publishAgentActivityWidget";
 import { publishSubscriptionUsage } from "./publishSubscriptionUsage";
-import { buildSubscriptionUsageSnapshot, type SubscriptionUsageSnapshot, type WidgetPoolCoverage } from "./subscriptionUsageSnapshot";
+import {
+  buildSubscriptionUsageSnapshot,
+  type SubscriptionUsageSnapshot,
+  type WidgetPoolCoverage,
+} from "./subscriptionUsageSnapshot";
 import { useSubscriptionUsageWidgetInstalled } from "./subscriptionUsageWidgetPresence";
 import { createWidgetTheme } from "./widgetTheme";
 import type { MessageResolver } from "../i18n/messages";

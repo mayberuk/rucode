@@ -89,7 +89,7 @@ When no account can take a turn, your message waits in the queue and the compose
 
 Before you go back to an earlier version of RuCode, send or delete any waiting message: earlier versions do not know about waiting.
 
-A turn stopped by a limit follows the same rules. **Resume after usage limits** and **Snooze until limits reset** work as described in [Usage limits](./thread-sidebar.md#usage-limits-subagents-and-thread-details).
+A turn stopped by a limit follows the same rules. **Resume after usage limits** and **Snooze until limits reset** work as described in [Usage limits](./thread-sidebar.md#resume-after-a-usage-limit).
 
 ## Work and personal accounts
 

@@ -30,7 +30,6 @@ import * as SafeRestart from "../../../restart/SafeRestart.ts";
 import { assertNotLinked } from "../../linkOrigin.ts";
 import { maskedProviderMessage } from "./providerMessage.ts";
 
-
 function cutInstructions(text: string, limit: number) {
   const kept = graphemePrefixByCodePoints(text, limit);
   return { text: kept, truncated: kept.length < text.length };

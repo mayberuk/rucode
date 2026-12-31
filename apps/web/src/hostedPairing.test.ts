@@ -1,9 +1,16 @@
 import { describe, expect, it, afterEach, vi } from "vite-plus/test";
-import { hasHostedPairingRequest, readHostedPairingRequest, buildHostedChannelSelectionUrl, configuredHostedAppUrl, isHostedStaticApp, buildHostedPairingUrl } from "./hostedPairing";
+import {
+  hasHostedPairingRequest,
+  readHostedPairingRequest,
+  buildHostedChannelSelectionUrl,
+  configuredHostedAppUrl,
+  isHostedStaticApp,
+  hostedAppUrl,
+} from "./hostedPairing";
+import { resolveHostedPairingUrl } from "@t3tools/client-runtime/environment-access";
 import { threadChipCopyTarget } from "@t3tools/client-runtime/thread-reference";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { buildNewThreadLink } from "@t3tools/shared/promptLinks";
-
 
 describe("hostedPairing", () => {
   it("reads hosted pairing host and query token parameters", () => {
@@ -144,8 +151,8 @@ describe("copied link origin", () => {
       vi.stubEnv("VITE_HTTP_URL", undefined);
       vi.stubEnv("VITE_WS_URL", undefined);
 
-      expect(buildHostedPairingUrl({ host: "backend.example.com", token: "code" })).toBe(
-        `${origin}/pair?host=backend.example.com#token=code`,
+      expect(resolveHostedPairingUrl("https://backend.example.com", "code", hostedAppUrl())).toBe(
+        `${origin}/pair?host=https%3A%2F%2Fbackend.example.com#token=code`,
       );
       expect(buildHostedChannelSelectionUrl({ channel: "latest" })).toBe(
         `${origin}/__t3code/channel?channel=latest`,
@@ -162,9 +169,9 @@ describe("copied link origin", () => {
     vi.stubGlobal("window", { location: new URL("https://devbox.example.ts.net") });
     vi.stubEnv("VITE_HOSTED_APP_URL", "invalid URL");
 
-    expect(() => buildHostedPairingUrl({ host: "backend.example.com", token: "code" })).toThrow(
-      TypeError,
-    );
+    expect(() =>
+      resolveHostedPairingUrl("https://backend.example.com", "code", hostedAppUrl()),
+    ).toThrow(TypeError);
   });
 
   it("rejects a malformed hosted URL when building a channel link", () => {

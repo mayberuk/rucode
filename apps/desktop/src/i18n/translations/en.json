@@ -1,92 +1,25 @@
 {
-  "a296e790f9a214aa": {
-    "0": "Switch to ",
-    "1": {
-      "0": "requestedApp"
-    },
-    "2": "?"
-  },
-  "0ce4afa127b42905": {
-    "0": "Switching will close ",
-    "1": {
-      "0": "runningApp"
-    },
-    "2": ". Commands in local terminals will stop, and running agents may be interrupted."
-  },
-  "ca6445ddae9080f7": {
-    "0": "Switch to ",
-    "1": {
-      "0": "requestedApp"
-    }
-  },
-  "a1f25b9eb19f653d": {
-    "0": "Can't switch to ",
-    "1": {
-      "0": "requestedApp"
-    }
-  },
+  "a296e790f9a214aa": { "0": "Switch to ", "1": { "0": "requestedApp" }, "2": "?" },
+  "0ce4afa127b42905": { "0": "Switching will close ", "1": { "0": "runningApp" }, "2": ". Commands in local terminals will stop, and running agents may be interrupted." },
+  "ca6445ddae9080f7": { "0": "Switch to ", "1": { "0": "requestedApp" } },
+  "a1f25b9eb19f653d": { "0": "Can't switch to ", "1": { "0": "requestedApp" } },
   "e596d72661bcd5cc": "Check that the app is still installed and you have permission to open it.",
-  "bc6141a0927f0417": {
-    "0": {
-      "0": "runningApp"
-    },
-    "1": " will close after this message. Open ",
-    "2": {
-      "0": "requestedApp"
-    },
-    "3": " yourself to continue."
-  },
+  "bc6141a0927f0417": { "0": { "0": "runningApp" }, "1": " will close after this message. Open ", "2": { "0": "requestedApp" }, "3": " yourself to continue." },
   "be9c862bf6362cf6": "Enter the full path to a build folder containing index.html.",
   "2fcf62b16083c240": "Could not save the frontend preference",
   "e65bbe9fcd576a10": "OK",
   "0d4569fb5cff90e0": "Checking for a newer version…",
-  "be924a534cb8ecc5": {
-    "0": "Version ",
-    "1": {
-      "0": "version"
-    },
-    "2": " is available. It can contain a fix."
-  },
-  "72dea87608e4858d": {
-    "0": "Update to ",
-    "1": {
-      "0": "version"
-    }
-  },
-  "6c20f0e321c37953": {
-    "0": "Downloading ",
-    "1": {
-      "0": "version"
-    },
-    "2": "."
-  },
-  "c94fd55a1205c79a": {
-    "0": "Downloading ",
-    "1": {
-      "0": "version"
-    },
-    "2": " (",
-    "3": {
-      "0": "percent"
-    },
-    "4": "%)."
-  },
+  "be924a534cb8ecc5": { "0": "Version ", "1": { "0": "version" }, "2": " is available. It can contain a fix." },
+  "72dea87608e4858d": { "0": "Update to ", "1": { "0": "version" } },
+  "6c20f0e321c37953": { "0": "Downloading ", "1": { "0": "version" }, "2": "." },
+  "c94fd55a1205c79a": { "0": "Downloading ", "1": { "0": "version" }, "2": " (", "3": { "0": "percent" }, "4": "%)." },
   "542df728e6d87def": "Check the releases page for updates.",
   "c53bda742e62e95f": "Open releases",
   "2a1bb6d6e945a5e9": "Copy details",
   "36376190a4b2e0fa": "Quit",
   "8ac85f6f6b935f15": "The server wrote no output.",
   "7ac6c5e098aabe51": "wslpath timed out waiting for WSL to respond.",
-  "4b99117c06a10209": {
-    "0": "Version ",
-    "1": {
-      "0": "version"
-    },
-    "2": ". Logs: ",
-    "3": {
-      "0": "logDir"
-    }
-  },
+  "4b99117c06a10209": { "0": "Version ", "1": { "0": "version" }, "2": ". Logs: ", "3": { "0": "logDir" } },
   "4f12f349194f1c68": "WSL backend is still unavailable",
   "1d2cdba7f33a334f": "WSL backend couldn't start",
   "98f22d2462790e6b": "Turn off local environment?",
@@ -104,105 +37,30 @@
   "8930286b4c6e67d8": "No trusted authority issued this certificate.",
   "fafa28a9a0c86ad8": "This certificate is not for this address.",
   "534feb3050ddeb82": "This certificate has expired or is not valid yet.",
-  "b5c3a0e2519a5be0": {
-    "0": {
-      "0": "origin"
-    },
-    "1": " wants to use your camera and microphone"
-  },
-  "b1ae3d5ae4066f18": {
-    "0": {
-      "0": "origin"
-    },
-    "1": " wants to use your microphone"
-  },
-  "fae6dfa023d0a4a4": {
-    "0": {
-      "0": "origin"
-    },
-    "1": " wants to use your camera"
-  },
+  "b5c3a0e2519a5be0": { "0": { "0": "origin" }, "1": " wants to use your camera and microphone" },
+  "b1ae3d5ae4066f18": { "0": { "0": "origin" }, "1": " wants to use your microphone" },
+  "fae6dfa023d0a4a4": { "0": { "0": "origin" }, "1": " wants to use your camera" },
   "c345d00924a92be1": "Open",
   "744985ab3a0d1e4e": "Cancel",
-  "7fbe6d61df6b59b8": {
-    "0": "Open this ",
-    "1": {
-      "0": "protocol"
-    },
-    "2": " link?"
-  },
-  "e2bde7802b0fb8b2": {
-    "0": "A page in the browser wants to open another application:\n\n",
-    "1": {
-      "0": "url"
-    }
-  },
+  "7fbe6d61df6b59b8": { "0": "Open this ", "1": { "0": "protocol" }, "2": " link?" },
+  "e2bde7802b0fb8b2": { "0": "A page in the browser wants to open another application:\n\n", "1": { "0": "url" } },
   "c4e4ae0b8fe1b147": "Trust and Remember",
-  "1c99bdb4ea717497": {
-    "0": {
-      "0": "host"
-    },
-    "1": " has an untrusted certificate"
-  },
-  "cf80c5ce72c27154": {
-    "0": "Issued to: ",
-    "1": {
-      "0": "name"
-    }
-  },
-  "b6276c40af82225c": {
-    "0": "Issued by: ",
-    "1": {
-      "0": "name"
-    }
-  },
-  "d6aea91e5a2a33c0": {
-    "0": "Valid: ",
-    "1": {
-      "0": "start"
-    },
-    "2": " – ",
-    "3": {
-      "0": "end"
-    }
-  },
-  "b6885e2f5a4dda1a": {
-    "0": "Fingerprint: ",
-    "1": {
-      "0": "fingerprint"
-    }
-  },
+  "1c99bdb4ea717497": { "0": { "0": "host" }, "1": " has an untrusted certificate" },
+  "cf80c5ce72c27154": { "0": "Issued to: ", "1": { "0": "name" } },
+  "b6276c40af82225c": { "0": "Issued by: ", "1": { "0": "name" } },
+  "d6aea91e5a2a33c0": { "0": "Valid: ", "1": { "0": "start" }, "2": " – ", "3": { "0": "end" } },
+  "b6885e2f5a4dda1a": { "0": "Fingerprint: ", "1": { "0": "fingerprint" } },
   "adb80c5e0028772a": "Trust it only if you know this certificate belongs to the site. Clearing this browser profile's cookies forgets it.",
-  "08b5d738539b7463": {
-    "0": "Could not trust the certificate for ",
-    "1": {
-      "0": "host"
-    }
-  },
+  "08b5d738539b7463": { "0": "Could not trust the certificate for ", "1": { "0": "host" } },
   "68efd8afc5acda41": "Allow",
   "b99b41c2bbd45a69": "Block",
-  "50f30c68d9047924": {
-    "0": {
-      "0": "origin"
-    },
-    "1": " wants to know your location"
-  },
-  "d2531b5fc19c58b3": {
-    "0": {
-      "0": "origin"
-    },
-    "1": " wants to see text and images copied to the clipboard"
-  },
+  "50f30c68d9047924": { "0": { "0": "origin" }, "1": " wants to know your location" },
+  "d2531b5fc19c58b3": { "0": { "0": "origin" }, "1": " wants to see text and images copied to the clipboard" },
   "3dc72d36f773ee32": "Leave",
   "21da1557b49dac2b": "Stay",
   "91e43e48467582a4": "Leave this page?",
   "024cc23f99870bbd": "Changes you made may not be saved.",
-  "2605288cfd106cc8": {
-    "0": "Preview · ",
-    "1": {
-      "0": "title"
-    }
-  },
+  "2605288cfd106cc8": { "0": "Preview · ", "1": { "0": "title" } },
   "5fc83e63e028cfed": "Browser preview",
   "9a977b37cce7d9ea": "Unnamed passkey",
   "8cfcc2b2943aae3e": "Choose a passkey",
@@ -218,57 +76,19 @@
   "2a756fa33474e953": "Restart",
   "ff98238d55935e08": "Update check failed",
   "fd5639b545281ae6": "Could not check for updates.",
-  "e370358afa225f8f": {
-    "0": "This ",
-    "1": {
-      "0": "build"
-    },
-    "2": " build can't update from the ",
-    "3": {
-      "0": "saved"
-    },
-    "4": " track on its own. Switch the update track back to ",
-    "5": {
-      "0": "build"
-    },
-    "6": ", or use Review beside Update track to retry the switch to ",
-    "7": {
-      "0": "saved"
-    },
-    "8": "."
-  },
+  "e370358afa225f8f": { "0": "This ", "1": { "0": "build" }, "2": " build can't update from the ", "3": { "0": "saved" }, "4": " track on its own. Switch the update track back to ", "5": { "0": "build" }, "6": ", or use Review beside Update track to retry the switch to ", "7": { "0": "saved" }, "8": "." },
   "1f5f812f6dfbddce": "An unknown error occurred. Please try again later.",
   "21f3082feec7a4a3": "Updates unavailable",
   "f50c240922fc42a6": "Automatic updates are not available right now.",
-  "461d2709ee66419a": {
-    "0": "About ",
-    "1": {
-      "0": "appName"
-    }
-  },
+  "461d2709ee66419a": { "0": "About ", "1": { "0": "appName" } },
   "7899be6b2ab267c9": "Check for Updates...",
   "87111169e6f002e4": "Settings...",
   "4a68edd86ac8138e": "Services",
-  "ea5807311cde5ccb": {
-    "0": "Hide ",
-    "1": {
-      "0": "appName"
-    }
-  },
+  "ea5807311cde5ccb": { "0": "Hide ", "1": { "0": "appName" } },
   "ed6261c81e85b1be": "Hide Others",
   "683ee862a8f20cb3": "Show All",
-  "3b81d07d6c446645": {
-    "0": "Quit ",
-    "1": {
-      "0": "appName"
-    }
-  },
-  "e7526290d42a763c": [
-    "Open ",
-    [
-      "appName"
-    ]
-  ],
+  "3b81d07d6c446645": { "0": "Quit ", "1": { "0": "appName" } },
+  "e7526290d42a763c": ["Open ", ["appName"]],
   "0d91c5bf1f88e860": "File",
   "3d4f5cfdfbc1ee83": "Close Developer Tools",
   "2fc9e196cf9b50a6": "Close Window",
@@ -331,84 +151,31 @@
   "932223877c6a4b24": "Your organization's managed policy stopped RuCode from starting. Send the details below to your IT administrator.",
   "85ba81e8398ddd13": "RuCode could not start",
   "7d92526f00d74524": "This version of RuCode does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
-  "b4da91603768bbe5": [
-    "Version ",
-    [
-      "version"
-    ],
-    ". RuCode tries again in the background. Logs: ",
-    [
-      "logDir"
-    ]
-  ],
+  "b4da91603768bbe5": ["Version ", ["version"], ". RuCode tries again in the background. Logs: ", ["logDir"]],
   "801dc17a8db1c587": "RuCode will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "3322c53cd8607ddc": "Falling back to the Windows backend so RuCode can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
   "2903caa65948704e": "Another RuCode server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `--base-dir` with the service's RuCode home to each command. Then reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server.",
   "6ebcfb4d6a5e1d6f": [
     "Another RuCode server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. Use `npx t3@latest` if `t3` is missing or outdated, and pass `",
-    [
-      "flag"
-    ],
+    ["flag"],
     "` to each command. Then reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "5c92ad77061293a8": [
-    "The RuCode background service is using this RuCode home (PID ",
-    [
-      "pid"
-    ],
-    ", port ",
-    [
-      "port"
-    ],
-    ", version ",
-    [
-      "version"
-    ],
-    "). Stop it with `",
-    [
-      "command"
-    ],
-    "` and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "b9c95f9d7934299c": [
-    "The RuCode background service is using this RuCode home (PID ",
-    [
-      "pid"
-    ],
-    ", port ",
-    [
-      "port"
-    ],
-    "). Stop it with `",
-    [
-      "command"
-    ],
-    "` and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
+  "5c92ad77061293a8": ["The RuCode background service is using this RuCode home (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stop it with `", ["command"], "` and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server."],
+  "b9c95f9d7934299c": ["The RuCode background service is using this RuCode home (PID ", ["pid"], ", port ", ["port"], "). Stop it with `", ["command"], "` and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server."],
   "7f5fbbad4ef02abf": [
     "Another RuCode server (for example `t3 serve`, or one started over SSH) is using this RuCode home (PID ",
-    [
-      "pid"
-    ],
+    ["pid"],
     ", port ",
-    [
-      "port"
-    ],
+    ["port"],
     ", version ",
-    [
-      "version"
-    ],
+    ["version"],
     "). If a RuCode app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
   "a2d3134fc3c9482b": [
     "Another RuCode server (for example `t3 serve`, or one started over SSH) is using this RuCode home (PID ",
-    [
-      "pid"
-    ],
+    ["pid"],
     ", port ",
-    [
-      "port"
-    ],
+    ["port"],
     "). If a RuCode app on another machine started it over SSH, that app restarts it: remove or disconnect that SSH environment there, or quit that app. Then stop the server, and reopen RuCode. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
   "e5a5271debc113af": "↑ Drag RuCode into the list above",
@@ -418,44 +185,14 @@
   "e82509350d16b9d1": "macOS blocked RuCode from using your camera",
   "0557a3eda5e2db08": "RuCode could not save this approval, so the page stays blocked. Check that the disk is not full and its data folder is writable, then try again.",
   "6def632d76e5565f": "Allow RuCode in System Settings › Privacy & Security, then restart RuCode.",
-  "ac205cb4c9468665": [
-    "RuCode ",
-    [
-      "version"
-    ],
-    " is currently the newest version available."
-  ],
+  "ac205cb4c9468665": ["RuCode ", ["version"], " is currently the newest version available."],
   "9657f50fe1917971": "A new version of RuCode is available.",
-  "3e7a5b596c8a4705": [
-    "RuCode ",
-    [
-      "version"
-    ],
-    " is available."
-  ],
-  "4a82c28a5989d16a": [
-    "You're running RuCode ",
-    [
-      "version"
-    ],
-    "."
-  ],
+  "3e7a5b596c8a4705": ["RuCode ", ["version"], " is available."],
+  "4a82c28a5989d16a": ["You're running RuCode ", ["version"], "."],
   "bd1cae9798a2c261": "A new version of RuCode is already downloading.",
-  "d2fdd47277c8b7f2": [
-    "RuCode ",
-    [
-      "version"
-    ],
-    " is already downloading."
-  ],
+  "d2fdd47277c8b7f2": ["RuCode ", ["version"], " is already downloading."],
   "82c1913ffe9832ab": "A new version of RuCode is ready to install.",
-  "9706c8a7522a2daa": [
-    "RuCode ",
-    [
-      "version"
-    ],
-    " is ready to install."
-  ],
+  "9706c8a7522a2daa": ["RuCode ", ["version"], " is ready to install."],
   "7262cd7bb48dd82f": "RuCode will restart to install it. Any running tasks will be interrupted.",
   "290bd4c3ebb39dcc": "RuCode will load this frontend at startup. Switch back anytime from View."
 }

@@ -14,6 +14,8 @@ import {
 import {
   readHostCredentialSettings,
   type SourceControlDefinition,
+  sourceControlHostSettingsFields,
+  visibleSourceControlHostFields,
 } from "./sourceControlClients.ts";
 
 type Settings = Pick<ServerSettings, "sourceControlHosts">;
@@ -30,6 +32,11 @@ export interface SourceControlCredential {
   /** Only a reference or plain text; of a stored secret the client knows just that it is there. */
   readonly saved: string | SecretReference | undefined;
   readonly stored: boolean;
+  /** Set when the value is one of a fixed list; `fallback` is the one in use while none is saved. */
+  readonly choices?: {
+    readonly options: ReadonlyArray<{ readonly value: string; readonly label: string }>;
+    readonly fallback: string;
+  };
   /** An empty value clears it. Built from the settings as they are when it is sent. */
   readonly patch: (value: string | SecretReference) => CredentialPatch;
 }
@@ -85,28 +92,41 @@ export function sourceControlCredentials(
   if (!definition.settings) return [];
   const values: Readonly<Record<string, unknown>> =
     settings.sourceControlHosts[definition.kind] ?? {};
-  return deriveProviderSettingsFields(
-    { settingsSchema: definition.settings },
-    undefined,
-    resolve,
-  ).map((field) => {
-    const secret = field.control === "password";
-    return {
-      id: field.key,
-      label: field.label,
-      description: field.description,
-      placeholder: field.placeholder,
-      secret,
-      ...savedParts(values[field.key], secret),
-      patch: (value: string | SecretReference) => () => ({
-        sourceControlHosts: { [definition.kind]: { [field.key]: value } },
-      }),
-    };
-  });
+  const declared = sourceControlHostSettingsFields(definition.settings);
+  const shown = new Set(
+    visibleSourceControlHostFields(declared, (key) => {
+      const value = values[key];
+      return typeof value === "string" ? value : "";
+    }).map(({ key }) => key),
+  );
+  return deriveProviderSettingsFields({ settingsSchema: definition.settings }, undefined, resolve)
+    .filter(({ key }) => shown.has(key))
+    .map((field) => {
+      const secret = field.control === "password";
+      return {
+        id: field.key,
+        label: field.label,
+        description: field.description,
+        placeholder: field.placeholder,
+        secret,
+        ...savedParts(values[field.key], secret),
+        ...(field.control === "select"
+          ? {
+              choices: {
+                options: field.options ?? [],
+                fallback: declared.find(({ key }) => key === field.key)?.defaultValue ?? "",
+              },
+            }
+          : {}),
+        patch: (value: string | SecretReference) => () => ({
+          sourceControlHosts: { [definition.kind]: { [field.key]: value } },
+        }),
+      };
+    });
 }
 
-export const isCredentialSet = ({ saved, stored }: SourceControlCredential): boolean =>
-  stored || (saved !== undefined && saved !== "");
+export const isCredentialSet = ({ saved, stored, choices }: SourceControlCredential): boolean =>
+  stored || (saved !== undefined && saved !== "" && saved !== choices?.fallback);
 
 /** What a credential's row shows: never a secret, only where it comes from. */
 export function credentialSummary(
@@ -116,14 +136,22 @@ export function credentialSummary(
 ): string {
   const { saved } = credential;
   if (isSecretReference(saved)) return secretProviders[saved.provider]?.label ?? saved.provider;
+  if (credential.choices) {
+    const chosen = saved || credential.choices.fallback;
+    return credential.choices.options.find(({ value }) => value === chosen)?.label ?? chosen;
+  }
   if (credential.stored) return resolve(msg({ context: "a secret that is stored" })`Saved`);
   return saved || resolve(msg("Not set"));
 }
 
-export const credentialDraft = ({ saved, secret }: SourceControlCredential): SecretSettingDraft =>
+export const credentialDraft = ({
+  saved,
+  secret,
+  choices,
+}: SourceControlCredential): SecretSettingDraft =>
   secret
     ? secretSettingDraft(saved)
-    : { sourceId: null, text: typeof saved === "string" ? saved : "" };
+    : { sourceId: null, text: (typeof saved === "string" && saved) || (choices?.fallback ?? "") };
 
 /** What saving the form sends; `patch` is null when nothing was typed, which keeps what is stored. */
 export function settleCredential(

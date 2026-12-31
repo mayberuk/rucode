@@ -1,9 +1,25 @@
 import { McpServerName } from "@t3tools/contracts/agentTools";
-import { ProjectId, SecretRef, TrimmedNonEmptyString, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
+  ProjectId,
+  SecretRef,
+  TrimmedNonEmptyString,
+  EnvironmentId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
-import { OrchestratorMcpEnvironmentTarget, OrchestratorMcpFailure, OrchestratorMcpLinkDiagnosis } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpEnvironmentTarget,
+  OrchestratorMcpFailure,
+  OrchestratorMcpLinkDiagnosis,
+} from "@t3tools/contracts/orchestratorMcp";
 import { HostPressureLevel } from "@t3tools/contracts/resourceTelemetry";
-import { BackgroundActivityProfile, BackgroundActivityProfileSelection, ServerSettings, ServerSettingsPatch, SidebarProfile } from "@t3tools/contracts/settings";
+import {
+  BackgroundActivityProfile,
+  BackgroundActivityProfileSelection,
+  ServerSettings,
+  ServerSettingsPatch,
+  SidebarProfile,
+} from "@t3tools/contracts/settings";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";

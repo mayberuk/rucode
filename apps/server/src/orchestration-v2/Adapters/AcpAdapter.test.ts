@@ -56,7 +56,10 @@ import {
   t3AcpInstructions,
   t3AcpPromptWithInstructions,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
-import { buildRuntimeInstructions, CHIEF_WAITING_CONTEXT_KEY } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  buildRuntimeInstructions,
+  CHIEF_WAITING_CONTEXT_KEY,
+} from "@t3tools/provider-core/server/runtimeInstructions";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
@@ -91,8 +94,6 @@ import {
   antigravityApprovalPresentation,
   normalizeAntigravityToolCall,
 } from "../../provider/acp/AntigravityProtocol.ts";
-
-
 
 const layerTest = AdapterHarness.testLayer();
 const encodeJson = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));

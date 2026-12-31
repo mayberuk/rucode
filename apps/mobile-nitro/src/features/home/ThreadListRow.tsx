@@ -118,8 +118,11 @@ import { useAtomValue } from "@effect/atom-react";
 import { dismissibleQuestionKeys } from "@t3tools/client-runtime/state/threads";
 import { questionInboxAtom } from "../../state/questionInbox.ts";
 import { NeedsYouLabels } from "../needsYou/NeedsYouScreen.tsx";
-import { chiefRowHidesStatus, chiefRowShowsLabels, chiefThreadKey } from "../needsYou/needsYouRows.ts";
-
+import {
+  chiefRowHidesStatus,
+  chiefRowShowsLabels,
+  chiefThreadKey,
+} from "../needsYou/needsYouRows.ts";
 
 // apps/mobile's ThreadListRow (features/threads/thread-list-items.tsx) and its metrics: body
 // text 16/23, label text 13/17, a 20 pt project icon, 20/10 row padding.

@@ -8,7 +8,15 @@ import {
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { PencilIcon, QuoteIcon } from "lucide-react";
-import { useEffect, useId, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode, type FocusEvent as ReactFocusEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type ReactNode,
+  type FocusEvent as ReactFocusEvent,
+} from "react";
 import {
   findAssistantCitationSourceAnchor,
   type AssistantCitationSourceAnchor,

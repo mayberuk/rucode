@@ -8,7 +8,6 @@ import { registerSettleAndAdvance, registerSnoozeAndAdvance } from "../settleAnd
 import { useThreadActionMenu } from "./useThreadActionMenu";
 import * as Cause from "effect/Cause";
 
-
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((complete) => {
@@ -248,7 +247,6 @@ vi.mock("./useThreadActions", () => ({
       ]),
     ),
 }));
-
 
 const target = {
   environmentId: EnvironmentId.make("secondary"),

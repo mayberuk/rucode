@@ -41,7 +41,6 @@ import * as Config from "effect/Config";
 import { CliError } from "effect/cli";
 import { resolveBaseDir } from "../os-jank.ts";
 
-
 // Only the presence of a dev URL selects the `dev` state directory; its value is unused.
 const DEV_STATE_PLACEHOLDER_URL = new URL("http://localhost");
 

@@ -58,7 +58,6 @@ import { useThreadListShelfPreferences } from "./use-thread-list-shelf-preferenc
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { isLeftToCoordinator } from "@t3tools/client-runtime/state/threads";
 
-
 const keyOf = (thread: EnvironmentThreadShell) => scopedThreadKey(thread.environmentId, thread.id);
 type Section = "pinned" | "active" | "snoozed" | "settled";
 type Destination = Exclude<ThreadMoveDestination, string>;

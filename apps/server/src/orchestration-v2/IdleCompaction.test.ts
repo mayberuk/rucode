@@ -36,13 +36,18 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as BackgroundCompactionService from "./BackgroundCompactionService.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
-import { idleCompactionWindow, isStaleReturnCompaction, type IdleCompactionRecords, chiefCompactionDueMs, CoordinatorThread } from "./IdleCompaction.ts";
+import {
+  idleCompactionWindow,
+  isStaleReturnCompaction,
+  type IdleCompactionRecords,
+  chiefCompactionDueMs,
+  CoordinatorThread,
+} from "./IdleCompaction.ts";
 import * as IdleCompactionService from "./IdleCompactionService.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
-
 
 const NOW_MS = Date.parse("2026-10-19T12:00:00.000Z");
 const MINUTE_MS = 60_000;
@@ -372,6 +377,7 @@ describe("idleCompactionWindow", () => {
       runId,
       startMs: NOW_MS,
       endMs: NOW_MS + 120000,
+      hasNativeBackgroundWork: false,
     });
   });
   it("skips small contexts, unknown expiry, other providers, switched threads or models, compactions, and side chats", () => {
@@ -448,6 +454,7 @@ describe("chiefCompactionDueMs", () => {
     expect(chiefCompactionDueMs(records(test), NOW_MS, null)).toEqual({
       runId,
       dueMs: NOW_MS + test.dueInMinutes * MINUTE_MS,
+      hasNativeBackgroundWork: false,
     });
   });
 

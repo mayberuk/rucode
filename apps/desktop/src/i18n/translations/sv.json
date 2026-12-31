@@ -1,93 +1,25 @@
 {
-  "a296e790f9a214aa": {
-    "0": "Byt till ",
-    "1": {
-      "0": "requestedApp"
-    },
-    "2": "?"
-  },
-  "0ce4afa127b42905": {
-    "0": "Vid bytet stängs ",
-    "1": {
-      "0": "runningApp"
-    },
-    "2": ". Kommandon i lokala terminaler stoppas, och agenter som körs kan avbrytas."
-  },
-  "ca6445ddae9080f7": {
-    "0": "Byt till ",
-    "1": {
-      "0": "requestedApp"
-    }
-  },
-  "a1f25b9eb19f653d": {
-    "0": "Det går inte att byta till ",
-    "1": {
-      "0": "requestedApp"
-    }
-  },
+  "a296e790f9a214aa": { "0": "Byt till ", "1": { "0": "requestedApp" }, "2": "?" },
+  "0ce4afa127b42905": { "0": "Vid bytet stängs ", "1": { "0": "runningApp" }, "2": ". Kommandon i lokala terminaler stoppas, och agenter som körs kan avbrytas." },
+  "ca6445ddae9080f7": { "0": "Byt till ", "1": { "0": "requestedApp" } },
+  "a1f25b9eb19f653d": { "0": "Det går inte att byta till ", "1": { "0": "requestedApp" } },
   "e596d72661bcd5cc": "Kontrollera att appen fortfarande är installerad och att du har behörighet att öppna den.",
-  "bc6141a0927f0417": {
-    "0": "Efter det här meddelandet stängs ",
-    "1": {
-      "0": "runningApp"
-    },
-    "2": ". Öppna ",
-    "3": {
-      "0": "requestedApp"
-    },
-    "4": " själv för att fortsätta."
-  },
+  "bc6141a0927f0417": { "0": "Efter det här meddelandet stängs ", "1": { "0": "runningApp" }, "2": ". Öppna ", "3": { "0": "requestedApp" }, "4": " själv för att fortsätta." },
   "be9c862bf6362cf6": "Ange hela sökvägen till en byggmapp med index.html.",
   "2fcf62b16083c240": "Det gick inte att spara valet av gränssnitt",
   "e65bbe9fcd576a10": "OK",
   "0d4569fb5cff90e0": "Söker efter en nyare version…",
-  "be924a534cb8ecc5": {
-    "0": "Version ",
-    "1": {
-      "0": "version"
-    },
-    "2": " är tillgänglig. Den kan innehålla en korrigering."
-  },
-  "72dea87608e4858d": {
-    "0": "Uppdatera till ",
-    "1": {
-      "0": "version"
-    }
-  },
-  "6c20f0e321c37953": {
-    "0": "Laddar ner ",
-    "1": {
-      "0": "version"
-    },
-    "2": "."
-  },
-  "c94fd55a1205c79a": {
-    "0": "Laddar ner ",
-    "1": {
-      "0": "version"
-    },
-    "2": " (",
-    "3": {
-      "0": "percent"
-    },
-    "4": " %)."
-  },
+  "be924a534cb8ecc5": { "0": "Version ", "1": { "0": "version" }, "2": " är tillgänglig. Den kan innehålla en korrigering." },
+  "72dea87608e4858d": { "0": "Uppdatera till ", "1": { "0": "version" } },
+  "6c20f0e321c37953": { "0": "Laddar ner ", "1": { "0": "version" }, "2": "." },
+  "c94fd55a1205c79a": { "0": "Laddar ner ", "1": { "0": "version" }, "2": " (", "3": { "0": "percent" }, "4": " %)." },
   "542df728e6d87def": "Sök efter uppdateringar på versionssidan.",
   "c53bda742e62e95f": "Öppna versioner",
   "2a1bb6d6e945a5e9": "Kopiera detaljer",
   "36376190a4b2e0fa": "Avsluta",
   "8ac85f6f6b935f15": "Servern skrev ingen utdata.",
   "7ac6c5e098aabe51": "Tidsgränsen för wslpath överskreds i väntan på svar från WSL.",
-  "4b99117c06a10209": {
-    "0": "Version ",
-    "1": {
-      "0": "version"
-    },
-    "2": ". Loggar: ",
-    "3": {
-      "0": "logDir"
-    }
-  },
+  "4b99117c06a10209": { "0": "Version ", "1": { "0": "version" }, "2": ". Loggar: ", "3": { "0": "logDir" } },
   "4f12f349194f1c68": "WSL-backend är fortfarande inte tillgänglig",
   "1d2cdba7f33a334f": "WSL-backend kunde inte starta",
   "98f22d2462790e6b": "Stänga av den lokala miljön?",
@@ -105,105 +37,30 @@
   "8930286b4c6e67d8": "Ingen betrodd utfärdare utfärdade det här certifikatet.",
   "fafa28a9a0c86ad8": "Det här certifikatet gäller inte den här adressen.",
   "534feb3050ddeb82": "Det här certifikatet har gått ut eller är inte giltigt än.",
-  "b5c3a0e2519a5be0": {
-    "0": {
-      "0": "origin"
-    },
-    "1": " vill använda din kamera och mikrofon"
-  },
-  "b1ae3d5ae4066f18": {
-    "0": {
-      "0": "origin"
-    },
-    "1": " vill använda din mikrofon"
-  },
-  "fae6dfa023d0a4a4": {
-    "0": {
-      "0": "origin"
-    },
-    "1": " vill använda din kamera"
-  },
+  "b5c3a0e2519a5be0": { "0": { "0": "origin" }, "1": " vill använda din kamera och mikrofon" },
+  "b1ae3d5ae4066f18": { "0": { "0": "origin" }, "1": " vill använda din mikrofon" },
+  "fae6dfa023d0a4a4": { "0": { "0": "origin" }, "1": " vill använda din kamera" },
   "c345d00924a92be1": "Öppna",
   "744985ab3a0d1e4e": "Avbryt",
-  "7fbe6d61df6b59b8": {
-    "0": "Öppna den här ",
-    "1": {
-      "0": "protocol"
-    },
-    "2": "-länken?"
-  },
-  "e2bde7802b0fb8b2": {
-    "0": "En sida i webbläsaren vill öppna ett annat program:\n\n",
-    "1": {
-      "0": "url"
-    }
-  },
+  "7fbe6d61df6b59b8": { "0": "Öppna den här ", "1": { "0": "protocol" }, "2": "-länken?" },
+  "e2bde7802b0fb8b2": { "0": "En sida i webbläsaren vill öppna ett annat program:\n\n", "1": { "0": "url" } },
   "c4e4ae0b8fe1b147": "Lita på och kom ihåg",
-  "1c99bdb4ea717497": {
-    "0": {
-      "0": "host"
-    },
-    "1": " har ett certifikat som inte är betrott"
-  },
-  "cf80c5ce72c27154": {
-    "0": "Utfärdat till: ",
-    "1": {
-      "0": "name"
-    }
-  },
-  "b6276c40af82225c": {
-    "0": "Utfärdat av: ",
-    "1": {
-      "0": "name"
-    }
-  },
-  "d6aea91e5a2a33c0": {
-    "0": "Giltigt: ",
-    "1": {
-      "0": "start"
-    },
-    "2": " – ",
-    "3": {
-      "0": "end"
-    }
-  },
-  "b6885e2f5a4dda1a": {
-    "0": "Fingeravtryck: ",
-    "1": {
-      "0": "fingerprint"
-    }
-  },
+  "1c99bdb4ea717497": { "0": { "0": "host" }, "1": " har ett certifikat som inte är betrott" },
+  "cf80c5ce72c27154": { "0": "Utfärdat till: ", "1": { "0": "name" } },
+  "b6276c40af82225c": { "0": "Utfärdat av: ", "1": { "0": "name" } },
+  "d6aea91e5a2a33c0": { "0": "Giltigt: ", "1": { "0": "start" }, "2": " – ", "3": { "0": "end" } },
+  "b6885e2f5a4dda1a": { "0": "Fingeravtryck: ", "1": { "0": "fingerprint" } },
   "adb80c5e0028772a": "Lita bara på det om du vet att certifikatet tillhör webbplatsen. Om du rensar cookies i den här webbläsarprofilen glöms det.",
-  "08b5d738539b7463": {
-    "0": "Kunde inte lita på certifikatet för ",
-    "1": {
-      "0": "host"
-    }
-  },
+  "08b5d738539b7463": { "0": "Kunde inte lita på certifikatet för ", "1": { "0": "host" } },
   "68efd8afc5acda41": "Tillåt",
   "b99b41c2bbd45a69": "Blockera",
-  "50f30c68d9047924": {
-    "0": {
-      "0": "origin"
-    },
-    "1": " vill veta var du befinner dig"
-  },
-  "d2531b5fc19c58b3": {
-    "0": {
-      "0": "origin"
-    },
-    "1": " vill se text och bilder som kopierats till urklipp"
-  },
+  "50f30c68d9047924": { "0": { "0": "origin" }, "1": " vill veta var du befinner dig" },
+  "d2531b5fc19c58b3": { "0": { "0": "origin" }, "1": " vill se text och bilder som kopierats till urklipp" },
   "3dc72d36f773ee32": "Lämna",
   "21da1557b49dac2b": "Stanna",
   "91e43e48467582a4": "Vill du lämna den här sidan?",
   "024cc23f99870bbd": "Ändringar du har gjort kanske inte sparas.",
-  "2605288cfd106cc8": {
-    "0": "Förhandsvisning · ",
-    "1": {
-      "0": "title"
-    }
-  },
+  "2605288cfd106cc8": { "0": "Förhandsvisning · ", "1": { "0": "title" } },
   "5fc83e63e028cfed": "Förhandsvisning i webbläsaren",
   "9a977b37cce7d9ea": "Namnlös lösenordsnyckel",
   "8cfcc2b2943aae3e": "Välj en lösenordsnyckel",
@@ -221,55 +78,27 @@
   "fd5639b545281ae6": "Kunde inte söka efter uppdateringar.",
   "e370358afa225f8f": {
     "0": "Den här ",
-    "1": {
-      "0": "build"
-    },
+    "1": { "0": "build" },
     "2": "-versionen kan inte uppdatera sig själv från spåret ",
-    "3": {
-      "0": "saved"
-    },
+    "3": { "0": "saved" },
     "4": ". Byt tillbaka uppdateringsspåret till ",
-    "5": {
-      "0": "build"
-    },
+    "5": { "0": "build" },
     "6": ", eller använd Granska bredvid Uppdateringsspår för att försöka byta till ",
-    "7": {
-      "0": "saved"
-    },
+    "7": { "0": "saved" },
     "8": " igen."
   },
   "1f5f812f6dfbddce": "Ett okänt fel inträffade. Försök igen senare.",
   "21f3082feec7a4a3": "Uppdateringar är inte tillgängliga",
   "f50c240922fc42a6": "Automatiska uppdateringar är inte tillgängliga just nu.",
-  "461d2709ee66419a": {
-    "0": "Om ",
-    "1": {
-      "0": "appName"
-    }
-  },
+  "461d2709ee66419a": { "0": "Om ", "1": { "0": "appName" } },
   "7899be6b2ab267c9": "Sök efter uppdateringar...",
   "87111169e6f002e4": "Inställningar...",
   "4a68edd86ac8138e": "Tjänster",
-  "ea5807311cde5ccb": {
-    "0": "Dölj ",
-    "1": {
-      "0": "appName"
-    }
-  },
+  "ea5807311cde5ccb": { "0": "Dölj ", "1": { "0": "appName" } },
   "ed6261c81e85b1be": "Göm andra",
   "683ee862a8f20cb3": "Visa alla",
-  "3b81d07d6c446645": {
-    "0": "Avsluta ",
-    "1": {
-      "0": "appName"
-    }
-  },
-  "e7526290d42a763c": [
-    "Öppna ",
-    [
-      "appName"
-    ]
-  ],
+  "3b81d07d6c446645": { "0": "Avsluta ", "1": { "0": "appName" } },
+  "e7526290d42a763c": ["Öppna ", ["appName"]],
   "0d91c5bf1f88e860": "Arkiv",
   "3d4f5cfdfbc1ee83": "Stäng utvecklarverktyg",
   "2fc9e196cf9b50a6": "Stäng fönster",
@@ -332,84 +161,31 @@
   "932223877c6a4b24": "Din organisations hanterade policy hindrade RuCode från att starta. Skicka informationen nedan till din IT-administratör.",
   "85ba81e8398ddd13": "RuCode kunde inte starta",
   "7d92526f00d74524": "Den här versionen av RuCode stöder inte databasens migreringshistorik. Använd den version som senast skrev till databasen eller installera en kompatibel uppdatering.",
-  "b4da91603768bbe5": [
-    "Version ",
-    [
-      "version"
-    ],
-    ". RuCode försöker igen i bakgrunden. Loggar: ",
-    [
-      "logDir"
-    ]
-  ],
+  "b4da91603768bbe5": ["Version ", ["version"], ". RuCode försöker igen i bakgrunden. Loggar: ", ["logDir"]],
   "801dc17a8db1c587": "RuCode använder Windows-backend för den här starten och försöker med WSL igen nästa gång appen startar.",
   "3322c53cd8607ddc": "Faller tillbaka på Windows-backend så att RuCode kan öppnas. Aktivera WSL-backend igen i Inställningar > Delning och åtkomst när WSL-distributionen är åtgärdad.",
   "2903caa65948704e": "En annan RuCode-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `t3 update`. Om den äldre startaren inte kan uppdatera kör du `t3 service uninstall` och installerar eventuellt om med `t3 service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `--base-dir` med tjänstens T3-hemkatalog till varje kommando. Öppna sedan RuCode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs.",
   "6ebcfb4d6a5e1d6f": [
     "En annan RuCode-server, till exempel bakgrundstjänsten, använder den här datakatalogen, eller så är en äldre bakgrundstjänst konfigurerad för den. Stoppa den servern eller prova `t3 update`. Om den äldre startaren inte kan uppdatera kör du `t3 service uninstall` och installerar eventuellt om med `t3 service install` från ett aktuellt CLI. Använd `npx t3@latest` om `t3` saknas eller är inaktuellt, och skicka med `",
-    [
-      "flag"
-    ],
+    ["flag"],
     "` till varje kommando. Öppna sedan RuCode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
-  "5c92ad77061293a8": [
-    "RuCodes bakgrundstjänst använder den här RuCode-hemkatalogen (PID ",
-    [
-      "pid"
-    ],
-    ", port ",
-    [
-      "port"
-    ],
-    ", version ",
-    [
-      "version"
-    ],
-    "). Stoppa den med `",
-    [
-      "command"
-    ],
-    "` och öppna RuCode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
-  ],
-  "b9c95f9d7934299c": [
-    "RuCodes bakgrundstjänst använder den här RuCode-hemkatalogen (PID ",
-    [
-      "pid"
-    ],
-    ", port ",
-    [
-      "port"
-    ],
-    "). Stoppa den med `",
-    [
-      "command"
-    ],
-    "` och öppna RuCode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
-  ],
+  "5c92ad77061293a8": ["RuCodes bakgrundstjänst använder den här RuCode-hemkatalogen (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stoppa den med `", ["command"], "` och öppna RuCode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
+  "b9c95f9d7934299c": ["RuCodes bakgrundstjänst använder den här RuCode-hemkatalogen (PID ", ["pid"], ", port ", ["port"], "). Stoppa den med `", ["command"], "` och öppna RuCode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."],
   "7f5fbbad4ef02abf": [
     "En annan RuCode-server (till exempel `t3 serve` eller en som startats över SSH) använder den här T3-hemkatalogen (PID ",
-    [
-      "pid"
-    ],
+    ["pid"],
     ", port ",
-    [
-      "port"
-    ],
+    ["port"],
     ", version ",
-    [
-      "version"
-    ],
+    ["version"],
     "). Om en RuCode-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna RuCode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
   "a2d3134fc3c9482b": [
     "En annan RuCode-server (till exempel `t3 serve` eller en som startats över SSH) använder den här T3-hemkatalogen (PID ",
-    [
-      "pid"
-    ],
+    ["pid"],
     ", port ",
-    [
-      "port"
-    ],
+    ["port"],
     "). Om en RuCode-app på en annan dator startade den över SSH startar den appen om den: ta bort eller koppla från SSH-miljön där, eller avsluta appen. Stoppa sedan servern och öppna RuCode igen. Du kan också ange en separat T3CODE_HOME och parkoppla med servern som körs."
   ],
   "e5a5271debc113af": "↑ Dra RuCode till listan ovan",
@@ -419,44 +195,14 @@
   "e82509350d16b9d1": "macOS har blockerat RuCode från att använda din kamera",
   "0557a3eda5e2db08": "RuCode kunde inte spara det här godkännandet, så sidan förblir blockerad. Kontrollera att disken inte är full och att datamappen är skrivbar och försök sedan igen.",
   "6def632d76e5565f": "Tillåt RuCode i Systeminställningar › Integritet och säkerhet och starta sedan om RuCode.",
-  "ac205cb4c9468665": [
-    "RuCode ",
-    [
-      "version"
-    ],
-    " är den senaste tillgängliga versionen."
-  ],
+  "ac205cb4c9468665": ["RuCode ", ["version"], " är den senaste tillgängliga versionen."],
   "9657f50fe1917971": "En ny version av RuCode är tillgänglig.",
-  "3e7a5b596c8a4705": [
-    "RuCode ",
-    [
-      "version"
-    ],
-    " är tillgänglig."
-  ],
-  "4a82c28a5989d16a": [
-    "Du kör RuCode ",
-    [
-      "version"
-    ],
-    "."
-  ],
+  "3e7a5b596c8a4705": ["RuCode ", ["version"], " är tillgänglig."],
+  "4a82c28a5989d16a": ["Du kör RuCode ", ["version"], "."],
   "bd1cae9798a2c261": "En ny version av RuCode laddas redan ner.",
-  "d2fdd47277c8b7f2": [
-    "RuCode ",
-    [
-      "version"
-    ],
-    " laddas redan ner."
-  ],
+  "d2fdd47277c8b7f2": ["RuCode ", ["version"], " laddas redan ner."],
   "82c1913ffe9832ab": "En ny version av RuCode är redo att installeras.",
-  "9706c8a7522a2daa": [
-    "RuCode ",
-    [
-      "version"
-    ],
-    " är redo att installeras."
-  ],
+  "9706c8a7522a2daa": ["RuCode ", ["version"], " är redo att installeras."],
   "7262cd7bb48dd82f": "RuCode startar om för att installera den. Uppgifter som körs avbryts.",
   "290bd4c3ebb39dcc": "RuCode läser in gränssnittet vid start. Du kan byta tillbaka när som helst via Visa."
 }

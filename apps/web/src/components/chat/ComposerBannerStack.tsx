@@ -20,7 +20,6 @@ import { getTerminalFocusOwner } from "~/lib/terminalFocus";
 import { backgroundVoiceInput, hasPresentedActiveVoiceInput } from "~/speech/voiceInputSession";
 import { cn } from "~/lib/utils";
 
-
 /**
  * Where a notice sits in the stack. The machine comes first, then what needs you; the
  * order is fixed so rows never trade places as notices come and go.

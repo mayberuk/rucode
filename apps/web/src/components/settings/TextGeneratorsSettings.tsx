@@ -72,7 +72,6 @@ import { resolveThreadRecapModelSelection } from "@t3tools/shared/serverSettings
 import { TraitsPicker } from "../chat/TraitsPicker";
 import { Switch } from "../ui/switch";
 
-
 const decodeTextGenerator = Schema.decodeUnknownOption(TextGeneratorConfig);
 
 type Saved = { readonly id: ProviderInstanceId; readonly config: TextGeneratorConfig };

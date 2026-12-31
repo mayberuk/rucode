@@ -5,7 +5,12 @@ import * as Option from "effect/Option";
 import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useRef, useSyncExternalStore, type RefObject } from "react";
 import { Platform } from "nitro-ui-core";
-import { useLocale, useMessages, type MessageResolver, useFormattingLocale } from "../i18n/messages.ts";
+import {
+  useLocale,
+  useMessages,
+  type MessageResolver,
+  useFormattingLocale,
+} from "../i18n/messages.ts";
 import { currentAppState, onAppStateChange } from "../platform/deviceSignals.ts";
 import { t3Platform } from "../platform/native.ts";
 import {
@@ -19,7 +24,13 @@ import { serverEnvironment } from "../state/server.ts";
 import { themeFor } from "../ui/theme.ts";
 import { republishAppShortcuts } from "../features/shortcuts/appShortcutsRuntime.ts";
 import { republishAgentActivityWidget } from "./agentActivityWidget.ts";
-import { buildSubscriptionUsageSnapshot, subscriptionUsageDeadlines, WIDGET_REFRESH_INTERVAL, type SubscriptionUsageSnapshot, type WidgetPoolCoverage } from "./subscriptionUsageSnapshot.ts";
+import {
+  buildSubscriptionUsageSnapshot,
+  subscriptionUsageDeadlines,
+  WIDGET_REFRESH_INTERVAL,
+  type SubscriptionUsageSnapshot,
+  type WidgetPoolCoverage,
+} from "./subscriptionUsageSnapshot.ts";
 import {
   createWidgetPresenceTracker,
   installGatedSubscriptionUsageRefresh,
@@ -33,7 +44,6 @@ import { createWidgetTheme } from "./widgetTheme.ts";
 import * as DateTime from "effect/DateTime";
 import { useNowMinuteMs } from "../features/usage/UsageLimits.tsx";
 import { useAccountGlance } from "../state/accounts.ts";
-
 
 // Defer initial widget IPC/disk work past cold launch (<500ms) and coalesce bursts during hydration.
 const INITIAL_WIDGET_PUBLISH_DELAY_MS = 750;

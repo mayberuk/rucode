@@ -23,7 +23,6 @@ import { SlackChannelId, type SlackConversationRef, SlackTs } from "@t3tools/con
 import { openSlackConversationInPanel, openSlackInboxInPanel } from "./components/slack/slackPanel";
 import { reopenClosedView } from "./reopenClosedView";
 
-
 const refA = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-A"));
 const refB = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-B"));
 

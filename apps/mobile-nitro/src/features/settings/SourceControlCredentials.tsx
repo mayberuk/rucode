@@ -34,7 +34,7 @@ import { sourceControlEnvironment } from "../../state/sourceControl.ts";
 import { GroupedSection } from "../../ui/Grouped.tsx";
 import { NavigationBar } from "../../ui/NavigationBar.tsx";
 import { confirmAlert, dismissKeyboard } from "../../ui/uikit.ts";
-import { ActionRow, FieldRow, Note, SettingsPage } from "./controls.tsx";
+import { ActionRow, ChoiceRow, FieldRow, Note, SettingsPage } from "./controls.tsx";
 import { MatrixListRow } from "./EnvironmentMatrix.tsx";
 import { type SettingsTarget, settingsTargetsAtom } from "./EnvironmentPicker.tsx";
 import { secretValueSections } from "./ProviderSecretScreens.tsx";
@@ -208,7 +208,7 @@ function CredentialForm(props: {
     kind === "github"
       ? m(msg("read and write access to pull requests and contents"))
       : credentials?.tokenAccess;
-  const removable = !adding && isCredentialSet(credential);
+  const removable = !adding && !credential.choices && isCredentialSet(credential);
   return (
     <View layout={{ flex: 1 }}>
       <NavigationBar
@@ -233,21 +233,43 @@ function CredentialForm(props: {
             />
           </GroupedSection>
         ) : null}
-        {secretValueSections(m, {
-          setting: {
-            ...credential,
-            description:
-              access === undefined ? credential.description : m(msg`Give it ${{ access }}.`),
-          },
-          draft: form.value,
-          sources,
-          problem,
-          saving: busy,
-          onChange: (value) => {
-            setForm((now) => ({ ...now, value }));
-            setProblem(undefined);
-          },
-        })}
+        {credential.choices ? (
+          <GroupedSection
+            key="choices"
+            title={credential.label}
+            problem={problem}
+            {...(credential.description === undefined ? {} : { footer: credential.description })}
+          >
+            {credential.choices.options.map((option) => (
+              <ChoiceRow
+                key={option.value}
+                title={option.label}
+                selected={form.value.text === option.value}
+                disabled={busy}
+                onPress={() => {
+                  setForm((now) => ({ ...now, value: { sourceId: null, text: option.value } }));
+                  setProblem(undefined);
+                }}
+              />
+            ))}
+          </GroupedSection>
+        ) : (
+          secretValueSections(m, {
+            setting: {
+              ...credential,
+              description:
+                access === undefined ? credential.description : m(msg`Give it ${{ access }}.`),
+            },
+            draft: form.value,
+            sources,
+            problem,
+            saving: busy,
+            onChange: (value) => {
+              setForm((now) => ({ ...now, value }));
+              setProblem(undefined);
+            },
+          })
+        )}
         {credentials || removable ? (
           <GroupedSection key="actions" separated>
             {credentials && target !== "" ? (

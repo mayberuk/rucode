@@ -5,7 +5,11 @@ import {
   repositoryGroupingKeyOf,
   type ScopedProjectRef,
 } from "@t3tools/contracts/environment";
-import { type SidebarProjectGroupingMode, type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  type SidebarProjectGroupingMode,
+  type ClientSettings,
+  DEFAULT_CLIENT_SETTINGS,
+} from "@t3tools/contracts/settings";
 import {
   isUncPath,
   isWindowsAbsolutePath,
@@ -16,7 +20,6 @@ import { normalizeProjectPathForComparison, preferredPathSeparator } from "./pro
 import { scratchProjectDefaultLabel } from "./scratchProjectTitle.ts";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
-
 
 const SCRATCH_PROJECT_SCOPE_KEY = "\0no-project";
 

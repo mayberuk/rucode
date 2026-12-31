@@ -63,7 +63,6 @@ import { PeerLinkError, PeerLinkRequestAnswerInput } from "@t3tools/contracts/pe
 import type { PeerLinksLinkInput } from "@t3tools/contracts/rpc";
 import * as Ref from "effect/Ref";
 
-
 // The laptop's agent asks the user to link the box. The laptop is its real
 // orchestrator and toolkit; the box is its real descriptor and MCP OAuth on a
 // socket. The user's answer goes through PeerLinkRequests, as the card's does.

@@ -47,15 +47,47 @@ import {
   getOrCreateComposerDraftPayloads,
 } from "@t3tools/client-runtime/composer-editor/draft-history-cache";
 import { createMemoryStorage } from "./lib/storage";
-import { COMPOSER_DRAFT_STORAGE_KEY, subscribeComposerDraftModelReconciliation, deriveEffectiveComposerModelState, checkoutPullRequestUrlToLink, clearComposerDraftsEnvironment, composerTargetKey, beginBackgroundDraftSubmissionByRef, clearBackgroundDraftSubmissionByRef, markPromotedDraftThreadByRef, resolveDraftPromotionNavigationTarget, restoreFailedDraftThread, subscribeDraftThreadPromotion, subscribeMovedComposerDrafts, type ComposerFileAttachment, type ComposerImageAttachment, composerFileNeedsReattach, hydrateImagesFromPersisted, partializeComposerDraftStoreState, queuedRunEditDraftId, useComposerDraftStore, DraftId, addComposerDraftNoteContexts, composerDraftHasUserContent, draftLaunchAccount } from "./composerDraftStore";
+import {
+  COMPOSER_DRAFT_STORAGE_KEY,
+  subscribeComposerDraftModelReconciliation,
+  deriveEffectiveComposerModelState,
+  checkoutPullRequestUrlToLink,
+  clearComposerDraftsEnvironment,
+  composerTargetKey,
+  beginBackgroundDraftSubmissionByRef,
+  clearBackgroundDraftSubmissionByRef,
+  markPromotedDraftThreadByRef,
+  resolveDraftPromotionNavigationTarget,
+  restoreFailedDraftThread,
+  subscribeDraftThreadPromotion,
+  subscribeMovedComposerDrafts,
+  type ComposerFileAttachment,
+  type ComposerImageAttachment,
+  composerFileNeedsReattach,
+  hydrateImagesFromPersisted,
+  partializeComposerDraftStoreState,
+  queuedRunEditDraftId,
+  useComposerDraftStore,
+  DraftId,
+  addComposerDraftNoteContexts,
+  composerDraftHasUserContent,
+  draftLaunchAccount,
+} from "./composerDraftStore";
 import { waitForDraftHeroTransition } from "./components/chat/draftHeroTransition";
 import {
   addPreparingComposerImages,
   getPreparingComposerImages,
 } from "./components/chat/preparingComposerImages";
-import { insertInlineContextReference, formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import {
+  insertInlineContextReference,
+  formatInlineContextReference,
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { buildMessageContext, terminalContextReference } from "./lib/composerContextRecords";
-import { environmentContextRecord, threadContextRecord, collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import {
+  environmentContextRecord,
+  threadContextRecord,
+  collectComposerContextReferences,
+} from "@t3tools/shared/composerContextReferences";
 import { formatTerminalContextReference, type TerminalContextDraft } from "./lib/terminalContext";
 import { createDeferredStorage } from "./lib/storage";
 import { questionAttachmentDraftId } from "./questionAttachments";
@@ -82,7 +114,6 @@ function toSelections(
   }
   return result;
 }
-
 
 function makeImage(input: {
   id: string;

@@ -22,12 +22,16 @@ import { HiddenThreadContext } from "./backgroundThread";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
 import { refereeOverview } from "@t3tools/client-runtime/state/referee";
-import { REFEREE_MODE_AUTO_COMMAND, type RefereeAbsent, type RefereePresent, type RefereeStatus } from "@t3tools/contracts/referee";
+import {
+  REFEREE_MODE_AUTO_COMMAND,
+  type RefereeAbsent,
+  type RefereePresent,
+  type RefereeStatus,
+} from "@t3tools/contracts/referee";
 import { TriangleAlertIcon } from "lucide-react";
 import { refereeStatusAtomFamily } from "../../rpc/referee";
 import { CommandBlock } from "../CommandBlock";
 import { useRefereeModeLabel } from "./refereeCopy";
-
 
 const IDLE_HOST_RESOURCES_ATOM = Atom.make(
   AsyncResult.initial<HostResourcesSnapshot, never>(),

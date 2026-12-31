@@ -3,7 +3,6 @@ import { hasUnseenPermissionDenial, hasUnseenRunFailure } from "./threadSettled.
 import type { AccountRunWait } from "@t3tools/contracts/accountSwitching";
 import { withoutCallCards } from "./threadShell.ts";
 
-
 export type ThreadListStatus =
   | "connecting"
   | "reconnecting"

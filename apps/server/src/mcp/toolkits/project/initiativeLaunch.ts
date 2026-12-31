@@ -76,7 +76,8 @@ export const recordDriverLaunch = Effect.fn("mcp.recordDriverLaunch")(function* 
         commandId: CommandId.make(`initiative-group:${thread.id}`),
         threadId: thread.id,
         group: { id: requestedGroupId, name: initiativeId },
-        expectedGroup: null,
+        // Creation may already have put it in the launcher's group.
+        expectedGroup: thread.group ?? null,
       })
       .pipe(
         Effect.as(null),

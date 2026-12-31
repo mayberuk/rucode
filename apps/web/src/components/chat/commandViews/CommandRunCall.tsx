@@ -7,6 +7,7 @@ import { cn } from "~/lib/utils";
 import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { ConfluenceIcon, GitLabIcon, JiraIcon, SlackIcon } from "../../Icons";
 import { Badge } from "../../ui/badge";
+import { ActivityShimmerOverlay } from "../TimelineRowParts";
 import { CommandCompoundChips } from "./CommandCompoundChips";
 import type { CommandCallDetail, CommandCallToken, CommandRunMarkKey } from "./commandRun.logic";
 import { CommandSummaryFacts, type CommandSummaryText } from "./CommandSummaryLine";
@@ -109,10 +110,13 @@ export function CommandRunCallLabel({
         className={cn(
           "min-w-0 shrink-0 truncate",
           detail?.verb === undefined && detail?.tool !== undefined && "font-mono text-xs",
-          running ? "live-tool-shine text-foreground" : "text-foreground/85",
+          running ? "live-tool-shine relative text-foreground" : "text-foreground/85",
         )}
       >
         {verb}
+        {running ? (
+          <ActivityShimmerOverlay className="truncate">{verb}</ActivityShimmerOverlay>
+        ) : null}
       </span>
       {subject ? (
         <span className="min-w-0 shrink truncate font-medium text-foreground">

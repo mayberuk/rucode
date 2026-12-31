@@ -1,6 +1,9 @@
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
-import { OrchestratorMcpFailure, OrchestratorMcpLinkDiagnosis } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpFailure,
+  OrchestratorMcpLinkDiagnosis,
+} from "@t3tools/contracts/orchestratorMcp";
 import type * as Undici from "undici";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
@@ -42,7 +45,6 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
-
 
 /** What B's probe saw: the calling client and the modes it may start work with. */
 const Probe = Schema.Struct({

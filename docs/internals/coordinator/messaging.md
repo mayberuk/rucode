@@ -68,7 +68,7 @@ accident. The tools live in
 - A steer does not carry the entry. It reaches the thread at its next turn start.
 - A steer that carries MCP app notes replaces Claude's map of delivered digests
   (`deliveredAppContext` in
-  [ClaudeAdapterV2.ts](../../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts)), so
+  [ClaudeAdapter.ts](../../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts)), so
   an unchanged `rucode_coordinator` entry is sent again on the next turn. The cost is extra tokens,
   not wrong behaviour. Carrying the entry over beside the thread-facts key, as that adapter already
   does for thread facts, would remove it.
@@ -125,7 +125,7 @@ and treated as no entries so it can never stop a turn from starting.
   held until the thread has no running or waiting turn.
   A message written during a turn misses what the turn says next, and a fresh run queued behind a
   turn ends the session's subagents, though
-  [its commands go on](../07_server-updates.md#recovering-interrupted-threads). A message the person
+  [its commands go on](../07_server-updates.md#interrupted-work). A message the person
   sent meanwhile runs first in the old session.
 - The dispatch itself checks again, under the thread's lock, that the thread is idle and that no turn
   has ended since the message was written. It refuses instead of queueing, because a queued fresh run

@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ServerSettings, ServerSettingsPatch } from "@t3tools/contracts/settings";
 import { resolveServerBackgroundActivitySettings } from "@t3tools/shared/backgroundActivitySettings";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
@@ -124,6 +124,20 @@ export function droppedSettingKeys(
       )
         ? [key]
         : [];
+    }
+    if (key === "projectSettingsOverrides" && write.patch.projectSettingsOverrides) {
+      const poolsOf = (settings: ServerSettings, id: string) =>
+        settings.projectSettingsOverrides[ProjectId.make(id)]?.accountPools;
+      if (
+        Object.entries(write.patch.projectSettingsOverrides).some(([id, entry]) => {
+          const before = poolsOf(write.previous, id);
+          const after = poolsOf(saved, id);
+          return (
+            !Equal.equals(before, entry?.accountPools) && !Equal.equals(after, entry?.accountPools)
+          );
+        })
+      )
+        return [key];
     }
     return writeWasDropped(
       value,

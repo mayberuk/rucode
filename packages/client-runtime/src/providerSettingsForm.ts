@@ -126,6 +126,12 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ["Extra arguments for codex app-server.", msg("Extra arguments for codex app-server.")],
   ["Extra arguments for claude.", msg("Extra arguments for claude.")],
   ["From 100,000 to 1,000,000 tokens.", msg("From 100,000 to 1,000,000 tokens.")],
+  [
+    "Your own chats compact at 400,000 tokens unless you set a higher threshold, up to 1,000,000. Agent-run chats use the threshold for their role. You can still turn off auto-compaction.",
+    msg(
+      "Your own chats compact at 400,000 tokens unless you set a higher threshold, up to 1,000,000. Agent-run chats use the threshold for their role. You can still turn off auto-compaction.",
+    ),
+  ],
   ["For idle threads over 200,000 tokens.", msg("For idle threads over 200,000 tokens.")],
   ["API key and Agent Platform charge per use.", msg("API key and Agent Platform charge per use.")],
   ["Gemini or Vertex AI express key.", msg("Gemini or Vertex AI express key.")],
@@ -178,6 +184,7 @@ const PACKAGE_FIELD_TEXT: ReadonlyMap<string, string | Msg> = new Map([
   ],
   ["e.g. --chrome", msg("e.g. --chrome")],
   ["e.g. 300000", msg("e.g. 300000")],
+  ["e.g. 500000", msg("e.g. 500000")],
   ["Optional", msg({ context: "placeholder of an optional settings field" })`Optional`],
   ["Automatic", msg({ context: "placeholder, chosen automatically when empty" })`Automatic`],
   ["Registry default", msg("Registry default")],

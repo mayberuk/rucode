@@ -153,7 +153,6 @@ import { keptSummaryTarget } from "@t3tools/client-runtime/state/question-inbox"
 import { AccountSwitchDivider } from "./AccountSwitchDivider.tsx";
 import { loadKeptSummary } from "./CompactionKeptSheet.tsx";
 
-
 /** What a row needs from the screen besides its own entry: toggles, copy and history. */
 export interface TimelineActions {
   readonly threadRef: ScopedThreadRef;

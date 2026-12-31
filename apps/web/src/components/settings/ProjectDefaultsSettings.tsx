@@ -26,7 +26,11 @@ import { TraitsPicker } from "../chat/TraitsPicker";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { toastManager } from "../ui/toast";
 import { Switch } from "../ui/switch";
-import { resolveDefaultModelSettingsPresentation, accountPoolLabel, projectPoolOptions } from "./ProjectDefaultsSettings.logic";
+import {
+  resolveDefaultModelSettingsPresentation,
+  accountPoolLabel,
+  projectPoolOptions,
+} from "./ProjectDefaultsSettings.logic";
 import type { ProjectSettingsCategory } from "./ProjectSettingsPanel";
 import { ProjectSourceControlAccountRow } from "./SourceControlAccountSettings";
 import { useSearchableSetting, useSettingsSubsection } from "./settingsSearch";
@@ -58,7 +62,6 @@ import { useRetainedValue } from "../Sidebar.logic";
 import { Button } from "../ui/button";
 import { useReadTimedOut } from "../usage/UsageSpendView";
 import { applyPendingScopedWrites, pendingScopedWritesAtom } from "./scopedSettings";
-
 
 const WORKTREE_SUBMODULES_OPTIONS = ["recursive", "top-level", "none"] as const;
 function isWorktreeSubmodules(value: string | null): value is WorktreeSubmodules {

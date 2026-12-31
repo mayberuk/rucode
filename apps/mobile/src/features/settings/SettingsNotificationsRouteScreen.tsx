@@ -2,7 +2,11 @@ import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { getMessages, msg, useGT, useMessages } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { managedCapabilityDenial } from "@t3tools/client-runtime/contract-labels";
-import { AuthRelayConfigureScope, AuthRelayWriteScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import {
+  AuthRelayConfigureScope,
+  AuthRelayWriteScope,
+  AuthSettingsWriteScope,
+} from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { readEnvironmentScope, useEnvironmentsWithScope } from "../../state/session";
 import { appAtomRegistry } from "../../state/atom-registry";
@@ -71,7 +75,6 @@ import { questionInboxAtom } from "../../state/questionInbox";
 import { ListRowLayout } from "../../components/ui/ListRowLayout";
 import { useEnvironmentQuery } from "../../state/query";
 import { quietHoursClock } from "../needs-you/needsYou.logic";
-
 
 const updateLiveActivityPreference = createEnvironmentCommand(connectionAtomRuntime, {
   label: "updateLiveActivityPreference",

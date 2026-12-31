@@ -8,12 +8,19 @@ import * as Option from "effect/Option";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
-import { DesktopSshEnvironmentRequestError, fetchSshEnvironmentDescriptor, ensureSshEnvironment } from "./sshEnvironment.ts";
+import {
+  DesktopSshEnvironmentRequestError,
+  fetchSshEnvironmentDescriptor,
+  ensureSshEnvironment,
+} from "./sshEnvironment.ts";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { DesktopSshEnvironmentEnsureInputSchema, type DesktopSshEnvironmentEnsureOptions, type DesktopSshEnvironmentTarget } from "@t3tools/contracts/ipc";
+import {
+  DesktopSshEnvironmentEnsureInputSchema,
+  type DesktopSshEnvironmentEnsureOptions,
+  type DesktopSshEnvironmentTarget,
+} from "@t3tools/contracts/ipc";
 import * as Schema from "effect/Schema";
 import * as DesktopSshEnvironment from "../../ssh/DesktopSshEnvironment.ts";
-
 
 function jsonResponse(request: HttpClientRequest.HttpClientRequest, body: unknown, status = 200) {
   return HttpClientResponse.fromWeb(

@@ -81,7 +81,10 @@ import { PreviewToolkit } from "./toolkits/preview/tools.ts";
 import { PreviewControlsToolkit } from "./toolkits/previewControls/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
-import { CoordinatorDirectoryResult, type CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
+import {
+  CoordinatorDirectoryResult,
+  type CoordinatorSnapshot,
+} from "@t3tools/contracts/coordinator";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
 import type { HttpClientError } from "effect/http";
 import * as AccountRegistry from "../accounts/AccountRegistry.ts";
@@ -99,7 +102,6 @@ import * as McpSessionRegistryTestkit from "./McpSessionRegistry.testkit.ts";
 import * as CoordinatorHandlers from "./toolkits/coordinator/handlers.ts";
 import * as CoordinatorHandover from "./toolkits/coordinator/handover.ts";
 import { CoordinatorToolkit } from "./toolkits/coordinator/tools.ts";
-
 
 const environmentId = EnvironmentId.make("environment-mcp-test");
 const environmentDescriptor = descriptorOf(environmentId, "MCP HTTP server test");

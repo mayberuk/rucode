@@ -33,8 +33,16 @@ import {
   resolveClaudeModelSlug,
   scopeClaudeModelCatalog,
 } from "../provider/ClaudeModelCatalog.ts";
-import { hasClaudeManagedMcpConfig, makeClaudeEnvironment, claudeLocalSettingsDirectory } from "../provider/Drivers/ClaudeHome.ts";
-import { readClaudeLaunchArgSettings, readClaudeUserSettings, resolveClaudeConfigDirPath } from "../provider/Drivers/ClaudeSkills.ts";
+import {
+  hasClaudeManagedMcpConfig,
+  makeClaudeEnvironment,
+  claudeLocalSettingsDirectory,
+} from "../provider/Drivers/ClaudeHome.ts";
+import {
+  readClaudeLaunchArgSettings,
+  readClaudeUserSettings,
+  resolveClaudeConfigDirPath,
+} from "../provider/Drivers/ClaudeSkills.ts";
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as DateTime from "effect/DateTime";
@@ -42,8 +50,6 @@ import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ProviderTextGeneration } from "@t3tools/provider-core/server/textGeneration";
 import { loginSettingInText, usesCloudLogin } from "../provider/launchSettings.ts";
 import * as NoFileRun from "../usage/ledger/noFileRun.ts";
-
-
 
 const CLAUDE_TIMEOUT_MS = 180_000;
 /** `--tools` takes bare names; patterns go in the allow list. */

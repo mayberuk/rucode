@@ -47,8 +47,12 @@ import { type CommandHandler, type CommandHandlers, registerCommands } from "./d
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { readThreadRouteTarget } from "../hooks/useThreadRouteTarget";
-import { isThreadWaiting, nextWaitingThread, orderJumpCandidates, threadShellKey } from "./waitingThreads";
-
+import {
+  isThreadWaiting,
+  nextWaitingThread,
+  orderJumpCandidates,
+  threadShellKey,
+} from "./waitingThreads";
 
 const CHAT_ROUTE_ID = "/_chat";
 

@@ -15,18 +15,58 @@ import * as Schema from "effect/Schema";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { fromYaml } from "@t3tools/shared/schemaYaml";
-import { buildDesktopBundles, bundleWindowsUndici, BundleNotSelfContainedError, BuildCommandFailedError, readWorkspaceConfig, createBuildConfig, DESKTOP_FILE_EXCLUSIONS, packWindowsServerAsar, pruneOnnxBindings, renderMacPasskeyEntitlements, resolveMacFileExclusions, resolveMacWebAuthnEntitlements, resolveMacPasskeySigningConfiguration, resolveMergedStageDependencies, StagePackageMutationOutsideStageError, stageWindowsServerDist, stageWslRuntimeArchive, validateLinuxPackagedPayload, validateMacPackagedPayload, validateWindowsPackagedPayload, verifyPackagedBundleIsSelfContained, WindowsPackagedPayloadValidationError, stageCursorSdkPlatformPackages, WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT, WINDOWS_SERVER_ASAR_IGNORE_GLOBS, WINDOWS_SERVER_ASAR_RESOURCE, WSL_RUNTIME_ARCHIVE_EXTRA_RESOURCE, WSL_RUNTIME_ARCHIVE_HASH_EXTRA_RESOURCE, WSL_RUNTIME_ARCHIVE_HASH_NAME, WSL_RUNTIME_ARCHIVE_NAME, wslRuntimeArchiveStem, resolveDesktopBuildIconAssets } from "./build-desktop-artifact.ts";
+import {
+  buildDesktopBundles,
+  bundleWindowsUndici,
+  BundleNotSelfContainedError,
+  BuildCommandFailedError,
+  readWorkspaceConfig,
+  createBuildConfig,
+  DESKTOP_FILE_EXCLUSIONS,
+  packWindowsServerAsar,
+  pruneOnnxBindings,
+  renderMacPasskeyEntitlements,
+  resolveMacFileExclusions,
+  resolveMacWebAuthnEntitlements,
+  resolveMacPasskeySigningConfiguration,
+  resolveMergedStageDependencies,
+  StagePackageMutationOutsideStageError,
+  stageWindowsServerDist,
+  stageWslRuntimeArchive,
+  validateLinuxPackagedPayload,
+  validateMacPackagedPayload,
+  validateWindowsPackagedPayload,
+  verifyPackagedBundleIsSelfContained,
+  WindowsPackagedPayloadValidationError,
+  stageCursorSdkPlatformPackages,
+  WINDOWS_PACKAGED_PAYLOAD_FILE_LIMIT,
+  WINDOWS_SERVER_ASAR_IGNORE_GLOBS,
+  WINDOWS_SERVER_ASAR_RESOURCE,
+  WSL_RUNTIME_ARCHIVE_EXTRA_RESOURCE,
+  WSL_RUNTIME_ARCHIVE_HASH_EXTRA_RESOURCE,
+  WSL_RUNTIME_ARCHIVE_HASH_NAME,
+  WSL_RUNTIME_ARCHIVE_NAME,
+  wslRuntimeArchiveStem,
+  resolveDesktopBuildIconAssets,
+} from "./build-desktop-artifact.ts";
 import {
   ReleasePackageManifestError,
   releasePackageFiles,
 } from "./update-release-package-versions.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
-import { cliArchiveFileName, DESKTOP_APP_ARCHIVE_ARCH, DESKTOP_APP_ARTIFACT_NAME_TEMPLATE, desktopAppArchiveFileName, DEV_DESKTOP_APP_ARTIFACT_NAME_TEMPLATE, devBuildVersion, parseChecksums, releaseTag } from "@t3tools/shared/cliRelease";
+import {
+  cliArchiveFileName,
+  DESKTOP_APP_ARCHIVE_ARCH,
+  DESKTOP_APP_ARTIFACT_NAME_TEMPLATE,
+  desktopAppArchiveFileName,
+  DEV_DESKTOP_APP_ARTIFACT_NAME_TEMPLATE,
+  devBuildVersion,
+  parseChecksums,
+  releaseTag,
+} from "@t3tools/shared/cliRelease";
 import { BRAND_ASSET_PATHS } from "./lib/brand-assets.ts";
 import { cliArchiveFileName as buildScriptCliArchiveFileName } from "./build-cli-archive.ts";
-
-
 
 // Keeps pnpm from auto-installing TypeScript, a types-only peer, into the app.
 

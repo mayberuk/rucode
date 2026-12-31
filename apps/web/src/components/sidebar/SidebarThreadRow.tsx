@@ -36,8 +36,39 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentMachineKind, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ContextMenuSource } from "@t3tools/contracts/ipc";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
-import { AlarmClockIcon, AlarmClockOffIcon, ArrowRightLeftIcon, BotIcon, CheckIcon, CircleAlertIcon, CircleCheckIcon, ClockIcon, FolderGit2Icon, GitBranchIcon, PinIcon, PinOffIcon, SquarePenIcon, TerminalIcon, Undo2Icon, XIcon, SquareTerminalIcon } from "lucide-react";
-import { memo, Fragment, useRef, useState, useSyncExternalStore, type CSSProperties, type FocusEvent as ReactFocusEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode, useId } from "react";
+import {
+  AlarmClockIcon,
+  AlarmClockOffIcon,
+  ArrowRightLeftIcon,
+  BotIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  CircleCheckIcon,
+  ClockIcon,
+  FolderGit2Icon,
+  GitBranchIcon,
+  PinIcon,
+  PinOffIcon,
+  SquarePenIcon,
+  TerminalIcon,
+  Undo2Icon,
+  XIcon,
+  SquareTerminalIcon,
+} from "lucide-react";
+import {
+  memo,
+  Fragment,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+  type FocusEvent as ReactFocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  useId,
+} from "react";
 import { msg, T, useGT, useMessages, Var, plural, part, n, useLocale } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -62,7 +93,22 @@ import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { AlarmClockFilledIcon } from "../Icons";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import { animateSidebarLayoutChanges, resolveSidebarRowAccessibility, type SidebarDropVerb, type SidebarSection, resolveThreadLastVisitedAt, resolveWorkingStartedAt, useRetainedValue, withoutRemovedCheckout, useSidebarRowSubscriptionLease, setFileDragActive, resolveSidebarRowStatus, type SidebarThreadStatus, shouldRecedeSidebarThread, sidebarStatusCountsAsWaiting } from "../Sidebar.logic";
+import {
+  animateSidebarLayoutChanges,
+  resolveSidebarRowAccessibility,
+  type SidebarDropVerb,
+  type SidebarSection,
+  resolveThreadLastVisitedAt,
+  resolveWorkingStartedAt,
+  useRetainedValue,
+  withoutRemovedCheckout,
+  useSidebarRowSubscriptionLease,
+  setFileDragActive,
+  resolveSidebarRowStatus,
+  type SidebarThreadStatus,
+  shouldRecedeSidebarThread,
+  sidebarStatusCountsAsWaiting,
+} from "../Sidebar.logic";
 import { resolveLocalCheckoutBranchMismatch } from "../BranchToolbar.logic";
 import {
   ThreadLinkedIssueBadgeControl,
@@ -134,9 +180,6 @@ import { accountPoolLabel } from "../settings/ProjectDefaultsSettings.logic";
 import { AccountStateText } from "../AccountStateText";
 import { useThreadCliSession } from "../../pluginCards/live/liveAtoms";
 import { Badge } from "../ui/badge";
-
-
-
 
 // The fields thread rows show. Provider status pushes refresh `checkedAt`,
 // status and auth on every provider; leaving those out keeps each

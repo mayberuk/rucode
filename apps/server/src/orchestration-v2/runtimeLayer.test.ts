@@ -51,7 +51,13 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { type OrchestrationV2Run, type OrchestrationV2ThreadProjection, type OrchestrationV2ShellSnapshot, type OrchestrationV2RuntimeRequest, withMessageSenderNote } from "@t3tools/contracts/orchestrationV2";
+import {
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ShellSnapshot,
+  type OrchestrationV2RuntimeRequest,
+  withMessageSenderNote,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProvider } from "@t3tools/contracts/server";
 import * as Effect from "effect/Effect";
@@ -128,8 +134,10 @@ import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
-import { type AccountTurnPlanner, AccountTurnPlannerSlot } from "../accounts/switching/AccountTurnPlanner.ts";
-
+import {
+  type AccountTurnPlanner,
+  AccountTurnPlannerSlot,
+} from "../accounts/switching/AccountTurnPlanner.ts";
 
 const layerProjectSetupScriptRunnerNoScript = Layer.succeed(
   ProjectSetupScriptRunner.ProjectSetupScriptRunner,

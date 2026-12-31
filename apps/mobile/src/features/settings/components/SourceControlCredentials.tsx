@@ -20,6 +20,7 @@ import { Keyboard } from "react-native";
 
 import * as Dialog from "../../../components/ui/Dialog";
 import { ListActionRow } from "../../../components/ui/ListActionRow";
+import { ListChoiceRow } from "../../../components/ui/ListChoiceRow";
 import { ListInputRow } from "../../../components/ui/ListInputRow";
 import { ListSection } from "../../../components/ui/ListSection";
 import { Sheet } from "../../../components/ui/Sheet";
@@ -182,21 +183,39 @@ export function SourceControlCredentialSheet(props: {
             />
           </ListSection>
         ) : null}
-        <SecretValueSections
-          setting={{
-            ...credential,
-            description: access === undefined ? credential.description : gt`Give it ${{ access }}.`,
-          }}
-          draft={draft}
-          sources={sources}
-          problem={problem}
-          saving={busy}
-          onChange={(next) => {
-            setDraft(next);
-            setProblem(undefined);
-          }}
-        />
-        {credentials || (!adding && isCredentialSet(credential)) ? (
+        {credential.choices ? (
+          <ListSection title={credential.label} problem={problem} footer={credential.description}>
+            {credential.choices.options.map((option) => (
+              <ListChoiceRow
+                key={option.value}
+                label={option.label}
+                selected={draft.text === option.value}
+                disabled={busy}
+                onPress={() => {
+                  setDraft({ sourceId: null, text: option.value });
+                  setProblem(undefined);
+                }}
+              />
+            ))}
+          </ListSection>
+        ) : (
+          <SecretValueSections
+            setting={{
+              ...credential,
+              description:
+                access === undefined ? credential.description : gt`Give it ${{ access }}.`,
+            }}
+            draft={draft}
+            sources={sources}
+            problem={problem}
+            saving={busy}
+            onChange={(next) => {
+              setDraft(next);
+              setProblem(undefined);
+            }}
+          />
+        )}
+        {credentials || (!adding && !credential.choices && isCredentialSet(credential)) ? (
           <ListSection separated>
             {credentials && target !== "" ? (
               <ListActionRow
@@ -210,7 +229,7 @@ export function SourceControlCredentialSheet(props: {
                 }
               />
             ) : null}
-            {!adding && isCredentialSet(credential) ? (
+            {!adding && !credential.choices && isCredentialSet(credential) ? (
               <ListActionRow
                 icon="trash"
                 tone="danger"

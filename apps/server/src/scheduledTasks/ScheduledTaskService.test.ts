@@ -59,8 +59,6 @@ import { isScheduledFreshRun } from "../orchestration-v2/contextBoundary.ts";
 import * as CoordinatorFreshStart from "../mcp/toolkits/coordinator/freshStart.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 
-
-
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
 
 const awaitRunningTurn = (

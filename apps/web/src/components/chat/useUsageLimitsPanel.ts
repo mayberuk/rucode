@@ -22,8 +22,12 @@ import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore
 import { useEnvironment } from "../../state/environments";
 import { providerClients } from "../settings/providerDriverMeta";
 import { resolveThreadDetailsVisibility } from "./threadDetailsItems";
-import { composerUsageFallback, liveUsageMeterDismissals, usageMeterDismissKey, usageMeterModel } from "./usageMeter.logic";
-
+import {
+  composerUsageFallback,
+  liveUsageMeterDismissals,
+  usageMeterDismissKey,
+  usageMeterModel,
+} from "./usageMeter.logic";
 
 const USAGE_DISMISSALS_KEY = "t3code:usage-meter-dismissals:v1";
 const UsageMeterDismissalsSchema = Schema.Array(Schema.String);

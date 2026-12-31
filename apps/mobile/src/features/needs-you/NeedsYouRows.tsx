@@ -29,7 +29,7 @@ import { questionInboxAtom, questionInboxEnvironment } from "../../state/questio
 import { useEnvironmentScopeDenied } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { requestThreadMessageJump } from "../threads/threadMessageJump";
+import { requestThreadMessageJump } from "@t3tools/client-runtime/thread-message-jump";
 import { useVisibleSecondClock } from "../threads/use-visible-second-clock";
 import {
   askedLine,

@@ -58,7 +58,6 @@ import type * as ThreadHistoryController from "./threadHistoryController.ts";
 import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import { presentThreadShell } from "./models.ts";
 
-
 const ENVIRONMENT_ID = EnvironmentId.make("remote");
 const THREAD_ID = ThreadId.make("thread");
 const NOW = DateTime.makeUnsafe("2026-09-12T10:00:00.000Z");

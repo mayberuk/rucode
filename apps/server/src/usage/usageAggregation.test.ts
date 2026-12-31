@@ -227,15 +227,21 @@ describe("UsageAggregator", () => {
     const keyed = (outputTokens: number) =>
       record({ dedupeKey: "msg_1:req_1", totals: { ...record().totals, outputTokens } });
     const late = { timestampMs: Date.parse("2026-09-15T00:00:00Z") };
-    aggregator.add(keyed(3), "dir", "first.jsonl");
-    aggregator.add(keyed(50), "dir", "second.jsonl");
+    aggregator.add(keyed(3), "dir", undefined, "first.jsonl");
+    aggregator.add(keyed(50), "dir", undefined, "second.jsonl");
     aggregator.add(
       record({ totals: { ...record().totals, outputTokens: 10 } }),
       "dir",
+      undefined,
       "plain.jsonl",
     );
-    aggregator.add(record({ ...late, dedupeKey: "msg_2:req_2" }), "dir", "late-keyed.jsonl");
-    aggregator.add(record(late), "dir", "late.jsonl");
+    aggregator.add(
+      record({ ...late, dedupeKey: "msg_2:req_2" }),
+      "dir",
+      undefined,
+      "late-keyed.jsonl",
+    );
+    aggregator.add(record(late), "dir", undefined, "late.jsonl");
     aggregator.finish();
 
     // 100 input, 1000 cache-read, 10 cache-write tokens cost $0.002125; output is $5e-5 each.

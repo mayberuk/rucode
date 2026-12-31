@@ -36,7 +36,7 @@ export interface ShareCardCopy {
 
 const SANS_TRACK = -0.05;
 const NAME_TRACK = -0.045;
-/** Inter's capitals as a part of the font size, to set "Code" as tall as the T3 beside it. */
+/** Inter's capitals as a part of the font size, to set "Code" as tall as the mark beside it. */
 const CAP_HEIGHT = 0.727;
 
 /** The image people post. It names public models only: no projects, computers or money. */

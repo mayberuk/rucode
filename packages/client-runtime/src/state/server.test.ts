@@ -1,6 +1,11 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { type ServerConfig, type ServerConfigStreamEvent, ServerSelfUpdateError, type ServerUpdateWait } from "@t3tools/contracts/server";
+import {
+  type ServerConfig,
+  type ServerConfigStreamEvent,
+  ServerSelfUpdateError,
+  type ServerUpdateWait,
+} from "@t3tools/contracts/server";
 import { UsageDay, type UsageSummary } from "@t3tools/contracts/usage";
 import { describe, expect, it, vi } from "@effect/vitest";
 import * as Cause from "effect/Cause";
@@ -15,7 +20,20 @@ import * as Stream from "effect/Stream";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import * as RpcClientError from "effect/rpc/RpcClientError";
 import * as Socket from "effect/socket/Socket";
-import { diagnosticsHistorySinceTimestamp, hydrateUsageSummary, isLegacyUpdateHandoffLoss, matchesServerUpdateReadyEvent, mergeIncrementalDiagnosticsBuckets, nudgeReconnectDuringUpdateRestart, resolveServerUpdateProgressResult, serverUpdateStateAtom, splitMoreInfoLink, validateServerUpdateReadyEvent, waitForDesktopUpdateTarget, createServerEnvironmentAtoms } from "./server.ts";
+import {
+  diagnosticsHistorySinceTimestamp,
+  hydrateUsageSummary,
+  isLegacyUpdateHandoffLoss,
+  matchesServerUpdateReadyEvent,
+  mergeIncrementalDiagnosticsBuckets,
+  nudgeReconnectDuringUpdateRestart,
+  resolveServerUpdateProgressResult,
+  serverUpdateStateAtom,
+  splitMoreInfoLink,
+  validateServerUpdateReadyEvent,
+  waitForDesktopUpdateTarget,
+  createServerEnvironmentAtoms,
+} from "./server.ts";
 import {
   recordFetchedWorkspaceSnapshot,
   resolveServerConfigValue,
@@ -27,7 +45,11 @@ import * as Layer from "effect/Layer";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as TestClock from "effect/testing/TestClock";
-import { AVAILABLE_CONNECTION_STATE, type PreparedConnection, PrimaryConnectionTarget } from "../connection/model.ts";
+import {
+  AVAILABLE_CONNECTION_STATE,
+  type PreparedConnection,
+  PrimaryConnectionTarget,
+} from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import * as Persistence from "../platform/persistence.ts";
@@ -36,7 +58,6 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import * as EnvironmentServers from "./environmentServers.ts";
 import { runAtomCommand } from "./runtime.ts";
-
 
 const CONFIG = {
   availableEditors: [],

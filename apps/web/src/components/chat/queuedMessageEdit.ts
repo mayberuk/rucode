@@ -15,6 +15,7 @@ import type {
   OrchestrationMessageContext,
   PreviewAnnotationContextRecord,
   ResponseContextRecord,
+  SlackContextRecord,
   ThreadContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
@@ -155,6 +156,7 @@ export interface HydratedQueuedEditContext {
   readonly reply: ResponseContextRecord | null;
   readonly threadContexts: ThreadContextRecord[];
   readonly environmentContexts: EnvironmentContextRecord[];
+  readonly slackContexts: SlackContextRecord[];
   readonly terminalContexts: TerminalContextDraft[];
   readonly reviewComments: ReviewCommentContext[];
   readonly previewAnnotations: PreviewAnnotationPayload[];
@@ -173,6 +175,7 @@ export function draftContextRecords(
     | "previewAnnotations"
     | "threadContexts"
     | "environmentContexts"
+    | "slackContexts"
   >,
 ): ReadonlyArray<ComposerContextRecord> {
   return (
@@ -182,6 +185,7 @@ export function draftContextRecords(
       previewAnnotations: draft.previewAnnotations,
       threadContexts: draft.threadContexts,
       environmentContexts: draft.environmentContexts,
+      slackContexts: draft.slackContexts,
     })?.records ?? []
   );
 }
@@ -220,6 +224,7 @@ export function hydrateQueuedEditContext(input: {
   const reply = records.find(isResponseContextRecord) ?? null;
   const threadContexts: ThreadContextRecord[] = [];
   const environmentContexts: EnvironmentContextRecord[] = [];
+  const slackContexts: SlackContextRecord[] = [];
   const terminalContexts: TerminalContextDraft[] = [];
   const reviewComments: ReviewCommentContext[] = [];
   const previewAnnotations: PreviewAnnotationPayload[] = [];
@@ -240,6 +245,9 @@ export function hydrateQueuedEditContext(input: {
         break;
       case "environment":
         environmentContexts.push(record);
+        break;
+      case "slack":
+        slackContexts.push(record);
         break;
       case "terminal": {
         const imported = terminalContextDraftFromRecord(record, input.threadId);
@@ -304,6 +312,7 @@ export function hydrateQueuedEditContext(input: {
     reply,
     threadContexts,
     environmentContexts,
+    slackContexts,
     terminalContexts,
     reviewComments,
     previewAnnotations,

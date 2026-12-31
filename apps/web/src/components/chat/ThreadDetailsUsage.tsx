@@ -7,7 +7,16 @@ import type {
   UsageLimitSourceSnapshots,
 } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
-import { type LimitPace, type LimitPoolMember, type LimitPoolWindow, paceOf, paceRemainingPercent, remainingPercent, usageLimitDisplayPercent, collectProviderUsageLimits } from "@t3tools/shared/usageLimits";
+import {
+  type LimitPace,
+  type LimitPoolMember,
+  type LimitPoolWindow,
+  paceOf,
+  paceRemainingPercent,
+  remainingPercent,
+  usageLimitDisplayPercent,
+  collectProviderUsageLimits,
+} from "@t3tools/shared/usageLimits";
 import { formatDuration, limitsNotice } from "@t3tools/shared/usageLimitsCopy";
 import { Link } from "@tanstack/react-router";
 import * as Arr from "effect/Array";
@@ -38,7 +47,16 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
 import { THREAD_DETAILS_PANEL_CHEVRON_CLASS } from "./threadDetailsPanelStyles";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { nextPoolReset, poolSources, resolveThreadDetailsLimits, resolveThreadHttpQuotas, threadDetailsAccount, usageEstimateSplit, type UsageEstimateSegment, type UsageWindowSplit } from "./ThreadDetailsUsage.logic";
+import {
+  nextPoolReset,
+  poolSources,
+  resolveThreadDetailsLimits,
+  resolveThreadHttpQuotas,
+  threadDetailsAccount,
+  usageEstimateSplit,
+  type UsageEstimateSegment,
+  type UsageWindowSplit,
+} from "./ThreadDetailsUsage.logic";
 import type { UsageSummary } from "@t3tools/contracts/usage";
 import { toServerClock } from "@t3tools/client-runtime/clock";
 import { environmentPoolBook } from "@t3tools/client-runtime/state/accountPools";
@@ -62,7 +80,6 @@ import { Popover, PopoverCreateHandle, PopoverPopup, PopoverTrigger } from "../u
 import { PaceIcon } from "../usage/UsageLimits";
 import { AccountSummary } from "./ComposerUsageLimits";
 import { usageMeterModel, type UsageMeterWindow } from "./usageMeter.logic";
-
 
 const LegacyCollapsedLimitGroups = Schema.Array(Schema.String);
 const isLegacyCollapsed = Schema.is(LegacyCollapsedLimitGroups);

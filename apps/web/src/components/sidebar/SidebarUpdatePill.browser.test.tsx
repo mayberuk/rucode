@@ -11,7 +11,6 @@ import { SidebarChromeFooter } from "./SidebarChrome";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
 
-
 const mocks = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   return {

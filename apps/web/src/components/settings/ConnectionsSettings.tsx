@@ -129,7 +129,13 @@ import { useUpdateEnvironmentSettings } from "~/hooks/useSettings";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
-import { ServerUpdateAction, ServerUpdateProgress, ServerUpdatesAction, type ServerUpdateTarget, ServerUpdateWaiting } from "../ServerUpdateAction";
+import {
+  ServerUpdateAction,
+  ServerUpdateProgress,
+  ServerUpdatesAction,
+  type ServerUpdateTarget,
+  ServerUpdateWaiting,
+} from "../ServerUpdateAction";
 import {
   AdvertisedEndpointListRow,
   CreatePairingLink,
@@ -152,8 +158,6 @@ import {
 import { AddEnvironmentDialog } from "./AddEnvironmentDialog";
 import { LinkAddressRow } from "./LinkAddressRow";
 import { SshLinkRoutesSetting } from "./SshLinkRoutesSetting";
-
-
 
 const DEFAULT_TAILSCALE_SERVE_PORT = 443;
 const EMPTY_ADVERTISED_ENDPOINTS: ReadonlyArray<AdvertisedEndpoint> = [];

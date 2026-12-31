@@ -22,7 +22,6 @@ import { type QueuedMessageStashMove, useComposerStash } from "./useComposerStas
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { SlackChannelId } from "@t3tools/contracts/slack";
 
-
 const releaseUpload = vi.hoisted(() => vi.fn());
 vi.mock(import("../../lib/attachmentUploadQueue"), async (importOriginal) => ({
   ...(await importOriginal()),

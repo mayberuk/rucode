@@ -11,7 +11,13 @@ import {
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { DEFAULT_SERVER_SETTINGS, DEFAULT_CLIENT_SETTINGS, DEFAULT_UNIFIED_SETTINGS, type ServerSettings, type ServerSettingsPatch } from "@t3tools/contracts/settings";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  DEFAULT_CLIENT_SETTINGS,
+  DEFAULT_UNIFIED_SETTINGS,
+  type ServerSettings,
+  type ServerSettingsPatch,
+} from "@t3tools/contracts/settings";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import {
   createMemoryHistory,
@@ -38,15 +44,20 @@ import { validateSettingsScopeSearch, type SettingsScopeSearch } from "./setting
 import { retainSettingsScope, validateSettingsRouteSearch } from "./settingsScopeNavigation";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { ProjectScript } from "@t3tools/contracts/project";
-import type { ProjectActionsSuggestInput, ProjectActionsSuggestResult } from "@t3tools/contracts/projectActions";
+import type {
+  ProjectActionsSuggestInput,
+  ProjectActionsSuggestResult,
+} from "@t3tools/contracts/projectActions";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import "~/index.css";
 import { I18nProvider } from "../../i18n/I18nProvider";
 import { serverEnvironment } from "../../state/server";
 import { useProjectScriptEditing } from "../chat/useProjectScriptEditing";
-import type { ProjectActionSuggestOutcome, ProjectActionSuggestionsController } from "../projectActionSuggestions.logic";
+import type {
+  ProjectActionSuggestOutcome,
+  ProjectActionSuggestionsController,
+} from "../projectActionSuggestions.logic";
 import { pendingScopedWritesAtom } from "./scopedSettings";
-
 
 // These cases cover checkouts grouped across machines, which RuCode's "separate" default turns off.
 const GROUPED_CLIENT_SETTINGS = {
@@ -204,7 +215,6 @@ vi.mock(import("../files/projectFilesQueryState"), async (original) => ({
   ...(await original()),
   getProjectFileQueryAtom: () => missingProjectFile,
 }));
-
 
 const primaryId = EnvironmentId.make("primary");
 const remoteId = EnvironmentId.make("remote");

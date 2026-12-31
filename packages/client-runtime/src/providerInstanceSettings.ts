@@ -556,9 +556,7 @@ export function settleProviderInstanceSave(
   return providerInstanceFieldsDropped(sent.instance, instance)
     ? {
         saved: false,
-        error: resolve(
-          msg("This environment does not support this setting. Update RuCode on it."),
-        ),
+        error: resolve(msg("This environment does not support this setting. Update RuCode on it.")),
       }
     : { saved: true, instance };
 }

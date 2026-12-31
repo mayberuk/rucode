@@ -10,12 +10,23 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { act, render, type Screen } from "../../test/render";
 import { resetConfirmDialogForTests, confirmDialogsFor } from "~/confirmDialog";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { ServerUpdateAction, ServerUpdatesAction, type ServerUpdateTarget, OutdatedServerUpdateAction, ServerUpdateProgress, ServerUpdateWaiting, type ServerUpdateOutcome, useServerUpdate } from "./ServerUpdateAction";
-import { type ServerUpdateState, serverUpdateStateAtom } from "@t3tools/client-runtime/state/server";
+import {
+  ServerUpdateAction,
+  ServerUpdatesAction,
+  type ServerUpdateTarget,
+  OutdatedServerUpdateAction,
+  ServerUpdateProgress,
+  ServerUpdateWaiting,
+  type ServerUpdateOutcome,
+  useServerUpdate,
+} from "./ServerUpdateAction";
+import {
+  type ServerUpdateState,
+  serverUpdateStateAtom,
+} from "@t3tools/client-runtime/state/server";
 import { ServerSelfUpdateError } from "@t3tools/contracts/server";
 import { useSystemComposerBanners } from "./chat/useSystemComposerBanners";
 import { ConfirmDialogHost } from "./ConfirmDialogHost";
-
 
 type SessionResult = AsyncResult.AsyncResult<AuthSessionState, Error>;
 const testState = vi.hoisted(() => ({
@@ -118,7 +129,6 @@ vi.mock(import("./ui/toast"), async (original) => {
   const actual = await original();
   return { ...actual, toastManager: { ...actual.toastManager, add: testState.toast } };
 });
-
 
 const decodeSessionState = Schema.decodeUnknownSync(AuthSessionState);
 

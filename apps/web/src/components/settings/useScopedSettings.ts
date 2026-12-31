@@ -1,7 +1,18 @@
 import { scopedSettingsAreMixed } from "@t3tools/client-runtime/scoped-settings";
-import { AuthSettingsWriteScope, EnvironmentAuthorizationError, type AuthEnvironmentScope } from "@t3tools/contracts/auth";
+import {
+  AuthSettingsWriteScope,
+  EnvironmentAuthorizationError,
+  type AuthEnvironmentScope,
+} from "@t3tools/contracts/auth";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { requiredScopesForServerSettingsPatch, DEFAULT_SERVER_SETTINGS, type ProjectScopedServerSettingKey, type ServerSettings, type UnifiedSettings, type ServerSettingsPatch } from "@t3tools/contracts/settings";
+import {
+  requiredScopesForServerSettingsPatch,
+  DEFAULT_SERVER_SETTINGS,
+  type ProjectScopedServerSettingKey,
+  type ServerSettings,
+  type UnifiedSettings,
+  type ServerSettingsPatch,
+} from "@t3tools/contracts/settings";
 import { useEnvironmentsWithScope, environmentSession } from "../../state/session";
 import { readEnvironmentScope } from "../../state/session";
 import * as Cause from "effect/Cause";
@@ -9,7 +20,11 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useMessages, msg } from "gt-react";
 import { persistClientSettingsPatch, useMergedSettings } from "../../hooks/useSettings";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
-import { readEnvironment, useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
+import {
+  readEnvironment,
+  useEnvironments,
+  usePrimaryEnvironmentId,
+} from "../../state/environments";
 import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { toastManager } from "../ui/toast";
@@ -29,8 +44,6 @@ import {
   type SettingField,
 } from "./scopedSettings";
 import { targetsLackingModel } from "./useScopedModelAvailability";
-
-
 
 const readSettings = (environmentId: EnvironmentId) =>
   readEnvironment(environmentId)?.serverConfig?.settings ?? null;

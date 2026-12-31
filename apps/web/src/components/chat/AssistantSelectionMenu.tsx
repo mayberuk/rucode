@@ -1,7 +1,13 @@
 import { useGT } from "gt-react";
 import { MessagesSquareIcon, QuoteIcon, Volume2Icon } from "lucide-react";
 import { Button } from "../ui/button";
-import { use, type ComponentPropsWithRef, type MouseEventHandler, type Ref } from "react";
+import {
+  use,
+  type ComponentPropsWithRef,
+  type MouseEventHandler,
+  type ReactNode,
+  type Ref,
+} from "react";
 import { HiddenThreadContext } from "./backgroundThread";
 
 export function AssistantSelectionMenu({
@@ -15,6 +21,9 @@ export function AssistantSelectionMenu({
   onAskInSideChat,
   onRead,
   dismiss,
+  role = "toolbar",
+  label,
+  leading,
 }: Pick<ComponentPropsWithRef<"div">, "ref" | "className" | "onBlur" | "onKeyUp"> & {
   citeButtonRef?: Ref<HTMLButtonElement>;
   tooLong: boolean;
@@ -22,6 +31,10 @@ export function AssistantSelectionMenu({
   onAskInSideChat: (() => void) | undefined;
   onRead?: (() => void) | undefined;
   dismiss: () => void;
+  role?: "toolbar" | "group";
+  label?: string;
+  /** Actions or a hint shown ahead of the shared ones. */
+  leading?: ReactNode;
 }) {
   const hiddenThread = use(HiddenThreadContext);
   const gt = useGT();
@@ -30,11 +43,11 @@ export function AssistantSelectionMenu({
       ref={ref}
       onBlur={onBlur}
       onKeyUp={onKeyUp}
-      role="toolbar"
+      role={role}
       data-assistant-selection-menu=""
       tabIndex={-1}
-      aria-label={gt`Selection actions`}
-      className={`${className} z-50 flex flex-wrap gap-0.5 rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg`}
+      aria-label={label ?? gt`Selection actions`}
+      className={`${className} z-50 flex flex-wrap gap-0.5 dropdown-glass rounded-lg p-1 text-popover-foreground shadow-lg motion-safe:transition-[scale,opacity] motion-safe:duration-150 motion-safe:starting:scale-98 motion-safe:starting:opacity-0`}
       onPointerDown={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         event.stopPropagation();
@@ -44,6 +57,7 @@ export function AssistantSelectionMenu({
         }
       }}
     >
+      {leading}
       {onCite ? (
         <Button
           ref={citeButtonRef}

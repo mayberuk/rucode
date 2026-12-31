@@ -122,7 +122,11 @@ it.effect.each([
                 needs: retry ? "nothing" : "answer",
               });
               if (!retry && outcome === "offline")
-                return yield* PeerClient.transportFailure.unreachable("offline");
+                return yield* PeerClient.PeerTransportFailure.from({
+                  kind: "unreachable",
+                  label: "offline",
+                  urls: [],
+                });
               if (!retry && outcome === "timeout") return yield* Effect.never;
               if (!retry && reply !== undefined) return yield* peer.call(input);
               return { woke: !retry };

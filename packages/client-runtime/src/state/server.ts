@@ -9,7 +9,15 @@ import {
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
-import { type ServerConfig, type ServerFeatureFlags, type ServerLifecycleStreamReadyEvent, type ServerSelfUpdateProgressEvent, type ServerSelfUpdateResult, ServerSelfUpdateError, type ServerUpdateWait } from "@t3tools/contracts/server";
+import {
+  type ServerConfig,
+  type ServerFeatureFlags,
+  type ServerLifecycleStreamReadyEvent,
+  type ServerSelfUpdateProgressEvent,
+  type ServerSelfUpdateResult,
+  ServerSelfUpdateError,
+  type ServerUpdateWait,
+} from "@t3tools/contracts/server";
 import {
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   resolveProviderInstanceEnabled,
@@ -93,8 +101,6 @@ import {
   makeServerConfigValueResolver,
   resolveServerWelcomeState,
 } from "./environmentServers.ts";
-
-
 
 export type { ServerConfigProjection } from "./serverConfigProjection.ts";
 export {

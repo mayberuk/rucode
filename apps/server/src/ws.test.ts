@@ -19,8 +19,35 @@ import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperatio
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
-import { AuthAccessReadScope, AuthEnvironmentScope, AuthOrchestrationReadScope, AuthSettingsWriteScope, type AuthAccessStreamEvent, AuthProvidersManageScope, AuthAccessWriteScope, AuthDiagnosticsReadScope, AuthOrchestrationOperateScope, EnvironmentAuthorizationError, AuthSourceControlWriteScope } from "@t3tools/contracts/auth";
-import { AuthSessionId, CheckpointId, CheckpointRef, CheckpointScopeId, NodeId, EnvironmentId, EventId, MessageId, ProjectId, ThreadId, TurnItemId, ProviderSessionId, RunId, CommandId } from "@t3tools/contracts/baseSchemas";
+import {
+  AuthAccessReadScope,
+  AuthEnvironmentScope,
+  AuthOrchestrationReadScope,
+  AuthSettingsWriteScope,
+  type AuthAccessStreamEvent,
+  AuthProvidersManageScope,
+  AuthAccessWriteScope,
+  AuthDiagnosticsReadScope,
+  AuthOrchestrationOperateScope,
+  EnvironmentAuthorizationError,
+  AuthSourceControlWriteScope,
+} from "@t3tools/contracts/auth";
+import {
+  AuthSessionId,
+  CheckpointId,
+  CheckpointRef,
+  CheckpointScopeId,
+  NodeId,
+  EnvironmentId,
+  EventId,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  TurnItemId,
+  ProviderSessionId,
+  RunId,
+  CommandId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
@@ -159,8 +186,16 @@ import {
 } from "./ws.ts";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import type { AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
-import { DEFAULT_ACCOUNT_SWITCHING_SETTINGS, AccountSwitchingError, type AccountSwitchRecord } from "@t3tools/contracts/accountSwitching";
-import { AccountKey, AccountPoolKey, type AccountRegistrySnapshot } from "@t3tools/contracts/accounts";
+import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  AccountSwitchingError,
+  type AccountSwitchRecord,
+} from "@t3tools/contracts/accountSwitching";
+import {
+  AccountKey,
+  AccountPoolKey,
+  type AccountRegistrySnapshot,
+} from "@t3tools/contracts/accounts";
 import { NoteError } from "@t3tools/contracts/note";
 import { PeerLinkError } from "@t3tools/contracts/peerLink";
 import { PluginCardError } from "@t3tools/contracts/pluginCards";
@@ -278,8 +313,6 @@ import * as TriageService from "./triage/TriageService.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
 import { ThreadWorktreeRestore } from "./workspace/restoreMissingWorktree.ts";
-
-
 
 it("sameProvidersIgnoringCheckedAt ignores volatile check stamps but catches real and legacy snapshot changes", () => {
   const base: ServerProvider = {

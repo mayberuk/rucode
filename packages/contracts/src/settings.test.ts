@@ -46,7 +46,6 @@ describe("server settings compatibility", () => {
   it("defaults missing settings and leaves them absent from an empty patch", () => {
     expect(decodeServerSettings({})).toMatchObject({
       threadGroupsEnabled: false,
-      mcpGatewayEnabled: false,
       dismissedMcpSignIns: [],
       reviewdeskQueueCardEnabled: false,
       threadRecapModelSelection: null,
@@ -57,8 +56,8 @@ describe("server settings compatibility", () => {
   it.each([
     { threadGroupsEnabled: true },
     { threadGroupsEnabled: false },
-    { mcpGatewayEnabled: false, reviewdeskQueueCardEnabled: true },
-    { mcpGatewayEnabled: true, reviewdeskQueueCardEnabled: false },
+    { reviewdeskQueueCardEnabled: true },
+    { reviewdeskQueueCardEnabled: false },
     { dismissedMcpSignIns: ["work", "personal", "work"] },
     { dismissedMcpSignIns: [] },
     { threadRecapModelSelection: { instanceId: "codex", model: "gpt-6-luna" } },
@@ -72,7 +71,6 @@ describe("server settings compatibility", () => {
 
   it.each([
     { threadGroupsEnabled: "true" },
-    { mcpGatewayEnabled: 1 },
     { reviewdeskQueueCardEnabled: null },
     { dismissedMcpSignIns: "work" },
     { dismissedMcpSignIns: ["work", 1] },

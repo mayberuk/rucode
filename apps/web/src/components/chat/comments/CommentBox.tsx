@@ -91,13 +91,15 @@ export function CommentBox({
     useHeldCommentsStore.getState().remove(threadKey, held.id);
     close();
   };
+  // A comment quotes reply text; only a sandboxed frame's quote has no Range.
+  const textRange = source && !("frame" in source.range) ? source.range : null;
   const anchor =
-    source && !sourceUnavailable
+    source && textRange && !sourceUnavailable
       ? {
           contextElement: source.source,
           getBoundingClientRect: () => {
-            const rects = source.range.getClientRects();
-            const last = rects.item(rects.length - 1) ?? source.range.getBoundingClientRect();
+            const rects = textRange.getClientRects();
+            const last = rects.item(rects.length - 1) ?? textRange.getBoundingClientRect();
             const first = rects.item(0) ?? last;
             const bounds = source.source.getBoundingClientRect();
             const left = Math.min(Math.max(first.left, bounds.left), bounds.right);
