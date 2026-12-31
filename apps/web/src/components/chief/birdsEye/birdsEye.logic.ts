@@ -23,6 +23,8 @@ export const LINES_SHOWN = 5;
 export interface BirdsEyeWork {
   readonly key: string;
   readonly title: string;
+  /** The chat's own title, where `title` is a request's name. */
+  readonly chatTitle?: string | undefined;
   readonly place: "moving" | "still";
   readonly environmentId: EnvironmentId;
   /** The server whose coordinator reported it. */
@@ -112,6 +114,13 @@ export function birdsEyeSections<
     }),
   );
   const workLoading = !chiefLost && input.workLoading;
+  const listed = work.filter(({ place, key }) => place === "moving" || !asked.has(key));
+  const titles = new Map<string, number>();
+  for (const { title } of listed) titles.set(title, (titles.get(title) ?? 0) + 1);
+  // Only rows that read the same need to say which chat each one is.
+  const rows = listed.map((item) =>
+    (titles.get(item.title) ?? 0) > 1 ? item : { ...item, chatTitle: "" },
+  );
 
   const ready = input.ready.filter(
     (item) => !gone(item.environmentId) && input.connected.has(item.environmentId),
@@ -149,14 +158,14 @@ export function birdsEyeSections<
       more: waiting.length > questions.length,
     },
     notMoving: {
-      lines: work
-        .filter(({ place, key }) => place === "still" && !asked.has(key))
+      lines: rows
+        .filter(({ place }) => place === "still")
         .toSorted((a, b) => Date.parse(a.heardAt) - Date.parse(b.heardAt)),
       projects: chiefLost ? [] : (input.behind ?? []),
       loading: workLoading,
     },
     running: {
-      lines: work
+      lines: rows
         .filter(({ place }) => place === "moving")
         .toSorted(
           (a, b) =>

@@ -202,7 +202,7 @@ function PromisesRow({
       description={
         <span id={descriptionId} className="wrap-anywhere">
           {listRunsOn === undefined
-            ? gt`Trial answers when you ask and only writes down its warnings.`
+            ? gt`In a trial it answers when you ask. Its warnings are only logged.`
             : gt`The list runs on ${{ label: listRunsOn }}. This choice does nothing here.`}
         </span>
       }
@@ -349,13 +349,13 @@ function ChiefRows({
       />
       <ChiefSwitch title={gt`Bird's-eye view`} field="birdsEye" chief={chief} disabled={disabled} />
       <ChiefSwitch
-        title={gt`Request names`}
+        title={gt`Show chats by request name`}
         field="requestNames"
         chief={chief}
         disabled={disabled}
       />
       <ChiefSwitch
-        title={gt`Projects behind`}
+        title={gt`List projects that stopped updating`}
         field="behindProjects"
         chief={chief}
         disabled={disabled}

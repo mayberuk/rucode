@@ -231,4 +231,27 @@ describe("birdsEyeSections", () => {
     });
     expect(view.notMoving.lines.map(({ key }) => key)).toEqual([stuck("chat-also").key]);
   });
+
+  it("says which chat a row is only where two listed rows carry the same name", () => {
+    const row = (key: string, title: string, place: BirdsEyeWork["place"], chatTitle: string) =>
+      work(key, place, { title, chatTitle });
+    const view = birdsEyeSections({
+      ...input,
+      work: [
+        row("export", "Export invoices", "moving", "Invoice export"),
+        row("tests", "Export invoices", "still", "Invoice tests"),
+        row("sidebar", "Keep the sidebar still", "moving", "Sidebar rename"),
+      ],
+    });
+    expect(
+      [...view.running.lines, ...view.notMoving.lines].map(({ key, chatTitle }) => [
+        key,
+        chatTitle,
+      ]),
+    ).toEqual([
+      ["export", "Invoice export"],
+      ["sidebar", ""],
+      ["tests", "Invoice tests"],
+    ]);
+  });
 });

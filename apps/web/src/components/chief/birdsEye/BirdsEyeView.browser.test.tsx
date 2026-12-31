@@ -1,5 +1,5 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChiefBehindProject, ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
 import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -20,6 +20,7 @@ import {
   installFakeDriver,
   installFakeEnvironment,
   threadWithHistory,
+  PROJECT_ID,
 } from "../../../../test/fakeEnvironment";
 
 await installFakeDriver();
@@ -209,9 +210,9 @@ async function openList(options: {
   const behind = feed(options.behind ?? []);
   stack.use(answerRpc(WS_METHODS.chiefBehindProjects, behind.subscribe));
   await options.pair?.(stack);
-  stack.use(await openApp(`/${ENVIRONMENT_ID}/${CHIEF}`));
+  const { router } = stack.use(await openApp(`/${ENVIRONMENT_ID}/${CHIEF}`));
   const owned = stack.move();
-  return { chief, coordinator, behind, [Symbol.asyncDispose]: () => owned.disposeAsync() };
+  return { chief, coordinator, behind, router, [Symbol.asyncDispose]: () => owned.disposeAsync() };
 }
 
 const retry = (environmentId: EnvironmentId) =>
@@ -364,7 +365,7 @@ describe("the Bird's-eye view", () => {
       cards: [],
       behind: [
         {
-          projectId: ProjectId.make("shed-docs"),
+          projectId: PROJECT_ID,
           name: "Shed manual",
           since: "2020-01-01T00:00:00.000Z",
           reason: "changed-files",
@@ -372,8 +373,9 @@ describe("the Bird's-eye view", () => {
         },
       ],
     });
-    await shows(notMoving.getByText("3 changed files"));
-    await shows(notMoving.getByText("Shed manual"));
+    await shows(notMoving.getByText("3 changed files in the way"));
+    await userEvent.click(notMoving.getByText("Shed manual"));
+    await vi.waitFor(() => expect(list.router.state.location.pathname).toMatch(/^\/draft\//));
     await list.behind.send([]);
     await leaves(notMoving.getByText("Shed manual"));
   });

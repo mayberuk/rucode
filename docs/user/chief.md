@@ -10,7 +10,7 @@ Update every linked machine first. To set Chief up, open it and choose the machi
 
 Open it with **Bird's-eye view** at the top of Chief's chat. It has a small size beside the chat and a large size for reading it all, and opens in the size you used last. A phone-sized window has one. Press a question to open the chat it is about and answer there. Press something under **Done** to try it and say whether it works.
 
-A running or stuck line that belongs to something you asked for shows the name Chief gave the request instead of the chat's title. **Not moving** also lists a project folder with automatic updates on that has been behind its main branch for more than a day, with why. Turn either off with **Request names** and **Projects behind** in **Settings → Chief and coordinators**.
+A running or stuck line that belongs to something you asked for shows the name Chief gave the request instead of the chat's title. **Not moving** also lists a project folder with automatic updates on that has not been updated for more than a day, with what is in the way; select it to start a new chat in that project. Turn either off with **Show chats by request name** and **List projects that stopped updating** in **Settings → Chief and coordinators**.
 
 When you write in that chat, Chief checks whether the question is settled. When you press a button there instead, such as an approval, the question stays until you tell Chief. A question marked **Checking if it's still needed** may no longer stand. If a machine can't be reached, its lines are left out and you see since when. Questions Chief asks in its own chat are not listed here; answer them in that chat. The **Chief** row still counts them.
 

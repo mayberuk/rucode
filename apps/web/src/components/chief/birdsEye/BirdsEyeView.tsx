@@ -1,5 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { profileForEnvironment } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ChiefBehindProject, ChiefCard } from "@t3tools/contracts/chief";
@@ -16,11 +20,13 @@ import {
   type LucideIcon,
   Maximize2Icon,
   MessageCircleQuestionMarkIcon,
+  MessageSquareIcon,
   Minimize2Icon,
   FolderGit2Icon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { useNewThreadHandler } from "../../../hooks/useHandleNewThread";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { useFormattingLocale } from "../../../i18n/I18nProvider";
 import { useThreadShell } from "../../../state/entities";
@@ -59,9 +65,12 @@ export type BirdsEyeLayout = "small" | "large" | "phone";
 
 function useWorkspaceIcon() {
   const profiles = useAtomValue(sidebarProfilesAtom);
-  return (environmentId: EnvironmentId): LucideIcon =>
+  return (
+    environmentId: EnvironmentId,
+    unprofiled: LucideIcon = MessageCircleQuestionMarkIcon,
+  ): LucideIcon =>
     profiles.length === 0
-      ? MessageCircleQuestionMarkIcon
+      ? unprofiled
       : PROFILE_ICONS[profileForEnvironment(environmentId, profiles).icon];
 }
 
@@ -115,35 +124,49 @@ function QuestionLine({
   );
 }
 
-function BehindLine({ project, when }: { project: ChiefBehindProject; when: string }) {
+function BehindLine({
+  project,
+  when,
+  onOpen,
+}: {
+  project: ChiefBehindProject;
+  when: string;
+  onOpen: () => void;
+}) {
   const gt = useGT();
   const count = project.files ?? 0;
   const reason = {
     "changed-files": gt`${plural(
       { count: count },
       {
-        one: part`${{ count: count }} changed file`,
-        other: part`${{ count: count }} changed files`,
+        one: part`${{ count: count }} changed file in the way`,
+        other: part`${{ count: count }} changed files in the way`,
       },
     )}`,
-    "local-commits": gt`local commits`,
+    "local-commits": gt`local commits in the way`,
     "other-branch": gt`on another branch`,
-    "no-upstream": gt`no upstream`,
-    "not-pulled": gt`not pulled`,
+    "no-upstream": gt`no upstream branch`,
+    // The time already says it.
+    "not-pulled": "",
   }[project.reason];
   return (
-    <div className={cn(ROW, "flex h-auto min-h-8 items-start py-1.5 sm:h-auto")}>
+    <ThreadDetailsControl
+      variant="ghost"
+      multiline
+      onClick={onOpen}
+      className="items-start pointer-coarse:min-h-11"
+    >
       <FolderGit2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon-muted" />
       <span className="flex min-w-0 flex-1 flex-col @xl/birds-eye:flex-row @xl/birds-eye:items-center @xl/birds-eye:gap-3">
         <span dir="auto" className={ROW_NAME}>
           {project.name}
         </span>
         <span className="flex min-w-0 gap-2 text-xs font-normal text-muted-foreground tabular-nums">
-          <span className="truncate">{reason}</span>
+          {reason ? <span className="truncate">{reason}</span> : null}
           <span className="shrink-0">{when}</span>
         </span>
       </span>
-    </div>
+    </ThreadDetailsControl>
   );
 }
 
@@ -158,7 +181,7 @@ function WorkLine({
   when: string;
   onOpen: () => void;
 }) {
-  const detail = "truncate empty:hidden";
+  const detail = "shrink-0 empty:hidden";
   return (
     <ThreadDetailsControl
       variant="ghost"
@@ -172,6 +195,11 @@ function WorkLine({
           {item.title}
         </span>
         <span className="flex min-w-0 gap-2 text-xs font-normal text-muted-foreground tabular-nums @xl/birds-eye:contents">
+          {item.chatTitle ? (
+            <span dir="auto" className="min-w-0 truncate @xl/birds-eye:max-w-48">
+              {item.chatTitle}
+            </span>
+          ) : null}
           <span className={detail}>{item.stage}</span>
           <span className={detail}>{item.pullRequest}</span>
           <span className={detail}>{when}</span>
@@ -207,6 +235,7 @@ export function BirdsEyeView({
   const chiefLostSince = useChiefLostSince();
   const connected = useAtomValue(environmentSummaries.connectedEnvironmentIdsAtom);
   const iconFor = useWorkspaceIcon();
+  const newThread = useNewThreadHandler();
   const shown = useBirdsEyeStore((state) => state.shown);
   const behind =
     Option.getOrNull(
@@ -343,7 +372,7 @@ export function BirdsEyeView({
       <WorkLine
         key={item.key}
         item={item}
-        icon={iconFor(item.environmentId)}
+        icon={iconFor(item.environmentId, MessageSquareIcon)}
         when={when(item)}
         onOpen={() => status.openWork(item.key)}
       />
@@ -376,7 +405,7 @@ export function BirdsEyeView({
   const quiet = (item: BirdsEyeWork) => gt`quiet ${{ time: quietFor(item.heardAt, now, locale) }}`;
   const { projects } = view.notMoving;
   const behindFor = (project: ChiefBehindProject) =>
-    gt`behind ${{ time: quietFor(project.since, now, locale) }}`;
+    gt`not updated for ${{ time: quietFor(project.since, now, locale) }}`;
   const notMoving = present({
     lines: [...still, ...projects],
     loading: view.notMoving.loading,
@@ -392,7 +421,15 @@ export function BirdsEyeView({
     >
       {capped("moreStill", gt`More not moving`, still, quiet)}
       {projects.map((project) => (
-        <BehindLine key={project.projectId} project={project} when={behindFor(project)} />
+        <BehindLine
+          key={project.projectId}
+          project={project}
+          when={behindFor(project)}
+          onOpen={() => {
+            onLeave();
+            void newThread(scopeProjectRef(environmentId, project.projectId));
+          }}
+        />
       ))}
     </BirdsEyeSection>
   ) : null;

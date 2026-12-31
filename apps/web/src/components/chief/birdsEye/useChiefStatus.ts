@@ -151,6 +151,7 @@ export function useChiefStatus(
         {
           key,
           title: requestNames.get(key) ?? plainWorkName((record ?? remote)?.title ?? ""),
+          chatTitle: requestNames.has(key) ? plainWorkName((record ?? remote)?.title ?? "") : "",
           state: stageLabel || gt`Running`,
           place,
           environmentId: threadEnvironmentId,
