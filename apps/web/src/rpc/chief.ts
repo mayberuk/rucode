@@ -65,6 +65,11 @@ export const changeChiefAnswer = createEnvironmentRpcCommand(connectionAtomRunti
   tag: WS_METHODS.chiefChangeAnswer,
 });
 
+export const changeChiefCopy = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:chief:change-copy",
+  tag: WS_METHODS.chiefChangeCopy,
+});
+
 export const snoozeChiefCard = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:chief:later",
   tag: WS_METHODS.chiefLater,

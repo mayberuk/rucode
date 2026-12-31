@@ -3,6 +3,8 @@ import {
   CommandId,
   EnvironmentId,
   IsoDateTime,
+  MessageId,
+  RunId,
   ThreadId,
   isNonBlank,
 } from "@t3tools/contracts/baseSchemas";
@@ -11,6 +13,8 @@ import {
   ChiefCard,
   ChiefCardAnswer,
   ChiefComingUp,
+  ChiefCopy,
+  ChiefCopyState,
   ChiefCreateInput,
   ChiefDetailRecord,
   ChiefDone,
@@ -157,6 +161,8 @@ const RecordKindSchema = Schema.Literals([
   "chief-detail",
   "chief-ride",
   "chief-notice",
+  "chief-copy",
+  "chief-copy-received",
   "question-reply",
   "question-source",
   "question-route",
@@ -237,6 +243,19 @@ const recordBodySchemas = {
   "chief-detail": ChiefDetailRecord,
   "chief-ride": ChiefRideRecord,
   "chief-notice": ChiefNotice,
+  /** On the server a message was typed on. Its status is a `ChiefCopyState`. */
+  "chief-copy": Schema.Struct({
+    chief: ChiefCopy.fields.chief,
+    runId: RunId,
+    notes: Schema.NullOr(Schema.String),
+  }),
+  /** On Chief's server, by the copy's message id. Its status is "open" or "closed". */
+  "chief-copy-received": Schema.Struct({
+    from: EnvironmentId,
+    messageId: MessageId,
+    /** The last state the sending server took. */
+    told: ChiefCopyState,
+  }),
   "chief-delivery": Schema.Struct({
     text: Schema.String,
     by: Schema.optionalKey(ChiefCardAnswer.fields.by),

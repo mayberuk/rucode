@@ -5,6 +5,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import { EnvironmentHttpApi } from "@t3tools/contracts/environmentHttp";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -58,6 +59,42 @@ export const descriptorOf = (
     ...capabilities,
   },
 });
+
+export const layerFixedPeerLink = (
+  box: ExecutionEnvironmentDescriptor,
+  overrides: Partial<PeerLinks.PeerLinks["Service"]> = {},
+) =>
+  Layer.succeed(
+    PeerLinks.PeerLinks,
+    PeerLinks.PeerLinks.of({
+      link: () => Effect.die("unused"),
+      linkUnlessLinked: () => Effect.die("unused"),
+      list: Effect.succeed([]),
+      names: Effect.succeed([]),
+      get: () => Effect.succeedNone,
+      unlink: () => Effect.die("unused"),
+      resolve: () =>
+        Effect.succeed({
+          link: {
+            environmentId: box.environmentId,
+            label: box.label,
+            urls: ["https://peer.example"],
+            access: "auto",
+            linkedAt: DateTime.makeUnsafe(0),
+            expiresAt: DateTime.makeUnsafe(1),
+            lastReachedAt: null,
+            lastError: null,
+          },
+          url: "https://peer.example",
+          token: "fixture",
+          capabilities: box.capabilities,
+        }),
+      recordOutcome: () => Effect.void,
+      recordExpiry: () => Effect.void,
+      inspect: () => Effect.succeed({ label: box.label, savedLogin: true, lastRefusal: null }),
+      ...overrides,
+    }),
+  );
 
 /** An environment's own sessions and pairing links, on a database and secret store of its own. */
 export const layerEnvironmentAuth = (prefix: string) =>

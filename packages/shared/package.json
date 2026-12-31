@@ -270,7 +270,8 @@
     "./chief/answerMatch": "./src/chief/answerMatch.ts",
     "./chief/cardTimes": "./src/chief/cardTimes.ts",
     "./chief/budget": "./src/chief/budget.ts",
-    "./chief/mail": "./src/chief/mail.ts"
+    "./chief/mail": "./src/chief/mail.ts",
+    "./chief/copy": "./src/chief/copy.ts"
   },
   "dependencies": {
     "@lezer/markdown": "1.8.3",

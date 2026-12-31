@@ -10,6 +10,7 @@ import {
 import { NonNegativeInt, TrimmedNonEmptyString } from "../baseSchemas.ts";
 import { CoordinatorError } from "../coordinator/entities.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "../providerInstance.ts";
+import { ChiefChangeCopyInput, ChiefCopy } from "./copy.ts";
 import {
   ChiefCard,
   ChiefCardAnswer,
@@ -38,6 +39,7 @@ export const CHIEF_WS_METHODS = {
   chiefRemember: "chief.remember",
   chiefForget: "chief.forget",
   chiefReadMail: "chief.readMail",
+  chiefChangeCopy: "chief.changeCopy",
   chiefPushKey: "chief.pushKey",
   chiefPushSubscribe: "chief.pushSubscribe",
   chiefPushUnsubscribe: "chief.pushUnsubscribe",
@@ -61,6 +63,7 @@ export const CHIEF_RPC_SCOPES = {
   [CHIEF_WS_METHODS.chiefRemember]: AuthOrchestrationOperateScope,
   [CHIEF_WS_METHODS.chiefForget]: AuthOrchestrationOperateScope,
   [CHIEF_WS_METHODS.chiefReadMail]: AuthOrchestrationReadScope,
+  [CHIEF_WS_METHODS.chiefChangeCopy]: AuthOrchestrationOperateScope,
   [CHIEF_WS_METHODS.chiefPushKey]: AuthOrchestrationReadScope,
   [CHIEF_WS_METHODS.chiefPushSubscribe]: AuthOrchestrationOperateScope,
   [CHIEF_WS_METHODS.chiefPushUnsubscribe]: AuthOrchestrationOperateScope,
@@ -222,6 +225,11 @@ export const ChiefRpcs = [
   Rpc.make(CHIEF_WS_METHODS.chiefReadMail, {
     payload: ChiefReadMailInput,
     success: ChiefReadMailResult,
+    error,
+  }),
+  Rpc.make(CHIEF_WS_METHODS.chiefChangeCopy, {
+    payload: ChiefChangeCopyInput,
+    success: ChiefCopy,
     error,
   }),
   Rpc.make(CHIEF_WS_METHODS.chiefPushKey, {

@@ -5,7 +5,7 @@ import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/model
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { MessagesSquareIcon } from "lucide-react";
+import { ConciergeBellIcon, MessagesSquareIcon } from "lucide-react";
 import { useGT } from "gt-react";
 
 import { useClientSettings } from "~/hooks/useSettings";
@@ -30,7 +30,7 @@ const selectShellProjectId = (shell: EnvironmentThreadShell | null) =>
   shell === null ? null : shell.projectId;
 
 export function ThreadContextChip(props: {
-  record: Pick<ThreadContextRecord, "environmentId" | "threadId" | "title">;
+  record: Pick<ThreadContextRecord, "environmentId" | "threadId" | "title" | "sendCopy">;
   projectId?: ProjectId | null;
   copyMarkdown?: string;
   unreadable?: boolean;
@@ -54,7 +54,8 @@ export function ThreadContextChip(props: {
   const project = useProject(projectId ? scopeProjectRef(environmentId, projectId) : null);
   const groupingSettings = useClientSettings(selectProjectGroupingSettings);
   const iconFallbacks = useProjectIconFallbacks(project, groupingSettings);
-  const title = shellTitle || metadata?.title.trim() || props.record.title;
+  const tagsChief = props.record.sendCopy === true;
+  const title = tagsChief ? gt`Chief` : shellTitle || metadata?.title.trim() || props.record.title;
   const navigate = useNavigate();
   const view = useOwnerWindow();
   return (
@@ -84,11 +85,13 @@ export function ThreadContextChip(props: {
                 draggable={false}
               />
             }
-            aria-label={gt`Thread, ${{ title }}`}
+            aria-label={tagsChief ? gt`Chief gets a copy` : gt`Thread, ${{ title }}`}
             data-markdown-copy={props.copyMarkdown}
             className="no-underline"
           >
-            {project ? (
+            {tagsChief ? (
+              <ConciergeBellIcon />
+            ) : project ? (
               <ProjectFavicon
                 project={project}
                 fallbackProjects={iconFallbacks}

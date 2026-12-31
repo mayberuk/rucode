@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { CHIEF_SNAPSHOT_COPY_LIMIT, ChiefCopy } from "./copy.ts";
 import {
   EnvironmentId,
   IsoDateTime,
@@ -221,6 +222,10 @@ export const ChiefSnapshot = Schema.Struct({
   rides: Schema.optionalKey(Schema.Array(ChiefRide).check(Schema.isMaxLength(CHIEF_RIDE_LIMIT))),
   /** The open request each linked chat works on. */
   requests: Schema.optionalKey(Schema.Array(ChiefRequest).check(Schema.isMaxLength(500))),
+  /** Messages typed in this server's chats that tagged Chief, without those Chief answered. */
+  copies: Schema.optionalKey(
+    Schema.Array(ChiefCopy).check(Schema.isMaxLength(CHIEF_SNAPSHOT_COPY_LIMIT)),
+  ),
   cards: Schema.Array(ChiefCard).check(Schema.isMaxLength(100)),
   comingUp: Schema.Array(ChiefComingUp).check(Schema.isMaxLength(100)),
   done: Schema.Array(ChiefDone).check(Schema.isMaxLength(100)),

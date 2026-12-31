@@ -12,6 +12,7 @@ import { ServerEnvironmentIdentity } from "../environment/ServerEnvironment.ts";
 import { ThreadManagementService } from "../orchestration-v2/ThreadManagementService.ts";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 import * as Events from "../persistence/OrchestrationEventStore.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import * as Cards from "./ChiefCards.ts";
 import * as ChiefLive from "./ChiefLive.ts";
 import * as ChiefTurn from "./ChiefTurn.ts";
@@ -45,6 +46,7 @@ for (const route of ["direct", "tell"] as const) {
         Layer.provideMerge(
           Layer.mergeAll(
             Directory.layer,
+            DocumentText.layer,
             Events.layer,
             ChiefTurn.toolGateLayer,
             Layer.succeed(ServerEnvironmentIdentity, { getEnvironmentId: Effect.succeed(desk) }),

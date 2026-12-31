@@ -23,7 +23,13 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import * as PeerMcpClient from "./PeerMcpClient.ts";
-import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
+import {
+  descriptorOf,
+  layerLinkingEnvironment,
+  linkTo,
+  servePeer,
+  layerFixedPeerLink,
+} from "./PeerLinks.testkit.ts";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Logger from "effect/Logger";
 
@@ -49,42 +55,6 @@ const layerHere = Layer.succeed(
     getDescriptor: Effect.succeed(hereDescriptor),
   }),
 );
-
-const layerFixedPeerLink = (
-  box: ReturnType<typeof descriptorOf>,
-  overrides: Partial<PeerLinks.PeerLinks["Service"]> = {},
-) =>
-  Layer.succeed(
-    PeerLinks.PeerLinks,
-    PeerLinks.PeerLinks.of({
-      link: () => Effect.die("unused"),
-      linkUnlessLinked: () => Effect.die("unused"),
-      list: Effect.succeed([]),
-      names: Effect.succeed([]),
-      get: () => Effect.succeedNone,
-      unlink: () => Effect.die("unused"),
-      resolve: () =>
-        Effect.succeed({
-          link: {
-            environmentId: box.environmentId,
-            label: box.label,
-            urls: ["https://peer.example"],
-            access: "auto",
-            linkedAt: DateTime.makeUnsafe(0),
-            expiresAt: DateTime.makeUnsafe(1),
-            lastReachedAt: null,
-            lastError: null,
-          },
-          url: "https://peer.example",
-          token: "fixture",
-          capabilities: box.capabilities,
-        }),
-      recordOutcome: () => Effect.void,
-      recordExpiry: () => Effect.void,
-      inspect: () => Effect.succeed({ label: box.label, savedLogin: true, lastRefusal: null }),
-      ...overrides,
-    }),
-  );
 
 /** A client whose linked peer is at a remote address, answered by `http`. */
 const clientThrough = Effect.fn(function* (

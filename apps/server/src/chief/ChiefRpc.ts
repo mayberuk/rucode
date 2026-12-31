@@ -30,6 +30,7 @@ import * as PlanCheck from "../planCheck/PlanCheck.ts";
 import * as Plan from "../planCheck/service.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import * as ChiefCards from "./ChiefCards.ts";
+import * as ChiefCopies from "./ChiefCopies.ts";
 import * as ChiefNotify from "./ChiefNotify.ts";
 import * as ChiefService from "./ChiefService.ts";
 import * as ChiefSettings from "./ChiefSettings.ts";
@@ -45,6 +46,10 @@ export const makeHandlers = Effect.gen(function* () {
   const cards = Option.getOrElse(
     yield* Effect.serviceOption(Services.ChiefCards),
     () => ChiefCards.unavailable,
+  );
+  const copies = Option.getOrElse(
+    yield* Effect.serviceOption(Services.ChiefCopies),
+    () => ChiefCopies.unavailable,
   );
   const settings = Option.getOrElse(
     yield* Effect.serviceOption(Services.ChiefSettings),
@@ -136,6 +141,7 @@ export const makeHandlers = Effect.gen(function* () {
       (records?.memories.forget(memoryId) ?? Services.notAvailable()).pipe(Effect.as({})),
     [WS_METHODS.chiefReadMail]: (input: ChiefReadMailInput) =>
       records?.mail.read(input) ?? Services.notAvailable(),
+    [WS_METHODS.chiefChangeCopy]: copies.change,
     [WS_METHODS.chiefPushKey]: () => notify.publicKey,
     [WS_METHODS.chiefPushSubscribe]: (input: ChiefPushSubscribeInput) =>
       notify.subscribe(input).pipe(Effect.as({})),

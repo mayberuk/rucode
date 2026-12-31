@@ -208,6 +208,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.chiefRemember]: "chief",
   [WS_METHODS.chiefForget]: "chief",
   [WS_METHODS.chiefReadMail]: "chief",
+  [WS_METHODS.chiefChangeCopy]: "chief",
   [WS_METHODS.chiefPushKey]: "chief",
   [WS_METHODS.chiefPushSubscribe]: "chief",
   [WS_METHODS.chiefPushUnsubscribe]: "chief",
