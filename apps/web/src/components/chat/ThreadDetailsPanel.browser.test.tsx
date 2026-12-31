@@ -882,15 +882,15 @@ it("shows the limits of the account picked or pinned in a new chat", async () =>
     expect.element(usageTrigger().getByText(text, { exact: true })).toBeVisible();
   await shows("58% left");
 
-  act(() =>
+  await act(() =>
     store.setDraftAccountChoice(draftId, { choice: { _tag: "picked", accountKey: spareKey } }),
   );
   await shows("30% left");
 
-  act(() => store.setDraftAccountChoice(draftId, { choice: { _tag: "automatic" } }));
+  await act(() => store.setDraftAccountChoice(draftId, { choice: { _tag: "automatic" } }));
   await shows("58% left");
 
-  act(() =>
+  await act(() =>
     store.setDraftAccountChoice(draftId, { choice: { _tag: "pinned", accountKey: spareKey } }),
   );
   await shows("30% left");
