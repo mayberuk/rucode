@@ -500,25 +500,23 @@ describe("pacing a batch to the cache window", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect(
-    "a passed wait starts no wake and joins the next one",
-    () =>
-      Effect.gen(function* () {
-        const { scheduler, rig } = yield* begin;
-        const passed: WakeItem = {
-          ...deadline,
-          fact: { kind: "wait-end", text: "its wait passed" },
-        };
-        yield* scheduler.enqueue(passed, false);
-        yield* TestClock.adjust("2 hours");
-        assert.strictEqual(yield* scheduler.nextBatchAt, null);
-        assert.strictEqual(yield* Queue.size(rig.attempts), 0);
+  it.effect("a passed wait starts no wake and joins the next one", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      const passed: WakeItem = {
+        ...deadline,
+        fact: { kind: "wait-end", text: "its wait passed" },
+      };
+      yield* scheduler.enqueue(passed, false);
+      yield* TestClock.adjust("2 hours");
+      assert.strictEqual(yield* scheduler.nextBatchAt, null);
+      assert.strictEqual(yield* Queue.size(rig.attempts), 0);
 
-        yield* scheduler.enqueue(deadline, true);
-        yield* TestClock.adjust("5 seconds");
-        assert.include((yield* Queue.take(rig.attempts)).text, "its wait passed");
-        assert.deepStrictEqual(yield* scheduler.pending, []);
-      }).pipe(Effect.provide(testLayer)),
+      yield* scheduler.enqueue(deadline, true);
+      yield* TestClock.adjust("5 seconds");
+      assert.include((yield* Queue.take(rig.attempts)).text, "its wait passed");
+      assert.deepStrictEqual(yield* scheduler.pending, []);
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("two fires of one rule on one thread wait as one item and go out with a count", () =>

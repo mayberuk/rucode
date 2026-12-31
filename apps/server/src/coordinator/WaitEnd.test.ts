@@ -14,6 +14,7 @@ import {
   ProviderThreadId,
   RunId,
   ThreadId,
+  type ThreadPullRequestWatch,
 } from "@t3tools/contracts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { assert, it } from "@effect/vitest";
@@ -541,6 +542,31 @@ it.effect("news on a pull request gives its watch a new end time, its own wake d
       const overdue = Effect.map(shell, (seen) =>
         seen?.pendingBackgroundTasks?.map((task) => task.overdue === true),
       );
+      /** What the watch sends when it wakes the chat itself. */
+      const news = Effect.fnUntraced(function* (
+        text: string,
+        changed: Partial<ThreadPullRequestWatch>,
+      ) {
+        const watch = (yield* shell)?.pullRequests?.[0]?.watch;
+        assert.isDefined(watch);
+        if (watch === undefined) return;
+        yield* orchestrator.dispatch({
+          type: "thread.pull-request-watch.sync",
+          commandId: CommandId.make(`command:${text}`),
+          threadId: worker,
+          ...key,
+          startedAt: watch.startedAt,
+          watch: { ...watch, ...changed },
+          wake: {
+            messageId: MessageId.make(`message:${text}`),
+            text,
+            includesRemarks: true,
+            notification: { source: { kind: "monitor" }, outcome: "updated", summary: text },
+          },
+        });
+      });
+      const later = (hours: number) =>
+        TestClock.adjust(`${hours} hours`).pipe(Effect.andThen(sweep), Effect.andThen(wakes));
       yield* listTasks([]);
       yield* orchestrator.dispatch({
         type: "thread.pull-request.watch",
@@ -550,46 +576,31 @@ it.effect("news on a pull request gives its watch a new end time, its own wake d
         watching: true,
         link: { url: "https://github.com/acme/app/pull/7", source: "agent" },
       });
+      yield* endTurn("I wait for the checks.");
+      assert.deepStrictEqual(yield* later(1), []);
+      yield* news("Checks have not moved for an hour.", {
+        checksPending: false,
+        quietChecks: { checks: ["build"], since: START, told: true },
+      });
       yield* endTurn("I wait for the review.");
       yield* sweep;
-      yield* TestClock.adjust("24 hours");
-      yield* sweep;
-      assert.strictEqual((yield* wakes).length, 1);
+      assert.strictEqual((yield* later(23)).length, 1);
+      const quiet = yield* later(1);
+      assert.strictEqual(quiet.length, 2);
+      assert.include(quiet.at(-1), "no news for 24 h");
       yield* endTurn("Still no review.");
       yield* sweep;
       assert.deepStrictEqual(yield* overdue, [true]);
 
-      yield* TestClock.adjust("1 hour");
-      const watch = (yield* shell)?.pullRequests?.[0]?.watch;
-      assert.isDefined(watch);
-      if (watch === undefined) return;
-      yield* orchestrator.dispatch({
-        type: "thread.pull-request-watch.sync",
-        commandId: CommandId.make("command:news"),
-        threadId: worker,
-        ...key,
-        startedAt: watch.startedAt,
-        watch: { ...watch, wakes: 1 },
-        wake: {
-          messageId: MessageId.make("message:news"),
-          text: "A reviewer commented.",
-          includesRemarks: true,
-          notification: {
-            source: { kind: "monitor" },
-            outcome: "updated",
-            summary: "A reviewer commented",
-          },
-        },
-      });
+      yield* later(1);
+      yield* news("A reviewer commented.", { wakes: 1 });
       yield* endTurn("Pushed. I wait for another review.");
       assert.deepStrictEqual(yield* overdue, [false]);
       yield* sweep;
-      yield* TestClock.adjust("23 hours");
-      yield* sweep;
-      assert.strictEqual((yield* wakes).length, 2);
-      yield* TestClock.adjust("1 hour");
-      yield* sweep;
-      assert.include((yield* wakes).at(-1), "no news for 24 h");
+      assert.strictEqual((yield* later(23)).length, 3);
+      const again = yield* later(1);
+      assert.strictEqual(again.length, 4);
+      assert.include(again.at(-1), "no news for 24 h");
     }),
   ),
 );
