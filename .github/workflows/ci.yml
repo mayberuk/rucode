@@ -608,7 +608,7 @@ jobs:
 
       - name: Detect client wire benchmark report
         id: client_wire_benchmark
-        if: always() && matrix.suite == 'packages'
+        if: always() && matrix.group == 'packages'
         run: |
           if test -f "${{ runner.temp }}/client-wire-benchmark.json"; then
             echo "present=true" >> "$GITHUB_OUTPUT"
