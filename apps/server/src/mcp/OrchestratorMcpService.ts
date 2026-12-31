@@ -3688,7 +3688,7 @@ const make = Effect.gen(function* () {
             );
           }
         }
-        const upsertInput: ScheduledTaskUpsertInput = {
+        const upsertInput: ScheduledTaskService.ScheduledTaskSaveInput = {
           id: existing.id,
           requireExisting: true,
           title: firstLineTitle(input.title) ?? existing.title,
@@ -3719,7 +3719,9 @@ const make = Effect.gen(function* () {
           creationSource: existing.creationSource,
           editedFrom: editor,
           ...check,
-          ...(input.checkMode === undefined ? {} : { checkMode: input.checkMode }),
+          ...(input.checkMode === undefined
+            ? {}
+            : { checkMode: input.checkMode, expectedGateScript: existing.gateScript }),
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)

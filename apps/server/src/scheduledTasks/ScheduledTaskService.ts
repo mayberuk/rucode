@@ -332,6 +332,10 @@ interface WebhookDeliveryRow extends WebhookDeliverySummaryRow {
   readonly rendered_prompt: string | null;
 }
 
+export type ScheduledTaskSaveInput = ScheduledTaskUpsertInput & {
+  readonly expectedGateScript?: string | undefined;
+};
+
 export class ScheduledTaskService extends Context.Service<
   ScheduledTaskService,
   {
@@ -343,7 +347,7 @@ export class ScheduledTaskService extends Context.Service<
     ) => Effect.Effect<ScheduledTask | null, ScheduledTaskError>;
     readonly subscribeList: () => Stream.Stream<ScheduledTaskListResult, ScheduledTaskError>;
     readonly upsert: (
-      input: ScheduledTaskUpsertInput,
+      input: ScheduledTaskSaveInput,
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
     readonly setEnabled: (
       input: ScheduledTaskSetEnabledInput,
@@ -2567,7 +2571,7 @@ export const layer = Layer.effect(
 
     const saveTaskInTx = Effect.fnUntraced(function* (
       id: ScheduledTaskId,
-      input: ScheduledTaskUpsertInput,
+      input: ScheduledTaskSaveInput,
       initial: ScheduledTask | null,
       origin: WebhookOrigin,
     ) {
@@ -2575,6 +2579,17 @@ export const layer = Layer.effect(
       const existingTask = yield* findTask(id, origin);
       if (input.requireExisting === true && existingTask === null) {
         return yield* taskError("Schedule task not found.", { taskId: id });
+      }
+      if (
+        input.expectedGateScript !== undefined &&
+        existingTask?.gateScript !== input.expectedGateScript
+      ) {
+        return yield* taskError(
+          "The check script changed before saving. Review it and try again.",
+          {
+            taskId: id,
+          },
+        );
       }
       // Preserve a concurrent toggle or departure disable on an unrelated edit.
       const enabled =
