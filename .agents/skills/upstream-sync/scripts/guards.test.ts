@@ -368,6 +368,23 @@ describe("evaluateGuards", () => {
     expect(evaluate(PLAIN, PLAIN + "item.skipped(); item.onlyWhen();")).toEqual([]);
   });
 
+  it("accepts a new case with its own condition, but not a skipped group, new case or existing case", () => {
+    const newCase = 'it.effect.skipIf(!posixHost)("reads the owner", () => {});\n';
+    expect(evaluate(PLAIN, PLAIN + newCase)).toEqual([]);
+    const flagged = [
+      {
+        guard: GUARD,
+        problem: "newly-skipped",
+        detail: "file has more skip-family tokens (0 → 1)",
+      },
+    ];
+    expect(evaluate(PLAIN, `describe.skip("group", () => {\n${PLAIN}});\n`)).toEqual(flagged);
+    expect(evaluate(PLAIN, PLAIN + newCase.replace("skipIf(!posixHost)", "skip"))).toEqual(flagged);
+    expect(
+      evaluate(PLAIN + OTHER_CASE, PLAIN + OTHER_CASE.replace("test", "test.skip") + newCase),
+    ).toEqual(flagged);
+  });
+
   it("counts member tokens with intervening whitespace and ignores quoted or commented examples", () => {
     const examples = 'const example = "test.only";\n// it.skip\n';
     expect(evaluate(PLAIN, PLAIN + examples)).toEqual([]);
