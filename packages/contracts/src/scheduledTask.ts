@@ -249,6 +249,9 @@ export type ScheduledTaskRunStatus = typeof ScheduledTaskRunStatus.Type;
 export const ScheduledTaskSendMode = Schema.Literals(["queue", "auto"]);
 export type ScheduledTaskSendMode = typeof ScheduledTaskSendMode.Type;
 
+export const ScheduledTaskCheckMode = Schema.Literals(["compare", "decide"]);
+export type ScheduledTaskCheckMode = typeof ScheduledTaskCheckMode.Type;
+
 export const ScheduledTaskWebhookEndpoint = Schema.Struct({
   path: TrimmedNonEmptyString,
   url: Schema.NullOr(TrimmedNonEmptyString),
@@ -309,8 +312,9 @@ export const ScheduledTask = Schema.Struct({
   /** The last run was sent and its turn has not ended, so its status is not final yet. */
   lastRunInProgress: Schema.optional(Schema.Boolean),
   runCount: Schema.Int.check(Schema.isGreaterThanOrEqualTo(0)),
-  /** Shell command run before each scheduled run; the run starts only if it exits 0. */
+  /** Shell command run before each timed run. Without checkMode, exit 0 starts the task. */
   gateScript: Schema.optional(TrimmedNonEmptyString),
+  checkMode: Schema.optional(ScheduledTaskCheckMode),
   /** A `gateScript` set by an agent: an exit other than 0 or 1 starts the run and reports it. */
   gateReportsBroken: Schema.optional(Schema.Literal(true)),
   webhook: Schema.optional(ScheduledTaskWebhookEndpoint),
@@ -366,6 +370,7 @@ export const ScheduledTaskUpsertInput = Schema.Struct({
   interactionMode: ProviderInteractionMode,
   /** Omitted: keep the stored command, or none for a new task. Null clears it. */
   gateScript: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  checkMode: Schema.optional(ScheduledTaskCheckMode),
   /** Omitted: keep the stored meaning while the command stays the same. */
   gateReportsBroken: Schema.optional(Schema.Boolean),
   createdBy: Schema.optional(OrchestrationV2Actor),

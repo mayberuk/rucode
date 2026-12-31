@@ -410,6 +410,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     // A fresh-session or new-thread task always queues; the stored mode returns with `continue`.
     sendMode: scheduledTaskEffectiveSendMode(task),
     ...(task.gateScript === undefined ? {} : { checkScript: task.gateScript }),
+    ...(task.checkMode === undefined ? {} : { checkMode: task.checkMode }),
     schedule: task.schedule,
     nextRunAt: task.nextRunAt,
     lastRunStatus:
@@ -3568,6 +3569,7 @@ const make = Effect.gen(function* () {
         editedFrom: promptEditor(scope),
         ...(commandId === undefined ? {} : { commandId }),
         ...(yield* agentCheck(parent, limits, input.checkScript)),
+        ...(input.checkMode === undefined ? {} : { checkMode: input.checkMode }),
       };
       // A replayed key rewrites the task it created, which its user may since have raised or
       // rebound: that is an edit of the task as it now stands.
@@ -3659,8 +3661,12 @@ const make = Effect.gen(function* () {
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
         const editor = promptEditor(scope);
-        const check = yield* agentCheck(parent, limits, input.checkScript);
-        if (typeof input.checkScript === "string") {
+        const script =
+          input.checkMode !== undefined && input.checkScript === undefined
+            ? existing.gateScript
+            : input.checkScript;
+        const check = yield* agentCheck(parent, limits, script);
+        if (typeof script === "string") {
           const modes = yield* scheduledTaskRunModes({ ...existing, threadId });
           if (modes.some((mode) => mode.runtimeMode !== "full-access")) {
             return yield* failure(
@@ -3700,6 +3706,7 @@ const make = Effect.gen(function* () {
           creationSource: existing.creationSource,
           editedFrom: editor,
           ...check,
+          ...(input.checkMode === undefined ? {} : { checkMode: input.checkMode }),
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)

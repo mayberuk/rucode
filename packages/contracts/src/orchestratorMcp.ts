@@ -25,6 +25,7 @@ import {
 } from "./baseSchemas.ts";
 import {
   ScheduledTask,
+  ScheduledTaskCheckMode,
   ScheduledTaskRunStatus,
   ScheduledTaskSchedule,
   ScheduledTaskUpsertSchedule,
@@ -1261,7 +1262,13 @@ export const OrchestratorMcpScheduleTaskInput = Schema.Struct({
   checkScript: Schema.optional(
     Schema.NullOr(TrimmedNonEmptyString).annotate({
       description:
-        "Shell command run before each timed run: exit 0 runs the task, 1 skips it (a once task then ends); other codes or over 60 s run it and report the check broken, so crashes must not exit 1. Full-access chats only. null removes it.",
+        "Shell command run before each timed run. Without checkMode, exit 0 runs the task, 1 skips it (a once task then ends), and other codes or over 60 s run it and report the check broken, so crashes must not exit 1. Full-access chats only. null removes it.",
+    }),
+  ),
+  checkMode: Schema.optional(
+    ScheduledTaskCheckMode.annotate({
+      description:
+        "For an hourly watcher script only: compare records JSON-lines findings and runs the task. decide can skip when there are no new findings, and requires the Watcher setting to be On. Broken output runs the full check.",
     }),
   ),
   clientRequestId: Schema.optional(OrchestratorMcpClientRequestId),
@@ -1290,6 +1297,7 @@ export const OrchestratorMcpScheduledTask = Schema.Struct({
   freshSession: Schema.Boolean,
   sendMode: ScheduledTask.fields.sendMode,
   checkScript: ScheduledTask.fields.gateScript,
+  checkMode: ScheduledTask.fields.checkMode,
   schedule: ScheduledTaskSchedule,
   nextRunAt: Schema.NullOr(IsoDateTime),
   lastRunStatus: ScheduledTaskRunStatus,
@@ -1337,6 +1345,7 @@ export const OrchestratorMcpUpdateScheduledTaskInput = Schema.Struct({
   freshSession: Schema.optional(Schema.Boolean),
   sendMode: OrchestratorMcpScheduleTaskInput.fields.sendMode,
   checkScript: OrchestratorMcpScheduleTaskInput.fields.checkScript,
+  checkMode: OrchestratorMcpScheduleTaskInput.fields.checkMode,
 });
 export type OrchestratorMcpUpdateScheduledTaskInput =
   typeof OrchestratorMcpUpdateScheduledTaskInput.Type;

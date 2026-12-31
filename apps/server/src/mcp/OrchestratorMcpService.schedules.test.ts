@@ -127,7 +127,18 @@ it.effect("only a full-access chat can give a scheduled task a check", () =>
     yield* schedules.upsert({ ...saved!, runtimeMode: "full-access" });
     expect(yield* set(full, "exit 1")).toBe(true);
     expect(yield* check).toEqual({ script: "exit 1", reportsBroken: true });
+    const attachWatcher = (scope: McpInvocationScope) =>
+      mcp.updateScheduledTask(scope, {
+        scheduledTaskId: id,
+        checkMode: "compare",
+        checkScript: "hourly-check",
+      });
+    expect(Result.isFailure(yield* Effect.result(attachWatcher(supervised)))).toBe(true);
+    const watcher = yield* attachWatcher(full);
+    expect(watcher).toMatchObject({ checkScript: "hourly-check", checkMode: "compare" });
+    expect((yield* schedules.list()).tasks[0]?.checkMode).toBe("compare");
     expect(yield* set(full, null)).toBe(true);
+    expect((yield* schedules.list()).tasks[0]?.checkMode).toBeUndefined();
     expect(yield* check).toEqual({ script: undefined, reportsBroken: undefined });
   }).pipe(Effect.provide(layerCore)),
 );

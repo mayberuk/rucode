@@ -144,6 +144,7 @@ const handlers = {
         bindToCurrentThread,
         sendMode,
         checkScript,
+        checkMode,
       }) =>
         Effect.gen(function* () {
           if (scheduledTaskId === undefined) return yield* Effect.die("unreachable");
@@ -159,6 +160,7 @@ const handlers = {
             bindToCurrentThread,
             sendMode,
             checkScript,
+            checkMode,
           });
         }),
     ),

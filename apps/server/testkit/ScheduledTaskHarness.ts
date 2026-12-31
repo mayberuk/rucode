@@ -389,6 +389,7 @@ function makeScheduledTaskDepsLayer(options: ScheduledTaskDepsOptions = {}) {
 
   const base = Layer.mergeAll(
     layerDatabase,
+    layerServerSettings,
     layerScheduler,
     layerThreadLaunch,
     layerThreadManagement,

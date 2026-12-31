@@ -180,6 +180,8 @@
       "locked": true
     },
     "usagePriceOverrides": { "value": {}, "locked": true },
+    "watcherCheckMode": { "value": "off", "locked": true },
+    "watcherEnabled": { "value": false, "locked": true },
     "workflowSkippedRunsKept": { "value": 500, "locked": true },
     "workflowsEnabled": { "value": false, "locked": true },
     "worktreeCleanup": { "value": { "mode": "off" }, "locked": true },

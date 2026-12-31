@@ -217,6 +217,7 @@ const RECOVERY_KINDS = Object.keys(
 ) as ReadonlyArray<ProjectionStore.ProjectionRecoveryKind>;
 
 const CLEARED_TABLES: ReadonlyArray<string> = [
+  "scheduled_task_checks",
   "scheduled_tasks",
   "orchestration_v2_effect_outbox",
   "orchestration_v2_thread_launch_workflows",
