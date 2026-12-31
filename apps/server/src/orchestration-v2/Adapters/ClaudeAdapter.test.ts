@@ -153,8 +153,6 @@ import { ToolSearchToolkit } from "../../mcp/toolkits/toolSearch/tools.ts";
 import * as AdoptedBackgroundWork from "../AdoptedBackgroundWork.ts";
 import { ProviderSessionBackgroundWorkRef } from "../ProviderSessionManager.ts";
 
-
-
 const claudeNativeSwitch = vi.hoisted(() => ({ value: false }));
 
 vi.mock("@t3tools/shared/accountSwitching", async (importOriginal) => ({
@@ -5109,26 +5107,18 @@ describe("ClaudeAdapter attachments, native fork & background compaction", () =>
         // Moving to the copy would end the agent's dev server with process 0.
         serverListening = true;
         const closesBefore = h.claude.closeCount();
-<<<<<<< ours
         assert.isFalse(yield* canApply);
-||||||| base
-=======
         assert.isTrue(yield* h.runtime.preparedCompactionBlocked!(h.providerThread));
->>>>>>> theirs
         assert.isNull(yield* h.runtime.applyPreparedCompaction!(applyInput));
         assert.equal(h.claude.closeCount(), closesBefore);
         serverListening = false;
-<<<<<<< ours
         assert.isTrue(yield* canApply);
-||||||| base
-=======
         // It starts no wake, so it stays buffered and must not hold the copy back.
         yield* h.claude.emitAndWait(
           F.rateLimit({ status: "allowed", rateLimitType: "five_hour", resetsAt: 1_790_298_600 }),
           0,
         );
         assert.isFalse(yield* h.runtime.preparedCompactionBlocked!(h.providerThread));
->>>>>>> theirs
         const applied = yield* h.runtime.applyPreparedCompaction!(applyInput);
         assert.equal(applied?.nativeThreadRef?.nativeId, prepared.nativeThreadId);
         const retained = applied?.nativeMetadata?.claudeAttachmentBudget;
@@ -7847,7 +7837,6 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
       }),
   );
 
-<<<<<<< ours
   it.effect("delivers identical kept Chief notices on successive turns", () =>
     Effect.gen(function* () {
       const h = yield* makeClaudeHarness({ modelSelection: CLAUDE_TEST_RESTART_MODEL_SELECTION });
@@ -7866,8 +7855,8 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
         yield* h.finishTurn();
       }
     }).pipe(Effect.provide(layerAdapterTest)),
-||||||| base
-=======
+  );
+
   // regression: #65708
   it.effect("does not report a startup failure for an MCP server removed during the turn", () =>
     Effect.gen(function* () {
@@ -7899,7 +7888,6 @@ describe("ClaudeAdapter MCP apps, startup status & elicitations", () => {
         ["kept"],
       );
     }).pipe(Effect.provide(Layer.merge(layerAdapterTest, ServerSettings.layerTest()))),
->>>>>>> theirs
   );
 
   // regression: #38284 #38541 MCP app model context rides on turns/steers once and resends after compaction
@@ -11257,12 +11245,13 @@ describe("ClaudeAdapter rollback", () => {
   );
 
   it.effect.each([
-<<<<<<< ours
-    { withOutput: true, expectedHeadAfterInterrupt: undefined },
-    { withOutput: false, expectedHeadAfterInterrupt: "00000000-0000-4000-8000-000000025510" },
-  ])(
-    "interrupted turn after rollback (withOutput=$withOutput) updates resumeSessionAt",
-    ({ withOutput, expectedHeadAfterInterrupt }) =>
+    { progress: "none", expectedHeadAfterInterrupt: "00000000-0000-4000-8000-000000025510" },
+    { progress: "stream_start", expectedHeadAfterInterrupt: undefined },
+    { progress: "assistant", expectedHeadAfterInterrupt: undefined },
+    { progress: "compact_boundary", expectedHeadAfterInterrupt: undefined },
+  ] as const)(
+    "interrupted turn after rollback (progress=$progress) updates resumeSessionAt",
+    ({ progress, expectedHeadAfterInterrupt }) =>
       Effect.gen(function* () {
         const h = yield* makeClaudeHarness();
         const pinnedHead = "00000000-0000-4000-8000-000000025510";
@@ -11280,8 +11269,43 @@ describe("ClaudeAdapter rollback", () => {
           nativeThreadHasTurns: true,
         });
         assert.equal(h.claude.latestOptions()?.resumeSessionAt, pinnedHead);
-        if (withOutput) {
-          yield* h.claude.emitAndWait(F.assistantText("Noted. Running sleep."));
+        if (progress === "stream_start") {
+          yield* h.claude.emitAndWait(
+            F.streamDelta({
+              type: "message_start",
+              message: {
+                id: "stream-after-rollback",
+                usage: { input_tokens: 100, output_tokens: 0 },
+              },
+            }),
+          );
+          yield* h.harness.awaitEventOf(
+            "provider_turn.updated",
+            (event) => event.providerTurn.tokenUsage !== undefined,
+          );
+        } else if (progress === "assistant") {
+          yield* h.claude.emitAll([
+            F.assistantText("Noted. Running sleep."),
+            F.assistantText("Still running."),
+          ]);
+          yield* h.harness.awaitEventOf(
+            "message.updated",
+            (event) => event.message.text === "Still running.",
+          );
+        } else if (progress === "compact_boundary") {
+          yield* h.claude.emitAndWait(
+            F.compactBoundary({ trigger: "auto", pre_tokens: 1500, post_tokens: 400 }),
+          );
+          yield* h.harness.awaitEventOf(
+            "turn_item.updated",
+            (event) =>
+              event.turnItem.type === "compaction" && event.turnItem.status === "completed",
+          );
+        }
+        if (progress !== "none") {
+          const midTurnThread = h.lastProviderThread();
+          assert.isNull(midTurnThread.nativeConversationHeadRef);
+          assert.equal(midTurnThread.status, "active");
         }
         const activeTurn = yield* h.harness.awaitEventOf("provider_turn.updated");
         yield* h.runtime.interruptTurn({
@@ -11303,6 +11327,420 @@ describe("ClaudeAdapter rollback", () => {
         assert.equal(h.claude.processCount(), 2);
         assert.equal(h.claude.latestOptions()?.resumeSessionAt, expectedHeadAfterInterrupt);
       }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each([
+    { when: "before any reply", resumes: true },
+    { when: "while a prompt hook runs", resumes: false },
+    { when: "before any reply, with a steer", resumes: false },
+    { when: "during /compact", resumes: false },
+  ] as const)("a turn stopped $when is a rollback point: $resumes", ({ when, resumes }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const environment = yield* savedClaudeHome(NATIVE_SESSION);
+      const h = yield* makeClaudeHarness({ environment });
+      const input = yield* h.startTurn(when === "during /compact" ? "/compact" : "Write an essay.");
+      const prompt = h.claude.promptUuid(0);
+      yield* h.claude.emitAndWait(F.commandLifecycle(prompt, "started"));
+      if (when === "before any reply, with a steer") yield* h.steerTurn(input, "Keep it short.");
+      // Claude stores a started prompt only once its UserPromptSubmit hooks finish.
+      if (when !== "while a prompt hook runs") {
+        yield* fileSystem.writeFileString(
+          path.join(
+            environment.CLAUDE_CONFIG_DIR,
+            "projects",
+            "-workspace",
+            `${NATIVE_SESSION}.jsonl`,
+          ),
+          `${encodeJsonString({ type: "user", uuid: prompt, parentUuid: null })}\n`,
+          { flag: "a" },
+        );
+      }
+      yield* h.runtime.interruptTurn({
+        providerThread: h.providerThread,
+        providerTurnId: h.lastProviderTurn().id,
+      });
+      assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
+
+      const stopped = h.lastProviderTurn();
+      const rollback = h.runtime.rollbackThread({
+        providerThread: h.lastProviderThread(),
+        target: {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("cp-stopped"),
+          appRunOrdinal: 1,
+          providerTurn: stopped,
+          message: { ...input.message, role: "user" },
+        },
+        providerThreadTurns: [stopped, { ...stopped, id: ProviderTurnId.make("next"), ordinal: 2 }],
+      });
+      if (!resumes) {
+        assert.instanceOf(
+          yield* Effect.flip(rollback),
+          ProviderAdapter.ProviderAdapterRollbackThreadError,
+        );
+        return;
+      }
+      const { providerThread } = yield* rollback;
+      assert.equal(providerThread.nativeConversationHeadRef?.nativeId, prompt);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each([
+    { kept: "near the end of", wholeReads: 0 },
+    { kept: "far from the end of", wholeReads: 2 },
+  ])("rewinds to a turn $kept a long session with $wholeReads whole reads", ({ wholeReads }) =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const environment = yield* savedClaudeHome(NATIVE_SESSION);
+      const projectDir = path.join(environment.CLAUDE_CONFIG_DIR, "projects", "-workspace");
+      const transcriptPath = path.join(projectDir, `${NATIVE_SESSION}.jsonl`);
+      let streamed = 0;
+      const h = yield* makeClaudeHarness({
+        environment,
+        fileSystem: {
+          ...fileSystem,
+          stream: (file, options) => {
+            if (file === transcriptPath) streamed += 1;
+            return fileSystem.stream(file, options);
+          },
+        },
+      });
+      const reply = "00000000-0000-4000-8000-000000068657";
+      yield* h.startTurn("Plan the work.");
+      yield* h.claude.emitAndWait(F.assistantText("Planned.", { uuid: reply }));
+      yield* h.finishTurn("Planned.");
+      const kept = h.lastProviderTurn();
+
+      const note = path.join(projectDir, "memory", "note.md");
+      yield* fileSystem.makeDirectory(path.dirname(note), { recursive: true });
+      yield* fileSystem.writeFileString(note, "removed");
+      const history = { type: "system", uuid: "history", parentUuid: null };
+      const bulk = { type: "progress", data: "x".repeat(3 * 1024 * 1024) };
+      const turn = { type: "assistant", uuid: reply, parentUuid: "history" };
+      const next = { type: "user", uuid: "removed-prompt", parentUuid: reply };
+      const write = {
+        type: "user",
+        uuid: "removed-note",
+        parentUuid: "removed-prompt",
+        toolUseResult: { type: "create", filePath: note, content: "removed", originalFile: null },
+      };
+      yield* fileSystem.writeFileString(
+        transcriptPath,
+        (wholeReads === 0 ? [history, bulk, turn, next, write] : [history, turn, next, bulk, write])
+          .map((entry) => `${encodeJsonString(entry)}\n`)
+          .join(""),
+      );
+
+      const { providerThread } = yield* h.runtime.rollbackThread({
+        providerThread: h.lastProviderThread(),
+        target: {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("cp-long-session"),
+          appRunOrdinal: 1,
+          providerTurn: kept,
+        },
+        providerThreadTurns: [kept],
+      });
+      assert.equal(providerThread.nativeConversationHeadRef?.nativeId, reply);
+      assert.isFalse(yield* fileSystem.exists(note));
+      assert.equal(streamed, wholeReads);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("rollback and fork to a finished /compact keep the compaction", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness({
+        query: { onForkSession: () => Effect.succeed({ sessionId: "forked-at-compact" }) },
+      });
+      const compactOutput = "00000000-0000-4000-8000-000000000649";
+      const echo = (output: string, uuid: string, command?: string) =>
+        F.raw({
+          type: "user",
+          message: {
+            role: "user",
+            content: `<local-command-stdout>${output}</local-command-stdout>`,
+          },
+          parent_tool_use_id: null,
+          isReplay: true,
+          uuid,
+          session_id: NATIVE_SESSION,
+          ...(command === undefined ? {} : { local_command_run: { command, args: "" } }),
+        });
+      yield* h.startTurn("Plan the work.");
+      yield* h.claude.emitAndWait(F.assistantText("Planned."));
+      yield* h.finishTurn("Planned.");
+      const planned = h.lastProviderTurn();
+      const input = yield* h.startTurn("/compact", { providerTurnOrdinal: 2 });
+      yield* h.claude.emitAll([
+        F.compactBoundary({ trigger: "manual", pre_tokens: 1500, post_tokens: 400 }),
+        // A model change during the compaction echoes its own output.
+        echo("Set model to Haiku", "00000000-0000-4000-8000-000000000650"),
+        echo("Compacted ", compactOutput, "compact"),
+        F.result({ result: "", numTurns: 0, localCommand: "compact" }),
+      ]);
+      yield* h.awaitTerminal(2);
+      const compacted = h.lastProviderTurn();
+      const turns = [
+        planned,
+        compacted,
+        { ...compacted, id: ProviderTurnId.make("next"), ordinal: 3 },
+      ];
+      const message = { ...input.message, role: "user" as const };
+
+      const { providerThread } = yield* h.runtime.rollbackThread({
+        providerThread: h.lastProviderThread(),
+        target: {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("cp-compact"),
+          appRunOrdinal: 2,
+          providerTurn: compacted,
+          message,
+        },
+        providerThreadTurns: turns,
+      });
+      assert.equal(providerThread.nativeConversationHeadRef?.nativeId, compactOutput);
+
+      yield* h.runtime.forkThread({
+        sourceProviderThread: h.lastProviderThread(),
+        sourceProviderTurns: turns,
+        providerTurnId: compacted.id,
+        targetThreadId: ThreadId.make("thread-claude-fork-at-compact"),
+        message,
+      });
+      assert.equal(h.claude.forkCalls()[0]?.options.upToMessageId, compactOutput);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["before", "after", "result-only reply"] as const)(
+    "checks the provider wake fork boundary (%s)",
+    (scenario) =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const side = yield* makeClaudeHarness({
+          query: { onForkSession: () => Effect.succeed({ sessionId: "forked-before-wake" }) },
+        });
+        const cursor = "00000000-0000-4000-8000-000000000647";
+        yield* h.startTurn("Run the build in the background.");
+        yield* h.claude.emitAll([wakeTaskStarted, turnOneResult]);
+        yield* h.awaitTerminal(1);
+
+        yield* h.claude.emitAll([
+          F.taskNotification({
+            taskId: WAKE_TASK_ID,
+            toolUseId: WAKE_TOOL_USE_ID,
+            status: "stopped",
+            summary: "",
+          }),
+          wakeTurnInit,
+        ]);
+        yield* h.awaitContinuation(1);
+        const restart = () => h.startTurn("Resume after restart.", { providerTurnOrdinal: 2 });
+        if (scenario === "after") yield* restart();
+        assert.lengthOf(h.claude.offers(), scenario === "after" ? 2 : 1);
+        yield* h.claude.emitAndWait(
+          F.result({
+            result: scenario === "result-only reply" ? "Build succeeded." : "",
+            numTurns: scenario === "result-only reply" ? 1 : 0,
+            usage: { input_tokens: 0, output_tokens: 0 },
+            origin: { kind: "task-notification" },
+            terminalReason: null,
+          }),
+        );
+        if (scenario !== "after") yield* restart();
+        yield* h.claude.emitAndWait(F.assistantText("Resumed.", { uuid: cursor }));
+        yield* h.finishTurn("Resumed.");
+        const previous = h.lastProviderTurn();
+        const wake = yield* h.startWakeTurn(undefined, { providerTurnOrdinal: 3 });
+        assert.equal((yield* h.awaitTerminal(3)).status, "completed");
+        const boundary = h.lastProviderTurn();
+        assert.equal(
+          boundary.turnTokenUsage?.usageStatus,
+          scenario === "after" ? "unavailable" : "complete",
+        );
+        yield* h.startTurn("Continue.", { providerTurnOrdinal: 4 });
+        const { providerTurn: active } = yield* h.harness.awaitEventOf(
+          "provider_turn.updated",
+          (event) => event.providerTurn.ordinal === 4 && event.providerTurn.status === "running",
+        );
+        assert.equal(boundary.nativeTurnRef?.nativeId, `turn:${wake.attemptId}`);
+        const reply = h.harness
+          .eventsOf("message.updated")
+          .find((e) => e.message.runId === wake.runId && e.message.role === "assistant");
+        assert.equal(
+          reply?.message.text,
+          scenario === "result-only reply" ? "Build succeeded." : undefined,
+        );
+        const fork = {
+          sourceRunHasAssistantMessage: Effect.succeed(reply !== undefined),
+          sourceProviderThread: h.providerThread,
+          sourceProviderTurns: [previous, boundary, active],
+          providerTurnId: boundary.id,
+          targetThreadId: ThreadId.make("thread-claude-fork-before-wake"),
+        };
+        const message = { ...wake.message, role: "user" as const };
+        const userError = yield* side.runtime
+          .forkThread({
+            ...fork,
+            message: { ...message, createdBy: "user", creationSource: "web" },
+          })
+          .pipe(Effect.flip);
+        assert.instanceOf(userError, ProviderAdapter.ProviderAdapterForkThreadError);
+        const serverError = yield* side.runtime
+          .forkThread({ ...fork, message: { ...message, creationSource: "server" } })
+          .pipe(Effect.flip);
+        assert.instanceOf(serverError, ProviderAdapter.ProviderAdapterForkThreadError);
+        if (scenario === "result-only reply") {
+          const error = yield* side.runtime.forkThread({ ...fork, message }).pipe(Effect.flip);
+          assert.instanceOf(error, ProviderAdapter.ProviderAdapterForkThreadError);
+          assert.isEmpty(side.claude.forkCalls());
+          return;
+        }
+        yield* side.runtime.forkThread({ ...fork, message });
+        assert.equal(side.claude.forkCalls()[0]?.options.upToMessageId, cursor);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  // Claude Code drops a reply holding only thinking when it loads the session, so it cannot resume there.
+  it.effect("a turn stopped after post-tool thinking rolls back to its tool result", () =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const toolResultUuid = "00000000-0000-4000-8000-000000034753";
+      yield* h.startTurn("Run the command, then think.");
+      yield* h.claude.emitAll([
+        F.assistantToolUse({ id: "toolu_34753", name: "Bash", input: { command: "echo hi" } }),
+        F.toolResult({ toolUseId: "toolu_34753", content: "hi" }, { uuid: toolResultUuid }),
+      ]);
+      yield* h.claude.emitAndWait(
+        F.assistantText("", {
+          content: [{ type: "thinking", thinking: "Next step.", signature: "signature" }],
+        }),
+      );
+      const active = yield* h.harness.awaitEventOf("provider_turn.updated");
+      yield* h.runtime.interruptTurn({
+        providerThread: h.providerThread,
+        providerTurnId: active.providerTurn.id,
+      });
+      assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
+      const turn = h.lastProviderTurn();
+      const rolledBack = yield* h.runtime.rollbackThread({
+        providerThread: h.lastProviderThread(),
+        target: {
+          type: "provider_turn",
+          checkpointId: CheckpointId.make("cp-thinking-only"),
+          appRunOrdinal: 1,
+          providerTurn: turn,
+        },
+        providerThreadTurns: [turn, { ...turn, id: ProviderTurnId.make("next"), ordinal: 2 }],
+      });
+      assert.equal(rolledBack.providerThread.nativeConversationHeadRef?.nativeId, toolResultUuid);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  // A steer read mid-tool sits between the tool result and the thinking, so only the thinking keeps it.
+  it.effect.each([
+    { version: "2.1.324", head: "tool result" },
+    { version: "2.1.326", head: "thinking" },
+  ] as const)("Claude Code $version resumes a steered, stopped turn at its $head", (row) =>
+    Effect.gen(function* () {
+      const h = yield* makeClaudeHarness();
+      const uuids = {
+        "tool result": "00000000-0000-4000-8000-000000034754",
+        thinking: "00000000-0000-4000-8000-000000034755",
+      };
+      const turn = yield* h.startTurn("Run the command.");
+      yield* h.claude.emitAndWait(F.init({ claude_code_version: row.version }));
+      yield* h.claude.emitAndWait(
+        F.assistantToolUse({ id: "toolu_steered", name: "Bash", input: { command: "echo hi" } }),
+      );
+      yield* h.steerTurn(turn, "Remember ORCHID731.");
+      const steer = h.claude.promptUuid(1);
+      yield* h.claude.emitAndWait(
+        F.toolResult({ toolUseId: "toolu_steered", content: "hi" }, { uuid: uuids["tool result"] }),
+      );
+      yield* h.claude.emitAndWait(F.commandLifecycle(steer, "started"));
+      yield* h.claude.emitAndWait(
+        F.assistantText("", {
+          uuid: uuids.thinking,
+          content: [{ type: "thinking", thinking: "Hm.", signature: "signature" }],
+          userMessageUuids: [steer],
+        }),
+      );
+      yield* h.runtime.interruptTurn({
+        providerThread: h.providerThread,
+        providerTurnId: h.lastProviderTurn().id,
+      });
+      assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
+      assert.equal(h.lastProviderTurn().nativeTurnRef?.nativeId, uuids[row.head]);
+    }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "a turn stopped while thinking about steers sent together resumes at the last steer",
+    () =>
+      Effect.gen(function* () {
+        const h = yield* makeClaudeHarness();
+        const thinking = (userMessageUuids: ReadonlyArray<string>) =>
+          F.assistantText("", {
+            content: [{ type: "thinking", thinking: "Hm.", signature: "signature" }],
+            userMessageUuids,
+          });
+        const turn = yield* h.startTurn("Tell a story.");
+        const prompt = h.claude.promptUuid(0);
+        yield* h.claude.emitAndWait(thinking([prompt]));
+        yield* h.steerTurn(turn, "Make it short.");
+        yield* h.steerTurn(turn, "Mention a lamp.");
+        const steers = [h.claude.promptUuid(1), h.claude.promptUuid(2)];
+        yield* h.claude.emitAndWait(F.assistantText("Once."));
+        yield* h.claude.emitAndWait(F.result({ result: "Once.", userMessageUuid: prompt }));
+        yield* h.claude.emitAndWait(thinking(steers));
+        yield* h.runtime.interruptTurn({
+          providerThread: h.providerThread,
+          providerTurnId: h.lastProviderTurn().id,
+        });
+        assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
+        assert.equal(h.lastProviderTurn().nativeTurnRef?.nativeId, steers[1]);
+      }).pipe(Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("forks from a turn that replied before a worktree handoff detached its session", () =>
+    Effect.gen(function* () {
+      const uuid = "00000000-0000-4000-8000-0000000009aa";
+      const h = yield* makeClaudeHarness();
+      const side = yield* makeClaudeHarness({
+        query: { onForkSession: () => Effect.succeed({ sessionId: "forked" }) },
+      });
+      yield* h.startTurn("Move to a worktree.");
+      yield* h.claude.emitAndWait(F.assistantText("Moving.", { uuid }));
+      // No terminal follows a detach, so RunExecutionService settles the last running snapshot.
+      const { providerTurn: live } = yield* h.harness.awaitEventOf(
+        "provider_turn.updated",
+        (e) => e.providerTurn.tokenUsage !== undefined,
+      );
+      const settled = {
+        ...live,
+        status: "interrupted" as const,
+        completedAt: live.startedAt,
+      };
+      yield* side.runtime.forkThread({
+        sourceProviderThread: h.providerThread,
+        sourceProviderTurns: [
+          settled,
+          {
+            ...settled,
+            id: ProviderTurnId.make("next"),
+            ordinal: settled.ordinal + 1,
+            status: "running",
+            completedAt: null,
+          },
+        ],
+        providerTurnId: settled.id,
+        targetThreadId: ThreadId.make("side"),
+      });
+      assert.equal(side.claude.forkCalls()[0]?.options.upToMessageId, uuid);
+    }).pipe(Effect.provide(layerAdapterTest)),
   );
 
   it.effect(
@@ -12051,551 +12489,6 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
       yield* h.startTurn("Run the build.");
       yield* h.finishTurn();
       assert.equal(yield* toolOutcome(h.claude.latestOptions(), "Bash"), "denied");
-    }).pipe(Effect.provide(layerAdapterTest)),
-||||||| base
-  it.effect.each([
-    { withOutput: true, expectedHeadAfterInterrupt: undefined },
-    { withOutput: false, expectedHeadAfterInterrupt: "00000000-0000-4000-8000-000000025510" },
-  ])(
-    "interrupted turn after rollback (withOutput=$withOutput) updates resumeSessionAt",
-    ({ withOutput, expectedHeadAfterInterrupt }) =>
-      Effect.gen(function* () {
-        const h = yield* makeClaudeHarness();
-        const pinnedHead = "00000000-0000-4000-8000-000000025510";
-        const pinnedThread: OrchestrationV2ProviderThread = {
-          ...h.providerThread,
-          nativeConversationHeadRef: {
-            driver: ClaudeAdapter.CLAUDE_PROVIDER,
-            nativeId: pinnedHead,
-            strength: "weak",
-          },
-        };
-        yield* h.startTurn("Run sleep 60.", {
-          providerThread: pinnedThread,
-          providerTurnOrdinal: 2,
-          nativeThreadHasTurns: true,
-        });
-        assert.equal(h.claude.latestOptions()?.resumeSessionAt, pinnedHead);
-        if (withOutput) {
-          yield* h.claude.emitAndWait(F.assistantText("Noted. Running sleep."));
-        }
-        const activeTurn = yield* h.harness.awaitEventOf("provider_turn.updated");
-        yield* h.runtime.interruptTurn({
-          providerThread: pinnedThread,
-          providerTurnId: activeTurn.providerTurn.id,
-        });
-        assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
-        const afterInterrupt = h.lastProviderThread();
-        assert.equal(
-          afterInterrupt.nativeConversationHeadRef?.nativeId,
-          expectedHeadAfterInterrupt,
-        );
-
-        yield* h.startTurn("What is the secret word?", {
-          providerThread: afterInterrupt,
-          providerTurnOrdinal: 3,
-          nativeThreadHasTurns: true,
-        });
-        assert.equal(h.claude.processCount(), 2);
-        assert.equal(h.claude.latestOptions()?.resumeSessionAt, expectedHeadAfterInterrupt);
-      }).pipe(Effect.provide(layerAdapterTest)),
-=======
-    { progress: "none", expectedHeadAfterInterrupt: "00000000-0000-4000-8000-000000025510" },
-    { progress: "stream_start", expectedHeadAfterInterrupt: undefined },
-    { progress: "assistant", expectedHeadAfterInterrupt: undefined },
-    { progress: "compact_boundary", expectedHeadAfterInterrupt: undefined },
-  ] as const)(
-    "interrupted turn after rollback (progress=$progress) updates resumeSessionAt",
-    ({ progress, expectedHeadAfterInterrupt }) =>
-      Effect.gen(function* () {
-        const h = yield* makeClaudeHarness();
-        const pinnedHead = "00000000-0000-4000-8000-000000025510";
-        const pinnedThread: OrchestrationV2ProviderThread = {
-          ...h.providerThread,
-          nativeConversationHeadRef: {
-            driver: ClaudeAdapter.CLAUDE_PROVIDER,
-            nativeId: pinnedHead,
-            strength: "weak",
-          },
-        };
-        yield* h.startTurn("Run sleep 60.", {
-          providerThread: pinnedThread,
-          providerTurnOrdinal: 2,
-          nativeThreadHasTurns: true,
-        });
-        assert.equal(h.claude.latestOptions()?.resumeSessionAt, pinnedHead);
-        if (progress === "stream_start") {
-          yield* h.claude.emitAndWait(
-            F.streamDelta({
-              type: "message_start",
-              message: {
-                id: "stream-after-rollback",
-                usage: { input_tokens: 100, output_tokens: 0 },
-              },
-            }),
-          );
-          yield* h.harness.awaitEventOf(
-            "provider_turn.updated",
-            (event) => event.providerTurn.tokenUsage !== undefined,
-          );
-        } else if (progress === "assistant") {
-          yield* h.claude.emitAll([
-            F.assistantText("Noted. Running sleep."),
-            F.assistantText("Still running."),
-          ]);
-          yield* h.harness.awaitEventOf(
-            "message.updated",
-            (event) => event.message.text === "Still running.",
-          );
-        } else if (progress === "compact_boundary") {
-          yield* h.claude.emitAndWait(
-            F.compactBoundary({ trigger: "auto", pre_tokens: 1500, post_tokens: 400 }),
-          );
-          yield* h.harness.awaitEventOf(
-            "turn_item.updated",
-            (event) =>
-              event.turnItem.type === "compaction" && event.turnItem.status === "completed",
-          );
-        }
-        if (progress !== "none") {
-          const midTurnThread = h.lastProviderThread();
-          assert.isNull(midTurnThread.nativeConversationHeadRef);
-          assert.equal(midTurnThread.status, "active");
-        }
-        const activeTurn = yield* h.harness.awaitEventOf("provider_turn.updated");
-        yield* h.runtime.interruptTurn({
-          providerThread: pinnedThread,
-          providerTurnId: activeTurn.providerTurn.id,
-        });
-        assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
-        const afterInterrupt = h.lastProviderThread();
-        assert.equal(
-          afterInterrupt.nativeConversationHeadRef?.nativeId,
-          expectedHeadAfterInterrupt,
-        );
-
-        yield* h.startTurn("What is the secret word?", {
-          providerThread: afterInterrupt,
-          providerTurnOrdinal: 3,
-          nativeThreadHasTurns: true,
-        });
-        assert.equal(h.claude.processCount(), 2);
-        assert.equal(h.claude.latestOptions()?.resumeSessionAt, expectedHeadAfterInterrupt);
-      }).pipe(Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect.each([
-    { when: "before any reply", resumes: true },
-    { when: "while a prompt hook runs", resumes: false },
-    { when: "before any reply, with a steer", resumes: false },
-    { when: "during /compact", resumes: false },
-  ] as const)("a turn stopped $when is a rollback point: $resumes", ({ when, resumes }) =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const environment = yield* savedClaudeHome(NATIVE_SESSION);
-      const h = yield* makeClaudeHarness({ environment });
-      const input = yield* h.startTurn(when === "during /compact" ? "/compact" : "Write an essay.");
-      const prompt = h.claude.promptUuid(0);
-      yield* h.claude.emitAndWait(F.commandLifecycle(prompt, "started"));
-      if (when === "before any reply, with a steer") yield* h.steerTurn(input, "Keep it short.");
-      // Claude stores a started prompt only once its UserPromptSubmit hooks finish.
-      if (when !== "while a prompt hook runs") {
-        yield* fileSystem.writeFileString(
-          path.join(
-            environment.CLAUDE_CONFIG_DIR,
-            "projects",
-            "-workspace",
-            `${NATIVE_SESSION}.jsonl`,
-          ),
-          `${encodeJsonString({ type: "user", uuid: prompt, parentUuid: null })}\n`,
-          { flag: "a" },
-        );
-      }
-      yield* h.runtime.interruptTurn({
-        providerThread: h.providerThread,
-        providerTurnId: h.lastProviderTurn().id,
-      });
-      assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
-
-      const stopped = h.lastProviderTurn();
-      const rollback = h.runtime.rollbackThread({
-        providerThread: h.lastProviderThread(),
-        target: {
-          type: "provider_turn",
-          checkpointId: CheckpointId.make("cp-stopped"),
-          appRunOrdinal: 1,
-          providerTurn: stopped,
-          message: { ...input.message, role: "user" },
-        },
-        providerThreadTurns: [stopped, { ...stopped, id: ProviderTurnId.make("next"), ordinal: 2 }],
-      });
-      if (!resumes) {
-        assert.instanceOf(
-          yield* Effect.flip(rollback),
-          ProviderAdapter.ProviderAdapterRollbackThreadError,
-        );
-        return;
-      }
-      const { providerThread } = yield* rollback;
-      assert.equal(providerThread.nativeConversationHeadRef?.nativeId, prompt);
-    }).pipe(Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect.each([
-    { kept: "near the end of", wholeReads: 0 },
-    { kept: "far from the end of", wholeReads: 2 },
-  ])("rewinds to a turn $kept a long session with $wholeReads whole reads", ({ wholeReads }) =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const environment = yield* savedClaudeHome(NATIVE_SESSION);
-      const projectDir = path.join(environment.CLAUDE_CONFIG_DIR, "projects", "-workspace");
-      const transcriptPath = path.join(projectDir, `${NATIVE_SESSION}.jsonl`);
-      let streamed = 0;
-      const h = yield* makeClaudeHarness({
-        environment,
-        fileSystem: {
-          ...fileSystem,
-          stream: (file, options) => {
-            if (file === transcriptPath) streamed += 1;
-            return fileSystem.stream(file, options);
-          },
-        },
-      });
-      const reply = "00000000-0000-4000-8000-000000068657";
-      yield* h.startTurn("Plan the work.");
-      yield* h.claude.emitAndWait(F.assistantText("Planned.", { uuid: reply }));
-      yield* h.finishTurn("Planned.");
-      const kept = h.lastProviderTurn();
-
-      const note = path.join(projectDir, "memory", "note.md");
-      yield* fileSystem.makeDirectory(path.dirname(note), { recursive: true });
-      yield* fileSystem.writeFileString(note, "removed");
-      const history = { type: "system", uuid: "history", parentUuid: null };
-      const bulk = { type: "progress", data: "x".repeat(3 * 1024 * 1024) };
-      const turn = { type: "assistant", uuid: reply, parentUuid: "history" };
-      const next = { type: "user", uuid: "removed-prompt", parentUuid: reply };
-      const write = {
-        type: "user",
-        uuid: "removed-note",
-        parentUuid: "removed-prompt",
-        toolUseResult: { type: "create", filePath: note, content: "removed", originalFile: null },
-      };
-      yield* fileSystem.writeFileString(
-        transcriptPath,
-        (wholeReads === 0 ? [history, bulk, turn, next, write] : [history, turn, next, bulk, write])
-          .map((entry) => `${encodeJsonString(entry)}\n`)
-          .join(""),
-      );
-
-      const { providerThread } = yield* h.runtime.rollbackThread({
-        providerThread: h.lastProviderThread(),
-        target: {
-          type: "provider_turn",
-          checkpointId: CheckpointId.make("cp-long-session"),
-          appRunOrdinal: 1,
-          providerTurn: kept,
-        },
-        providerThreadTurns: [kept],
-      });
-      assert.equal(providerThread.nativeConversationHeadRef?.nativeId, reply);
-      assert.isFalse(yield* fileSystem.exists(note));
-      assert.equal(streamed, wholeReads);
-    }).pipe(Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect("rollback and fork to a finished /compact keep the compaction", () =>
-    Effect.gen(function* () {
-      const h = yield* makeClaudeHarness({
-        query: { onForkSession: () => Effect.succeed({ sessionId: "forked-at-compact" }) },
-      });
-      const compactOutput = "00000000-0000-4000-8000-000000000649";
-      const echo = (output: string, uuid: string, command?: string) =>
-        F.raw({
-          type: "user",
-          message: {
-            role: "user",
-            content: `<local-command-stdout>${output}</local-command-stdout>`,
-          },
-          parent_tool_use_id: null,
-          isReplay: true,
-          uuid,
-          session_id: NATIVE_SESSION,
-          ...(command === undefined ? {} : { local_command_run: { command, args: "" } }),
-        });
-      yield* h.startTurn("Plan the work.");
-      yield* h.claude.emitAndWait(F.assistantText("Planned."));
-      yield* h.finishTurn("Planned.");
-      const planned = h.lastProviderTurn();
-      const input = yield* h.startTurn("/compact", { providerTurnOrdinal: 2 });
-      yield* h.claude.emitAll([
-        F.compactBoundary({ trigger: "manual", pre_tokens: 1500, post_tokens: 400 }),
-        // A model change during the compaction echoes its own output.
-        echo("Set model to Haiku", "00000000-0000-4000-8000-000000000650"),
-        echo("Compacted ", compactOutput, "compact"),
-        F.result({ result: "", numTurns: 0, localCommand: "compact" }),
-      ]);
-      yield* h.awaitTerminal(2);
-      const compacted = h.lastProviderTurn();
-      const turns = [
-        planned,
-        compacted,
-        { ...compacted, id: ProviderTurnId.make("next"), ordinal: 3 },
-      ];
-      const message = { ...input.message, role: "user" as const };
-
-      const { providerThread } = yield* h.runtime.rollbackThread({
-        providerThread: h.lastProviderThread(),
-        target: {
-          type: "provider_turn",
-          checkpointId: CheckpointId.make("cp-compact"),
-          appRunOrdinal: 2,
-          providerTurn: compacted,
-          message,
-        },
-        providerThreadTurns: turns,
-      });
-      assert.equal(providerThread.nativeConversationHeadRef?.nativeId, compactOutput);
-
-      yield* h.runtime.forkThread({
-        sourceProviderThread: h.lastProviderThread(),
-        sourceProviderTurns: turns,
-        providerTurnId: compacted.id,
-        targetThreadId: ThreadId.make("thread-claude-fork-at-compact"),
-        message,
-      });
-      assert.equal(h.claude.forkCalls()[0]?.options.upToMessageId, compactOutput);
-    }).pipe(Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect.each(["before", "after", "result-only reply"] as const)(
-    "checks the provider wake fork boundary (%s)",
-    (scenario) =>
-      Effect.gen(function* () {
-        const h = yield* makeClaudeHarness();
-        const side = yield* makeClaudeHarness({
-          query: { onForkSession: () => Effect.succeed({ sessionId: "forked-before-wake" }) },
-        });
-        const cursor = "00000000-0000-4000-8000-000000000647";
-        yield* h.startTurn("Run the build in the background.");
-        yield* h.claude.emitAll([wakeTaskStarted, turnOneResult]);
-        yield* h.awaitTerminal(1);
-
-        yield* h.claude.emitAll([
-          F.taskNotification({
-            taskId: WAKE_TASK_ID,
-            toolUseId: WAKE_TOOL_USE_ID,
-            status: "stopped",
-            summary: "",
-          }),
-          wakeTurnInit,
-        ]);
-        yield* h.awaitContinuation(1);
-        const restart = () => h.startTurn("Resume after restart.", { providerTurnOrdinal: 2 });
-        if (scenario === "after") yield* restart();
-        assert.lengthOf(h.claude.offers(), scenario === "after" ? 2 : 1);
-        yield* h.claude.emitAndWait(
-          F.result({
-            result: scenario === "result-only reply" ? "Build succeeded." : "",
-            numTurns: scenario === "result-only reply" ? 1 : 0,
-            usage: { input_tokens: 0, output_tokens: 0 },
-            origin: { kind: "task-notification" },
-            terminalReason: null,
-          }),
-        );
-        if (scenario !== "after") yield* restart();
-        yield* h.claude.emitAndWait(F.assistantText("Resumed.", { uuid: cursor }));
-        yield* h.finishTurn("Resumed.");
-        const previous = h.lastProviderTurn();
-        const wake = yield* h.startWakeTurn(undefined, { providerTurnOrdinal: 3 });
-        assert.equal((yield* h.awaitTerminal(3)).status, "completed");
-        const boundary = h.lastProviderTurn();
-        assert.equal(
-          boundary.turnTokenUsage?.usageStatus,
-          scenario === "after" ? "unavailable" : "complete",
-        );
-        yield* h.startTurn("Continue.", { providerTurnOrdinal: 4 });
-        const { providerTurn: active } = yield* h.harness.awaitEventOf(
-          "provider_turn.updated",
-          (event) => event.providerTurn.ordinal === 4 && event.providerTurn.status === "running",
-        );
-        assert.equal(boundary.nativeTurnRef?.nativeId, `turn:${wake.attemptId}`);
-        const reply = h.harness
-          .eventsOf("message.updated")
-          .find((e) => e.message.runId === wake.runId && e.message.role === "assistant");
-        assert.equal(
-          reply?.message.text,
-          scenario === "result-only reply" ? "Build succeeded." : undefined,
-        );
-        const fork = {
-          sourceRunHasAssistantMessage: Effect.succeed(reply !== undefined),
-          sourceProviderThread: h.providerThread,
-          sourceProviderTurns: [previous, boundary, active],
-          providerTurnId: boundary.id,
-          targetThreadId: ThreadId.make("thread-claude-fork-before-wake"),
-        };
-        const message = { ...wake.message, role: "user" as const };
-        const userError = yield* side.runtime
-          .forkThread({
-            ...fork,
-            message: { ...message, createdBy: "user", creationSource: "web" },
-          })
-          .pipe(Effect.flip);
-        assert.instanceOf(userError, ProviderAdapter.ProviderAdapterForkThreadError);
-        const serverError = yield* side.runtime
-          .forkThread({ ...fork, message: { ...message, creationSource: "server" } })
-          .pipe(Effect.flip);
-        assert.instanceOf(serverError, ProviderAdapter.ProviderAdapterForkThreadError);
-        if (scenario === "result-only reply") {
-          const error = yield* side.runtime.forkThread({ ...fork, message }).pipe(Effect.flip);
-          assert.instanceOf(error, ProviderAdapter.ProviderAdapterForkThreadError);
-          assert.isEmpty(side.claude.forkCalls());
-          return;
-        }
-        yield* side.runtime.forkThread({ ...fork, message });
-        assert.equal(side.claude.forkCalls()[0]?.options.upToMessageId, cursor);
-      }).pipe(Effect.provide(layerAdapterTest)),
-  );
-
-  // Claude Code drops a reply holding only thinking when it loads the session, so it cannot resume there.
-  it.effect("a turn stopped after post-tool thinking rolls back to its tool result", () =>
-    Effect.gen(function* () {
-      const h = yield* makeClaudeHarness();
-      const toolResultUuid = "00000000-0000-4000-8000-000000034753";
-      yield* h.startTurn("Run the command, then think.");
-      yield* h.claude.emitAll([
-        F.assistantToolUse({ id: "toolu_34753", name: "Bash", input: { command: "echo hi" } }),
-        F.toolResult({ toolUseId: "toolu_34753", content: "hi" }, { uuid: toolResultUuid }),
-      ]);
-      yield* h.claude.emitAndWait(
-        F.assistantText("", {
-          content: [{ type: "thinking", thinking: "Next step.", signature: "signature" }],
-        }),
-      );
-      const active = yield* h.harness.awaitEventOf("provider_turn.updated");
-      yield* h.runtime.interruptTurn({
-        providerThread: h.providerThread,
-        providerTurnId: active.providerTurn.id,
-      });
-      assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
-      const turn = h.lastProviderTurn();
-      const rolledBack = yield* h.runtime.rollbackThread({
-        providerThread: h.lastProviderThread(),
-        target: {
-          type: "provider_turn",
-          checkpointId: CheckpointId.make("cp-thinking-only"),
-          appRunOrdinal: 1,
-          providerTurn: turn,
-        },
-        providerThreadTurns: [turn, { ...turn, id: ProviderTurnId.make("next"), ordinal: 2 }],
-      });
-      assert.equal(rolledBack.providerThread.nativeConversationHeadRef?.nativeId, toolResultUuid);
-    }).pipe(Effect.provide(layerAdapterTest)),
-  );
-
-  // A steer read mid-tool sits between the tool result and the thinking, so only the thinking keeps it.
-  it.effect.each([
-    { version: "2.1.324", head: "tool result" },
-    { version: "2.1.326", head: "thinking" },
-  ] as const)("Claude Code $version resumes a steered, stopped turn at its $head", (row) =>
-    Effect.gen(function* () {
-      const h = yield* makeClaudeHarness();
-      const uuids = {
-        "tool result": "00000000-0000-4000-8000-000000034754",
-        thinking: "00000000-0000-4000-8000-000000034755",
-      };
-      const turn = yield* h.startTurn("Run the command.");
-      yield* h.claude.emitAndWait(F.init({ claude_code_version: row.version }));
-      yield* h.claude.emitAndWait(
-        F.assistantToolUse({ id: "toolu_steered", name: "Bash", input: { command: "echo hi" } }),
-      );
-      yield* h.steerTurn(turn, "Remember ORCHID731.");
-      const steer = h.claude.promptUuid(1);
-      yield* h.claude.emitAndWait(
-        F.toolResult({ toolUseId: "toolu_steered", content: "hi" }, { uuid: uuids["tool result"] }),
-      );
-      yield* h.claude.emitAndWait(F.commandLifecycle(steer, "started"));
-      yield* h.claude.emitAndWait(
-        F.assistantText("", {
-          uuid: uuids.thinking,
-          content: [{ type: "thinking", thinking: "Hm.", signature: "signature" }],
-          userMessageUuids: [steer],
-        }),
-      );
-      yield* h.runtime.interruptTurn({
-        providerThread: h.providerThread,
-        providerTurnId: h.lastProviderTurn().id,
-      });
-      assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
-      assert.equal(h.lastProviderTurn().nativeTurnRef?.nativeId, uuids[row.head]);
-    }).pipe(Effect.provide(layerAdapterTest)),
-  );
-
-  it.effect(
-    "a turn stopped while thinking about steers sent together resumes at the last steer",
-    () =>
-      Effect.gen(function* () {
-        const h = yield* makeClaudeHarness();
-        const thinking = (userMessageUuids: ReadonlyArray<string>) =>
-          F.assistantText("", {
-            content: [{ type: "thinking", thinking: "Hm.", signature: "signature" }],
-            userMessageUuids,
-          });
-        const turn = yield* h.startTurn("Tell a story.");
-        const prompt = h.claude.promptUuid(0);
-        yield* h.claude.emitAndWait(thinking([prompt]));
-        yield* h.steerTurn(turn, "Make it short.");
-        yield* h.steerTurn(turn, "Mention a lamp.");
-        const steers = [h.claude.promptUuid(1), h.claude.promptUuid(2)];
-        yield* h.claude.emitAndWait(F.assistantText("Once."));
-        yield* h.claude.emitAndWait(F.result({ result: "Once.", userMessageUuid: prompt }));
-        yield* h.claude.emitAndWait(thinking(steers));
-        yield* h.runtime.interruptTurn({
-          providerThread: h.providerThread,
-          providerTurnId: h.lastProviderTurn().id,
-        });
-        assert.equal((yield* h.awaitTerminal(1)).status, "interrupted");
-        assert.equal(h.lastProviderTurn().nativeTurnRef?.nativeId, steers[1]);
-      }).pipe(Effect.provide(layerAdapterTest)),
->>>>>>> theirs
-  );
-
-  it.effect("forks from a turn that replied before a worktree handoff detached its session", () =>
-    Effect.gen(function* () {
-      const uuid = "00000000-0000-4000-8000-0000000009aa";
-      const h = yield* makeClaudeHarness();
-      const side = yield* makeClaudeHarness({
-        query: { onForkSession: () => Effect.succeed({ sessionId: "forked" }) },
-      });
-      yield* h.startTurn("Move to a worktree.");
-      yield* h.claude.emitAndWait(F.assistantText("Moving.", { uuid }));
-      // No terminal follows a detach, so RunExecutionService settles the last running snapshot.
-      const { providerTurn: live } = yield* h.harness.awaitEventOf(
-        "provider_turn.updated",
-        (e) => e.providerTurn.tokenUsage !== undefined,
-      );
-      const settled = {
-        ...live,
-        status: "interrupted" as const,
-        completedAt: live.startedAt,
-      };
-      yield* side.runtime.forkThread({
-        sourceProviderThread: h.providerThread,
-        sourceProviderTurns: [
-          settled,
-          {
-            ...settled,
-            id: ProviderTurnId.make("next"),
-            ordinal: settled.ordinal + 1,
-            status: "running",
-            completedAt: null,
-          },
-        ],
-        providerTurnId: settled.id,
-        targetThreadId: ThreadId.make("side"),
-      });
-      assert.equal(side.claude.forkCalls()[0]?.options.upToMessageId, uuid);
     }).pipe(Effect.provide(layerAdapterTest)),
   );
 

@@ -59,7 +59,12 @@ import {
   makeClaudeCodeModelRoutes,
   resolveClaudeModelSettingsKey,
 } from "../ClaudeCodeModelRoutes.ts";
-import { defaultProviderContinuationIdentity, type ProviderDriver, type ProviderInstance, type ProviderDriverCreateInput } from "@t3tools/provider-core/server/driver";
+import {
+  defaultProviderContinuationIdentity,
+  type ProviderDriver,
+  type ProviderInstance,
+  type ProviderDriverCreateInput,
+} from "@t3tools/provider-core/server/driver";
 import { withInstanceIdentity } from "@t3tools/provider-core/server/instanceIdentity";
 import { enrichProviderSnapshotWithVersionAdvisory } from "@t3tools/provider-core/server/maintenanceResolver";
 import {
@@ -67,7 +72,15 @@ import {
   makeProviderSnapshotSettingsSource,
   type ProviderSnapshotSettings,
 } from "@t3tools/provider-core/server/snapshotSettings";
-import { makeClaudeCapabilitiesCacheKey, makeClaudeContinuationGroupKey, makeClaudeEnvironment, mergeClaudeProcessEnvironment, readClaudeProjectOAuthToken, resolveClaudeHomePath, makeClaudeCredentialKey } from "./ClaudeHome.ts";
+import {
+  makeClaudeCapabilitiesCacheKey,
+  makeClaudeContinuationGroupKey,
+  makeClaudeEnvironment,
+  mergeClaudeProcessEnvironment,
+  readClaudeProjectOAuthToken,
+  resolveClaudeHomePath,
+  makeClaudeCredentialKey,
+} from "./ClaudeHome.ts";
 import { makeClaudeAuth } from "../ClaudeAuth.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { makeClaudeMaintenanceResolution } from "./ClaudeMaintenance.ts";
@@ -170,7 +183,7 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const credentialKey = yield* makeClaudeCredentialKey(effectiveConfig, processEnv);
     const configDir = yield* resolveClaudeHomePath(effectiveConfig, processEnv);
     const platform = yield* HostProcess.Platform;
-    const savedLoginKey = platform === "darwin" ? configDir : continuationGroupKey;
+    const savedLoginKey = platform === "darwin" ? configDir : credentialKey;
     const accountConfigPath = yield* ClaudeResetCredits.claudeAccountConfigPath(
       effectiveConfig.homePath.trim() || processEnv.CLAUDE_CONFIG_DIR?.trim()
         ? configDir
@@ -211,7 +224,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     // Retain reports until the registry subscribes; end its listener on teardown.
     const workspaceRescans = yield* Queue.unbounded<string, Cause.Done>();
     yield* Effect.addFinalizer(() => Queue.end(workspaceRescans));
-<<<<<<< ours
     // Sharing stops at the next start; until then a login added to the shared file must not apply.
     const sharedLoginSetting = Effect.gen(function* () {
       if (path.dirname(configDir) !== path.join(stateDir, "accounts", "homes")) return undefined;
@@ -239,6 +251,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
         instanceId,
         driver: DRIVER_KIND,
         hasNeedsOwnTurn: true,
+        hasReadSteers: true,
+        // A restart drops the state of stdio MCP servers, and can miss the prompt cache behind a
+        // gateway. A running Claude follows external logins itself, so nothing invalidates it.
+        viewedIdlePolicy: () => ({ timeoutMs: 8 * 60 * 1000, invalidated: Effect.never }),
         getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
         planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
         loadModule: () => import("../../orchestration-v2/Adapters/ClaudeAdapter.ts"),
@@ -254,7 +270,36 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
             },
             {
               scopedLimitNames,
-              onUsageLimits: (update) => snapshot.applyUsageLimits(update),
+              // Untraced: each live usage tick already runs inside the query's message handler.
+              onUsageLimits: Effect.fnUntraced(function* (update, cwd, isCurrent) {
+                const key = cwd ? yield* workspaceTokenKey(cwd) : undefined;
+                if (!(yield* isCurrent(key))) return;
+                if (key) {
+                  const scoped = yield* Cache.get(workspaceLimits, key);
+                  yield* Ref.update(scoped, (previous) =>
+                    applyUsageLimitsUpdate({ previous, update, checkedAt: update.checkedAt }),
+                  );
+                  return;
+                }
+                const current = yield* snapshot.getSnapshot;
+                if (!(yield* isCurrent(usageCredentialKeys.get(current.auth) ?? null))) return;
+                yield* snapshot.applyUsageLimits(update);
+              }),
+              captureUsageLogin: (launchToken) =>
+                tokenHash(
+                  launchToken === undefined ? undefined : { CLAUDE_CODE_OAUTH_TOKEN: launchToken },
+                ).pipe(
+                  Effect.map(
+                    (launched) => (key?: string | null) =>
+                      key === undefined
+                        ? readOauthTokenHash.pipe(Effect.map((current) => launched === current))
+                        : Effect.succeed(
+                            launched
+                              ? key === `token:${launched}`
+                              : key === null || key === savedLoginKey,
+                          ),
+                  ),
+                ),
               onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
               modelCatalog,
               routeModelCatalog: modelRoutes.route,
@@ -315,92 +360,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           }),
         },
       ).pipe(Effect.provideContext(adapterServices));
-||||||| base
-    const orchestrationAdapter = yield* makeLazyProviderAdapter({
-      instanceId,
-      driver: DRIVER_KIND,
-      hasNeedsOwnTurn: true,
-      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
-      planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
-      loadModule: () => import("../../orchestration-v2/Adapters/ClaudeAdapter.ts"),
-      create: ({ createClaudeAdapter }) =>
-        createClaudeAdapter(
-          {
-            instanceId,
-            displayName,
-            accentColor,
-            environment,
-            enabled,
-            config,
-          },
-          {
-            scopedLimitNames,
-            onUsageLimits: (update) => snapshot.applyUsageLimits(update),
-            onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
-            modelCatalog,
-            routeModelCatalog: modelRoutes.route,
-          },
-        ),
-=======
-    const orchestrationAdapter = yield* makeLazyProviderAdapter({
-      instanceId,
-      driver: DRIVER_KIND,
-      hasNeedsOwnTurn: true,
-      hasReadSteers: true,
-      // A restart drops the state of stdio MCP servers, and can miss the prompt cache behind a
-      // gateway. A running Claude follows external logins itself, so nothing invalidates it.
-      viewedIdlePolicy: () => ({ timeoutMs: 8 * 60 * 1000, invalidated: Effect.never }),
-      getCapabilities: () => Effect.succeed(ClaudeProviderCapabilities),
-      planSelectionTransition: () => Effect.succeed(turnScopedSelectionTransition()),
-      loadModule: () => import("../../orchestration-v2/Adapters/ClaudeAdapter.ts"),
-      create: ({ createClaudeAdapter }) =>
-        createClaudeAdapter(
-          {
-            instanceId,
-            displayName,
-            accentColor,
-            environment,
-            enabled,
-            config,
-          },
-          {
-            scopedLimitNames,
-            // Untraced: each live usage tick already runs inside the query's message handler.
-            onUsageLimits: Effect.fnUntraced(function* (update, cwd, isCurrent) {
-              const key = cwd ? yield* workspaceTokenKey(cwd) : undefined;
-              if (!(yield* isCurrent(key))) return;
-              if (key) {
-                const scoped = yield* Cache.get(workspaceLimits, key);
-                yield* Ref.update(scoped, (previous) =>
-                  applyUsageLimitsUpdate({ previous, update, checkedAt: update.checkedAt }),
-                );
-                return;
-              }
-              const current = yield* snapshot.getSnapshot;
-              if (!(yield* isCurrent(usageCredentialKeys.get(current.auth) ?? null))) return;
-              yield* snapshot.applyUsageLimits(update);
-            }),
-            captureUsageLogin: (launchToken) =>
-              tokenHash(
-                launchToken === undefined ? undefined : { CLAUDE_CODE_OAUTH_TOKEN: launchToken },
-              ).pipe(
-                Effect.map(
-                  (launched) => (key?: string | null) =>
-                    key === undefined
-                      ? readOauthTokenHash.pipe(Effect.map((current) => launched === current))
-                      : Effect.succeed(
-                          launched
-                            ? key === `token:${launched}`
-                            : key === null || key === savedLoginKey,
-                        ),
-                ),
-              ),
-            onSessionInit: (cwd) => Queue.offer(workspaceRescans, cwd).pipe(Effect.asVoid),
-            modelCatalog,
-            routeModelCatalog: modelRoutes.route,
-          },
-        ),
->>>>>>> theirs
     });
     const textGeneration = yield* makeClaudeTextGeneration(
       effectiveConfig,
@@ -410,19 +369,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       instanceId,
     );
 
-<<<<<<< ours
-    // The organization ID and name come from Claude's sign-in file, which T3 reads only with usage access.
-    const readOrganization = usageAccess.pipe(
-      Effect.flatMap((allowed) =>
-        allowed ? ClaudeResetCredits.readClaudeOrganization(accountConfigPath) : Effect.undefined,
-      ),
-||||||| base
-    // The organization ID comes from Claude's sign-in file, which T3 reads only with usage access.
-    const readOrganizationId = usageAccess.pipe(
-      Effect.flatMap((allowed) =>
-        allowed ? ClaudeResetCredits.readClaudeOrganizationId(accountConfigPath) : Effect.undefined,
-      ),
-=======
     const digest = yield* Digest.Digest;
     // Untraced: readClaudeSettingsEnv already traces the lookup. Keep credentials out of spans.
     const tokenHash = Effect.fnUntraced(
@@ -494,20 +440,19 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     }).pipe(
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
->>>>>>> theirs
     );
     let credential = yield* readProbeCredential;
     const stampCredential = (provider: ServerProvider) => {
       if (credential.key) usageCredentialKeys.set(provider.auth, credential.key);
       return provider;
     };
-    // The organization ID comes from Claude's sign-in file, which T3 reads only with usage access.
+    // The organization comes from Claude's sign-in file, which T3 reads only with usage access.
     // A token overrides that sign-in, so the file's organization is not the token's.
-    const readOrganizationId = Effect.fnUntraced(function* (
+    const readOrganization = Effect.fnUntraced(function* (
       capabilities: Pick<ClaudeCapabilitiesProbe, "tokenSource">,
     ) {
       if (!(yield* usageAccess) || usesOauthToken(capabilities)) return undefined;
-      return yield* ClaudeResetCredits.readClaudeOrganizationId(accountConfigPath);
+      return yield* ClaudeResetCredits.readClaudeOrganization(accountConfigPath);
     });
     // Per-instance capabilities cache: keyed on binary + resolved HOME so
     // account-specific probes never share auth metadata across instances.
@@ -515,24 +460,6 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
     const lastGoodCapabilities = yield* Ref.make<ClaudeCapabilitiesProbe | undefined>(undefined);
     const capabilitiesProbeCache = yield* Cache.makeWith(
       () =>
-<<<<<<< ours
-        probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
-          Effect.zipWith(readOrganization, (capabilities, organization) => ({
-            _tag: "fresh" as const,
-            capabilities: {
-              ...capabilities,
-              ...(organization?.id ? { workspaceId: organization.id } : {}),
-              ...(organization?.name ? { organizationName: organization.name } : {}),
-            },
-          })),
-||||||| base
-        probeClaudeCapabilities(effectiveConfig, processEnv, stateDir).pipe(
-          Effect.zipWith(readOrganizationId, (capabilities, workspaceId) => ({
-            _tag: "fresh" as const,
-            capabilities:
-              workspaceId === undefined ? capabilities : { ...capabilities, workspaceId },
-          })),
-=======
         probeClaudeCapabilities(
           effectiveConfig,
           processEnv,
@@ -541,15 +468,17 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
           credential.launch,
         ).pipe(
           Effect.flatMap((capabilities) =>
-            readOrganizationId(capabilities).pipe(
-              Effect.map((workspaceId) => ({
+            readOrganization(capabilities).pipe(
+              Effect.map((organization) => ({
                 _tag: "fresh" as const,
-                capabilities:
-                  workspaceId === undefined ? capabilities : { ...capabilities, workspaceId },
+                capabilities: {
+                  ...capabilities,
+                  ...(organization?.id ? { workspaceId: organization.id } : {}),
+                  ...(organization?.name ? { organizationName: organization.name } : {}),
+                },
               })),
             ),
           ),
->>>>>>> theirs
           Effect.tap(({ capabilities }) =>
             Ref.set(lastGoodCapabilities, capabilities).pipe(
               Effect.andThen(modelRoutes.record(capabilities.models ?? [])),
@@ -561,20 +490,10 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
               Effect.flatMap((capabilities) =>
                 capabilities === undefined
                   ? Effect.fail(error)
-<<<<<<< ours
-                  : readOrganization.pipe(
+                  : readOrganization(capabilities).pipe(
                       Effect.flatMap((organization) =>
                         organization?.id === capabilities.workspaceId &&
                         organization?.name === capabilities.organizationName
-||||||| base
-                  : readOrganizationId.pipe(
-                      Effect.flatMap((workspaceId) =>
-                        workspaceId === capabilities.workspaceId
-=======
-                  : readOrganizationId(capabilities).pipe(
-                      Effect.flatMap((workspaceId) =>
-                        workspaceId === capabilities.workspaceId
->>>>>>> theirs
                           ? Effect.succeed({
                               _tag: "fallback" as const,
                               capabilities: withoutUsage(capabilities),
@@ -689,19 +608,11 @@ export const ClaudeDriver: ProviderDriver<ClaudeSettings, ClaudeDriverEnv, Path.
       const usesSavedOAuth =
         Boolean(capabilities.subscriptionType) &&
         !capabilities.apiKeySource &&
-<<<<<<< ours
-        !processEnv.CLAUDE_CODE_OAUTH_TOKEN?.trim();
-      const organization = usesSavedOAuth ? yield* readOrganization : undefined;
-      const workspaceId = organization?.id;
-      const organizationName = organization?.name;
-||||||| base
-        !processEnv.CLAUDE_CODE_OAUTH_TOKEN?.trim();
-      const workspaceId = usesSavedOAuth ? yield* readOrganizationId : undefined;
-=======
         !processEnv.CLAUDE_CODE_OAUTH_TOKEN?.trim() &&
         !usesOauthToken(capabilities);
-      const workspaceId = usesSavedOAuth ? yield* readOrganizationId(capabilities) : undefined;
->>>>>>> theirs
+      const organization = usesSavedOAuth ? yield* readOrganization(capabilities) : undefined;
+      const workspaceId = organization?.id;
+      const organizationName = organization?.name;
       const auth =
         capabilities.email || workspaceId || organizationName
           ? {

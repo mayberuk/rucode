@@ -1,5 +1,8 @@
-import type { ProviderInstanceEnvironment, ProviderInstanceConfig } from "@t3tools/contracts/providerInstance";
-import type { ClaudeSettings } from "@t3tools/contracts/settings";
+import type {
+  ProviderInstanceEnvironment,
+  ProviderInstanceConfig,
+} from "@t3tools/contracts/providerInstance";
+import { ClaudeSettings } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -14,8 +17,6 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
 import { parseGitfileTarget } from "../../project/worktreeContainer.ts";
 import { readClaudeSettingsEnv } from "./ClaudeSkills.ts";
-
-
 
 const decodeClaudeSettings = Schema.decodeUnknownOption(ClaudeSettings);
 const quotePath = Schema.encodeSync(Schema.fromJsonString(Schema.String));
@@ -192,7 +193,6 @@ export const claudeLocalSettingsDirectory = Effect.fn("claudeLocalSettingsDirect
   }
 });
 
-<<<<<<< ours
 // Only the keys use real paths: the spawn keeps the literal path, which names the Keychain login.
 const canonicalClaudeHomePath = Effect.fnUntraced(function* (
   config: Pick<ClaudeSettings, "homePath">,
@@ -213,9 +213,6 @@ export const makeClaudeCredentialKey = Effect.fn("makeClaudeCredentialKey")(func
   return `claude:home:${yield* canonicalClaudeHomePath(config, environment)}`;
 });
 
-/** Names the transcripts: homes whose `projects` resolve to one folder can resume each other's sessions. */
-||||||| base
-=======
 export const decodeClaudeEnvSettings = Schema.decodeUnknownOption(
   fromLenientJson(
     Schema.StructWithRest(
@@ -267,7 +264,7 @@ export const readClaudeProjectOAuthToken = Effect.fn("readClaudeProjectOAuthToke
   return undefined;
 });
 
->>>>>>> theirs
+/** Names the transcripts: homes whose `projects` resolve to one folder can resume each other's sessions. */
 export const makeClaudeContinuationGroupKey = Effect.fn("makeClaudeContinuationGroupKey")(
   function* (
     config: Pick<ClaudeSettings, "homePath">,

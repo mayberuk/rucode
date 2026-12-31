@@ -1,6 +1,22 @@
 import { graphemePrefix } from "@t3tools/shared/graphemes";
 import type { MessageId, NodeId, RunId } from "@t3tools/contracts/baseSchemas";
-import { isDeliveredProviderTurn, latestProviderTurnForAttempt, ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE, type OrchestrationV2AppThread, type OrchestrationV2ConversationMessage, type OrchestrationV2PendingBackgroundTask, type OrchestrationV2ProviderThread, type OrchestrationV2ProviderTurn, type OrchestrationV2RestartCancelledBackgroundWork, type OrchestrationV2Run, type OrchestrationV2RunAttempt, type OrchestrationV2RuntimeRequest, type OrchestrationV2Subagent, type OrchestrationV2TurnItem, isOrchestrationV2WorkActive } from "@t3tools/contracts/orchestrationV2";
+import {
+  isDeliveredProviderTurn,
+  latestProviderTurnForAttempt,
+  ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ConversationMessage,
+  type OrchestrationV2PendingBackgroundTask,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2ProviderTurn,
+  type OrchestrationV2RestartCancelledBackgroundWork,
+  type OrchestrationV2Run,
+  type OrchestrationV2RunAttempt,
+  type OrchestrationV2RuntimeRequest,
+  type OrchestrationV2Subagent,
+  type OrchestrationV2TurnItem,
+  isOrchestrationV2WorkActive,
+} from "@t3tools/contracts/orchestrationV2";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { subagentHoldsCompletion } from "@t3tools/provider-core/server/subagentProjection";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
@@ -156,11 +172,6 @@ export function rosterTaskWork(task: OrchestrationV2PendingBackgroundTask): Work
   };
 }
 
-<<<<<<< ours
-export const MAX_NOTE_ENTRIES = 10;
-||||||| base
-const MAX_NOTE_ENTRIES = 10;
-=======
 /** The roster's entry for work that also has a turn item, listed under the item's native id or its own. */
 export function rosterTaskOfItem(
   item: Pick<OrchestrationV2TurnItem, "nativeItemRef">,
@@ -183,8 +194,7 @@ export function withRosterTask(
   };
 }
 
-const MAX_NOTE_ENTRIES = 10;
->>>>>>> theirs
+export const MAX_NOTE_ENTRIES = 10;
 
 /** Why background work stopped: a RuCode server restart, or the provider process exiting under a live server. */
 export type BackgroundWorkLossCause = "server_restart" | "provider_exit";
@@ -874,7 +884,6 @@ export function latestRestartContinuation(
   return current;
 }
 
-<<<<<<< ours
 /** The run's turn ended before the restart, so only the work it left behind can wake it. */
 export function isSettledBeforeRestart(
   source: Pick<OrchestrationV2Run, "status" | "activeAttemptId">,
@@ -904,8 +913,8 @@ function snoozeHoldsRun(
     thread.snoozedAt == null ||
     !DateTime.isGreaterThan(run.startedAt ?? run.requestedAt, thread.snoozedAt)
   );
-||||||| base
-=======
+}
+
 /** The run that answers for `run`: stopping a continuation that only redid other runs' work does not stop it. */
 export function answeringRestartContinuation(
   runs: ReadonlyArray<OrchestrationV2Run>,
@@ -921,7 +930,6 @@ export function answeringRestartContinuation(
     current = next;
   }
   return latest;
->>>>>>> theirs
 }
 
 export function restartContinuationBlockReason(

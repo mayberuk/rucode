@@ -57,8 +57,6 @@ import type { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import type * as DateTime from "effect/DateTime";
 import { AGENT_SESSION_MARKER } from "./instanceEnvironment.ts";
 
-
-
 /** The folders of a multi-folder thread besides `cwd`. Single-folder threads omit it. */
 export const ProviderAdapterRuntimeWorkspace = Schema.Struct({
   folders: Schema.Array(
@@ -1128,14 +1126,10 @@ export interface ProviderAdapterSessionRuntime {
   readonly supportsRestartSteerReceipts?: () => boolean;
   /** Native steers stay pending from submission until this session reports a receipt. */
   readonly reportsSteerAcceptance?: boolean;
-<<<<<<< ours
   /** Every prompt this session writes is preceded by the turn input's `onPromptHandoff`. */
   readonly marksPromptHandoff?: boolean;
-||||||| base
-=======
   /** Like `reportsSteerAcceptance`, but only for steers sent with `requeuedIfUnread`. */
   readonly reportsLaunchNoticeReads?: boolean;
->>>>>>> theirs
   readonly steerTurn: (
     input: ProviderAdapterSteerInput,
   ) => Effect.Effect<void, ProviderAdapterError>;

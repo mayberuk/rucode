@@ -14,7 +14,6 @@ import {
 import * as Redacted from "effect/Redacted";
 import { runtimePolicyEnvironment } from "./ProviderAdapter.ts";
 
-
 // Effect's spawner extends the real process.env, so these cases set it and return what was there.
 function replaceServerEnv(values: Record<string, string | undefined>) {
   const previous = Object.fromEntries(Object.keys(values).map((key) => [key, process.env[key]]));
@@ -196,7 +195,6 @@ describe("mergeProviderInstanceEnvironment", () => {
     }),
   );
 
-<<<<<<< ours
   it.effect("keeps the marker when its configured secret does not resolve", () =>
     Effect.gen(function* () {
       expect(
@@ -228,8 +226,6 @@ it("keeps workspace variables from overriding the provider's session marker", ()
       },
     }),
   ).toEqual({ PATH: "/bin" });
-||||||| base
-=======
   it.effect.each([
     { label: "follows the host's PATH", name: "GITLAB_HOST", expected: "C:\\Windows;C:\\glab" },
     { label: "keeps the instance's own PATH", name: "Path", expected: "configured" },
@@ -245,7 +241,6 @@ it("keeps workspace variables from overriding the provider's session marker", ()
       expect(paths.map(([, value]) => value)).toEqual([expected]);
     }).pipe(Effect.provideService(HostProcess.Platform, "win32")),
   );
->>>>>>> theirs
 });
 
 describe("withVendorCliInstallPath", () => {

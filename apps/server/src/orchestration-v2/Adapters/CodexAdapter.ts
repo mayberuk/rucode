@@ -242,8 +242,6 @@ import {
   enabledSkillNames,
 } from "./CodexAdapterSupport.ts";
 
-
-
 const CODEX_PROVIDER = CODEX_DRIVER_KIND;
 
 const CODEX_CAPACITY_MAX_RETRIES = 5;
@@ -9750,12 +9748,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             // same step as the last read.
             let input = codexInput;
             let restartObjective: string | undefined;
-<<<<<<< ours
-            yield* turnInput.onPromptHandoff ?? Effect.void;
-||||||| base
-=======
             let offered = false;
->>>>>>> theirs
             while (true) {
               if (continuation !== undefined) {
                 if (retryRemainingMs(continuation.retry, yield* DateTime.now) === 0)
@@ -9780,9 +9773,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const goal = continuesRestartGoal ? goalsByNativeThread.get(threadId) : undefined;
               const activeGoal = goal?.status === "active" ? goal : undefined;
               if (activeGoal?.objective === restartObjective) {
-                if (offered || turnInput.onPromptOffer === undefined) break;
+                if (
+                  offered ||
+                  (turnInput.onPromptOffer === undefined && turnInput.onPromptHandoff === undefined)
+                )
+                  break;
                 offered = true;
-                yield* turnInput.onPromptOffer;
+                yield* turnInput.onPromptOffer ?? Effect.void;
+                yield* turnInput.onPromptHandoff ?? Effect.void;
                 continue;
               }
               restartObjective = activeGoal?.objective;

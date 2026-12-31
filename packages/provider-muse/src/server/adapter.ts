@@ -101,7 +101,6 @@ import { turnScopedSelectionTransition } from "@t3tools/provider-core/server/sel
 import { isMuseCommand, museItemStatus, museToolPresentation } from "./itemPresentation.ts";
 import { MuseProviderCapabilities } from "./capabilities.ts";
 
-
 const MUSE_PROVIDER = ProviderDriverKind.make("muse");
 
 const isOpenSessionError = Schema.is(ProviderAdapter.ProviderAdapterOpenSessionError);
@@ -2203,12 +2202,8 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
               turnInput.runtimePolicy.workspace?.extraRoots ?? [],
               (root) => museCanonicalPath(root).pipe(Effect.flatMap(museWorkspaceRoot)),
             );
-<<<<<<< ours
-            yield* turnInput.onPromptHandoff ?? Effect.void;
-||||||| base
-=======
             yield* turnInput.onPromptOffer ?? Effect.void;
->>>>>>> theirs
+            yield* turnInput.onPromptHandoff ?? Effect.void;
             const result = yield* request(
               "turn/start",
               {

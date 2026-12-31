@@ -14,7 +14,6 @@ import type { ThreadTokenUsageSnapshot } from "@t3tools/contracts/providerRuntim
 import * as Config from "effect/Config";
 import * as DateTime from "effect/DateTime";
 
-
 export const DEFAULT_HANDOFF_TOKEN_CAP = 16_000;
 const HANDOFF_BYTE_CAP = 64_000;
 // A summary (40k), the user's own messages (80k), the last exchange (24k), recorded facts and framing.
@@ -459,41 +458,20 @@ export function selectHistory(input: {
   };
   // Tool items also carry role "assistant", so priority goes by kind. Conversation fills before
   // tool activity, except the latest activity item (the newest outcome) and the latest file change.
-<<<<<<< ours
   const isTurn = (message: OrchestrationV2HistoricalMessage) => isConversationKind(message.kind);
-  tryAdd(messages.findLastIndex(isUserInstruction));
-||||||| base
-  const isTurn = (message: OrchestrationV2HistoricalMessage) =>
-    CONVERSATION_KINDS.has(message.kind);
-  // A usage-limit resume or a bare /compact is still history, but it carries no new user instruction.
-  const isInstruction = (message: OrchestrationV2HistoricalMessage) =>
-    message.kind === "user_message" && !message.usageLimitResume && !isCompactionCommand(message);
-  tryAdd(messages.findLastIndex(isInstruction));
-=======
-  const isTurn = (message: OrchestrationV2HistoricalMessage) =>
-    CONVERSATION_KINDS.has(message.kind);
-  // A usage-limit resume or a bare /compact is still history, but it carries no new user instruction.
-  const isInstruction = (message: OrchestrationV2HistoricalMessage) =>
-    message.kind === "user_message" && !message.usageLimitResume && !isCompactionCommand(message);
-  const isUserInstruction = (message: OrchestrationV2HistoricalMessage) =>
-    !message.automatedPrompt && isInstruction(message);
-  const latestUser = messages.findLastIndex(isUserInstruction);
-  const latest = messages.findLastIndex(isInstruction);
-  tryAdd(latestUser);
+  const isTypedInstruction = (message: OrchestrationV2HistoricalMessage) =>
+    !message.automatedPrompt && isUserInstruction(message);
+  const latestTyped = messages.findLastIndex(isTypedInstruction);
+  const latest = messages.findLastIndex(isUserInstruction);
+  tryAdd(latestTyped);
   // An automated prompt may be the thread's brief: it yields to typed instructions, not to a reply.
-  if (latest !== latestUser) {
-    tryAdd(messages.findIndex(isUserInstruction));
+  if (latest !== latestTyped) {
+    tryAdd(messages.findIndex(isTypedInstruction));
     tryAdd(latest);
   }
->>>>>>> theirs
   tryAdd(messages.findLastIndex((message) => message.kind === "assistant_message"));
+  tryAdd(messages.findIndex(isTypedInstruction));
   tryAdd(messages.findIndex(isUserInstruction));
-<<<<<<< ours
-||||||| base
-  tryAdd(messages.findIndex(isInstruction));
-=======
-  tryAdd(messages.findIndex(isInstruction));
->>>>>>> theirs
   tryAdd(
     messages.findLastIndex((message) => !isTurn(message) && !REFERENCE_KINDS.has(message.kind)),
   );

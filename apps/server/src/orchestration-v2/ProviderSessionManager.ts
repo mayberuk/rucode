@@ -117,7 +117,6 @@ import * as ProviderRuntimeRecoveryService from "./ProviderRuntimeRecoveryServic
 import { groupClaudeTaskProcesses } from "../process/taskProcesses.ts";
 import * as ProviderSessionKeepAlive from "./ProviderSessionKeepAlive.ts";
 
-
 const DEFAULT_IDLE_TIMEOUT_MS = 2 * 60 * 1000;
 // A runtime that cannot restore its session comes back as a summary of the thread, so it stays longer.
 const NO_RESUME_IDLE_TIMEOUT_MS = 30 * 60 * 1000;
@@ -1100,17 +1099,11 @@ export const layerWithOptions = (
               subagent,
               mcpProject,
               ...gatewayHooks(threadId, routedFingerprint),
-<<<<<<< ours
-              tools: yield* routeThroughGateway(credential.config, tools, mcpGatewayEnabled),
+              tools: yield* routeThroughGateway(credential.config, tools),
               interactionMode: projectionStore.getThread(threadId).pipe(
                 Effect.map((thread) => thread.interactionMode),
                 Effect.orElseSucceed(() => "plan" as const),
               ),
-||||||| base
-              tools: yield* routeThroughGateway(credential.config, tools, mcpGatewayEnabled),
-=======
-              tools: yield* routeThroughGateway(credential.config, tools),
->>>>>>> theirs
               hasPendingWake: Effect.gen(function* () {
                 // Before the watches: a command gone from here has already ended its watch.
                 const agentEnds = [
@@ -1539,6 +1532,7 @@ export const layerWithOptions = (
         function* (input: {
           readonly entry: LiveSessionEntry;
           readonly reason: ProviderSessionReleaseReason;
+          readonly startOver: boolean;
           readonly detachedThreadId?: ThreadId;
         }) {
           if (
@@ -1568,9 +1562,15 @@ export const layerWithOptions = (
               const noteLostWork =
                 input.reason === "runtime_error" && providerThread.ownerNodeId === null;
               const roster = providerThread.pendingBackgroundTasks ?? [];
-              // Work an earlier start-over kept belongs to its watcher, not to this session.
+              // Work taken over from an earlier session belongs to its watcher, which clears it.
+              // A start-over still lists it, so the watcher learns that the conversation changed.
+              const isHeld = (task: OrchestrationV2PendingBackgroundTask) =>
+                task.outlivesSession === true ||
+                (!input.startOver &&
+                  adoptedTasks?.getTask(providerThread.id, task.taskId) !== undefined);
+              const heldTasks = roster.filter(isHeld);
               const tasks: ReadonlyArray<OrchestrationV2PendingBackgroundTask> = roster.filter(
-                (task) => !task.outlivesSession,
+                (task) => !isHeld(task),
               );
               released.push({
                 threadId,
@@ -1581,7 +1581,7 @@ export const layerWithOptions = (
                 driver: providerThread.driver,
                 tasks,
                 /** Tasks whose tool calls stay open because their process goes on. */
-                heldTasks: roster.filter((task) => task.outlivesSession),
+                heldTasks,
                 adoptedTaskIds: new Set<string>(),
                 taskIds: new Set(tasks.map((task) => task.taskId)),
                 lostTasks: noteLostWork ? tasks : [],
@@ -1589,7 +1589,10 @@ export const layerWithOptions = (
                   ? openItems.filter(
                       (item) =>
                         item.providerThreadId === providerThread.id &&
-                        (item.type !== "subagent" || item.origin === "provider_native"),
+                        (item.type !== "subagent" || item.origin === "provider_native") &&
+                        !heldTasks.some((task) =>
+                          ProviderRuntimeRecoveryService.rosterTaskOwnsItem(task, item),
+                        ),
                     )
                   : [],
               });
@@ -2290,15 +2293,11 @@ export const layerWithOptions = (
               onNone: () => Effect.void,
               onSome: (entry) =>
                 Effect.gen(function* () {
-<<<<<<< ours
                   yield* Ref.set(entry.releaseReason, input.reason);
-||||||| base
-=======
                   // First, so a session opened while this one closes gets a new process.
                   if (input.retireProcess === true) {
                     yield* entry.runtime.retireProcess ?? Effect.void;
                   }
->>>>>>> theirs
                   const detachedThread =
                     input.detachedThreadId === undefined
                       ? {}
@@ -2306,6 +2305,7 @@ export const layerWithOptions = (
                   const releasedProviderThreads = yield* readReleasedProviderThreads({
                     entry,
                     reason: input.reason,
+                    startOver: input.startOver === true,
                     ...detachedThread,
                   });
                   if (input.cancelIdleFiber !== false) {
@@ -2487,32 +2487,18 @@ export const layerWithOptions = (
           // dev server the agent started while its thread is still active.
           const hasListeningAgentServer = runtimeProcessBound
             ? false
-<<<<<<< ours
-            : yield* hasListeningAgentServerFor(entry.attachedThreadIds);
-          // Releasing the session drops its background copies, while preparing and once ready.
-          const hasBackgroundCompaction =
-||||||| base
-            : yield* hasListeningAgentServerFor(entry.attachedThreadIds);
-          const hasPendingWork =
-            hasPendingRuntimeWork ||
-            hasListeningAgentServer ||
-            // Releasing the session drops its background copies, while preparing and once ready.
-=======
             : yield* hasListeningAgentServerFor(entry.attachedThreadIds, input.providerSessionId);
           const holdsSkillHooks =
             probedRuntime.holdsSkillHooks !== undefined && (yield* probedRuntime.holdsSkillHooks);
-          const hasPendingWork =
-            hasPendingRuntimeWork ||
-            hasListeningAgentServer ||
-            holdsSkillHooks ||
-            // Releasing the session drops its background copies, while preparing and once ready.
->>>>>>> theirs
+          // Releasing the session drops its background copies, while preparing and once ready.
+          const hasBackgroundCompaction =
             (yield* Ref.get(entry.preparingCompactions)) > 0 ||
             (yield* Ref.get(entry.readyCompactions)).size > 0;
           // Closing now would skip the archive of a child whose parent has not taken its result.
           const hasPendingDelegatedChildResult =
             !hasPendingRuntimeWork &&
             !hasListeningAgentServer &&
+            !holdsSkillHooks &&
             !hasBackgroundCompaction &&
             Option.isSome(
               yield* Effect.findFirst(entry.idleThreadUnloads.values(), ({ threadId }) =>
@@ -2520,36 +2506,38 @@ export const layerWithOptions = (
                   Effect.map((child) => child === "awaiting_delivery"),
                 ),
               ),
-<<<<<<< ours
+            );
+          // agy resumed in a new process tells the agent that a restart stopped its subagents.
+          // Runtimes without their own idle time still close, so waiting parents free memory.
+          const waitsForDelegatedTask =
+            !hasPendingRuntimeWork &&
+            !hasListeningAgentServer &&
+            !holdsSkillHooks &&
+            !hasBackgroundCompaction &&
+            !hasPendingDelegatedChildResult &&
+            probedRuntime.idleTimeoutMs !== undefined &&
+            Option.isSome(
+              yield* Effect.findFirst(entry.attachedThreadIds, (threadId) =>
+                readDelegatedTaskWait(threadId).pipe(
+                  Effect.map(({ waiting }) => waiting),
+                  Effect.orElseSucceed(() => false),
+                ),
+              ),
             );
           const reason = hasPendingRuntimeWork
             ? "background_work"
             : hasListeningAgentServer
               ? "listening_agent_server"
-              : hasBackgroundCompaction
-                ? "background_compaction"
-                : hasPendingDelegatedChildResult
-                  ? "delegated_child_result"
-                  : yield* getKeepAliveReason(entry);
+              : holdsSkillHooks
+                ? "skill_hooks"
+                : hasBackgroundCompaction
+                  ? "background_compaction"
+                  : hasPendingDelegatedChildResult
+                    ? "delegated_child_result"
+                    : waitsForDelegatedTask
+                      ? "delegated_task_wait"
+                      : yield* getKeepAliveReason(entry);
           if (reason !== null) {
-||||||| base
-            );
-          if (hasPendingWork) {
-=======
-            ) ||
-            // agy resumed in a new process tells the agent that a restart stopped its subagents.
-            // Runtimes without their own idle time still close, so waiting parents free memory.
-            (probedRuntime.idleTimeoutMs !== undefined &&
-              Option.isSome(
-                yield* Effect.findFirst(entry.attachedThreadIds, (threadId) =>
-                  readDelegatedTaskWait(threadId).pipe(
-                    Effect.map(({ waiting }) => waiting),
-                    Effect.orElseSucceed(() => false),
-                  ),
-                ),
-              ));
-          if (hasPendingWork) {
->>>>>>> theirs
             const now = yield* Clock.currentTimeMillis;
             const pinnedSinceMs = entry.pinnedSinceMs ?? now;
             // Closing the process would kill work that ends with it, so only cap pins it would survive.
@@ -4656,7 +4644,6 @@ export const layerWithOptions = (
               const { runtime, poolChanged: checkPool } = yield* installationGate
                 .execute(
                   input.modelSelection.instanceId,
-<<<<<<< ours
                   Effect.gen(function* () {
                     const pool = yield* (
                       adapter.preparePoolSession?.({
@@ -4680,6 +4667,9 @@ export const layerWithOptions = (
                       ...(input.initialNativeThreadId === undefined
                         ? {}
                         : { initialNativeThreadId: input.initialNativeThreadId }),
+                      ...(input.requireExistingSession === true
+                        ? { requireExistingSession: true }
+                        : {}),
                       ...(input.initialProviderItemIdentityVersion === undefined
                         ? {}
                         : {
@@ -4688,54 +4678,6 @@ export const layerWithOptions = (
                           }),
                     });
                     return { runtime, poolChanged: pool?.poolChanged };
-||||||| base
-                  adapter.openSession({
-                    threadId: input.threadId,
-                    providerSessionId: input.providerSessionId,
-                    modelSelection: input.modelSelection,
-                    runtimePolicy: input.runtimePolicy,
-                    initialTurnAllowsPromptSuggestions:
-                      input.initialTurnAllowsPromptSuggestions === true,
-                    promptSuggestions: promptSuggestionsEnabled,
-                    backgroundCompaction: backgroundCompactionEnabled,
-                    ...(input.resumeFromSession === undefined
-                      ? {}
-                      : { resumeFromSession: input.resumeFromSession }),
-                    ...(input.initialNativeThreadId === undefined
-                      ? {}
-                      : { initialNativeThreadId: input.initialNativeThreadId }),
-                    ...(input.initialProviderItemIdentityVersion === undefined
-                      ? {}
-                      : {
-                          initialProviderItemIdentityVersion:
-                            input.initialProviderItemIdentityVersion,
-                        }),
-=======
-                  adapter.openSession({
-                    threadId: input.threadId,
-                    providerSessionId: input.providerSessionId,
-                    modelSelection: input.modelSelection,
-                    runtimePolicy: input.runtimePolicy,
-                    initialTurnAllowsPromptSuggestions:
-                      input.initialTurnAllowsPromptSuggestions === true,
-                    promptSuggestions: promptSuggestionsEnabled,
-                    backgroundCompaction: backgroundCompactionEnabled,
-                    ...(input.resumeFromSession === undefined
-                      ? {}
-                      : { resumeFromSession: input.resumeFromSession }),
-                    ...(input.initialNativeThreadId === undefined
-                      ? {}
-                      : { initialNativeThreadId: input.initialNativeThreadId }),
-                    ...(input.requireExistingSession === true
-                      ? { requireExistingSession: true }
-                      : {}),
-                    ...(input.initialProviderItemIdentityVersion === undefined
-                      ? {}
-                      : {
-                          initialProviderItemIdentityVersion:
-                            input.initialProviderItemIdentityVersion,
-                        }),
->>>>>>> theirs
                   }),
                   requestIdleRelease && adapter.requiresInstallationWhileRunning
                     ? { scope: sessionScope, requestIdleRelease, closed: sessionClosed }

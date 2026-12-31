@@ -5,7 +5,6 @@ import { vendorCliInstallDirectories } from "@t3tools/shared/vendorCliInstall";
 import * as Effect from "effect/Effect";
 import { expandHomeVariable } from "./pathExpansion.ts";
 
-
 export const AGENT_SESSION_MARKER = "RUCODE_AGENT_SESSION";
 
 /**
@@ -47,14 +46,11 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
 ) {
   // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
   const hostEnv = stripAppImageRuntimeEnv(baseEnv);
-  if (!environment || environment.length === 0) {
-    return { ...hostEnv, [AGENT_SESSION_MARKER]: "1" };
-  }
-
+  const configured = environment ?? [];
   const home = yield* HostProcess.HomeDirectory;
   const windows = (yield* HostProcess.Platform) === "win32";
   const next: NodeJS.ProcessEnv = { ...hostEnv };
-  for (const variable of environment) {
+  for (const variable of configured) {
     // Windows reads names without regard to case, and a child gets the first spelling in sort
     // order. Upper case sorts first, so the configured value wins even where a spawn merges the
     // parent environment back in.
@@ -69,13 +65,10 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
     if (typeof variable.value !== "string") delete next[name];
     else next[name] = expandHomeVariable(name, variable.value, home);
   }
-<<<<<<< ours
   next[AGENT_SESSION_MARKER] = "1";
-||||||| base
-=======
   // Drivers keep this copy for the instance's lifetime, while the server re-reads its own PATH
   // when a CLI is installed. An inherited PATH stays live so the instance finds that CLI too.
-  if (windows && !environment.some((variable) => variable.name.toUpperCase() === "PATH")) {
+  if (windows && !configured.some((variable) => variable.name.toUpperCase() === "PATH")) {
     const key = Object.keys(next).find((name) => name.toUpperCase() === "PATH");
     if (key !== undefined) {
       Object.defineProperty(next, key, {
@@ -85,6 +78,5 @@ export const mergeProviderInstanceEnvironment = Effect.fn(function* (
       });
     }
   }
->>>>>>> theirs
   return next;
 });

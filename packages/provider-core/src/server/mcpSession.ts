@@ -84,15 +84,9 @@ export interface McpProviderSessionConfig {
   readonly browserToolsAvailable: boolean;
   readonly capabilities?: ReadonlySet<string>;
   readonly agentDeviceEnvironment?: Readonly<Record<string, string>>;
-<<<<<<< ours
   /** The thread's mode now, which a process opened by an earlier turn may not reflect. */
   readonly interactionMode?: Effect.Effect<ProviderInteractionMode>;
-  /** True while a delegated task this thread started will wake it with its result. */
-||||||| base
-  /** True while a delegated task this thread started will wake it with its result. */
-=======
   /** True while a delegated task, or a pull request watch the current goal asked for, will wake this thread. */
->>>>>>> theirs
   readonly hasPendingWake?: Effect.Effect<boolean>;
   /** Recheck gateway routes before deciding whether a live process can serve this turn. */
   readonly refreshGatewayTools?: (

@@ -19,9 +19,27 @@ import * as ServerSettings from "../serverSettings.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import { isPromptCacheWarm } from "./IdleCompaction.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
-import { type BackgroundWorkLossCause, awaitingProviderThreadId, cancelledRosterTaskWork, cancelledTurnItemWork, continuationFailedBeforePrompt, isAwaitedWork, isRestartContinuationSource, cancelledBeforeStart, isRestartNoteSource, neverStarted, restartCancelledBackgroundWorkNote, restartContinuationBlockReason, restartContinuationNote, isSettledBeforeRestart, restartAdoptedBackgroundWorkNote, restartResumableSubagents, restartResumableSubagentsNote, rosterTaskWork } from "./RestartBackgroundNote.ts";
+import {
+  type BackgroundWorkLossCause,
+  awaitingProviderThreadId,
+  cancelledRosterTaskWork,
+  cancelledTurnItemWork,
+  continuationFailedBeforePrompt,
+  isAwaitedWork,
+  isRestartContinuationSource,
+  cancelledBeforeStart,
+  isRestartNoteSource,
+  neverStarted,
+  restartCancelledBackgroundWorkNote,
+  restartContinuationBlockReason,
+  restartContinuationNote,
+  isSettledBeforeRestart,
+  restartAdoptedBackgroundWorkNote,
+  restartResumableSubagents,
+  restartResumableSubagentsNote,
+  rosterTaskWork,
+} from "./RestartBackgroundNote.ts";
 import { ExternalSessionHolds } from "./ExternalSessionHolds.ts";
-
 
 const CONTINUE_PROMPT =
   "Continue where you left off. Your last turn was cut short, so a command or other action it started may have finished or may still be running. Before you repeat one that changes state, confirm it did not take effect and is not still running; if you cannot tell, say so instead of repeating it.";
@@ -245,24 +263,9 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
       !settledWithResumableWork
     )
       return yield* skip("source-ineligible");
-<<<<<<< ours
-    const reason = restartContinuationBlockReason(
-      projection,
-      source,
-      yield* DateTime.now,
-      settledWithResumableWork || isRestartNoteSource(source, projection.providerTurns),
-    );
-||||||| base
-    const reason = restartContinuationBlockReason(
-      projection,
-      source,
-      yield* DateTime.now,
-      isRestartNoteSource(source, projection.providerTurns),
-    );
-=======
-    const settled = isRestartNoteSource(source, projection.providerTurns);
+    const settled =
+      settledWithResumableWork || isRestartNoteSource(source, projection.providerTurns);
     const reason = restartContinuationBlockReason(projection, source, yield* DateTime.now, settled);
->>>>>>> theirs
     if (reason) return yield* skip(reason);
     if (
       projection.runs.some(
@@ -357,35 +360,6 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
         commandId: CommandId.make(`command:restart-continuation:${input.sourceRunId}`),
         threadId: input.threadId,
         messageId,
-<<<<<<< ours
-        text,
-        notification: {
-          source: { kind: "system" },
-          outcome: "updated",
-          summary:
-            input.cause === "provider_exit"
-              ? "The agent runtime exited and stopped background work"
-              : settledWithResumableWork
-                ? "RuCode restarted and requested subagent resumption"
-                : note.settled
-                  ? "RuCode restarted and stopped background work"
-                  : "RuCode restarted and resumed this turn",
-          detail: text,
-        },
-||||||| base
-        text,
-        notification: {
-          source: { kind: "system" },
-          outcome: "updated",
-          summary:
-            input.cause === "provider_exit"
-              ? "The agent runtime exited and stopped background work"
-              : note.settled
-                ? "RuCode restarted and stopped background work"
-                : "RuCode restarted and resumed this turn",
-          detail: text,
-        },
-=======
         text: compact?.text ?? text,
         idleCompaction: compact && idleCompactionOf(compact),
         notification: compact
@@ -396,12 +370,13 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
               summary:
                 input.cause === "provider_exit"
                   ? "The agent runtime exited and stopped background work"
-                  : note.settled
-                    ? "RuCode restarted and stopped background work"
-                    : "RuCode restarted and resumed this turn",
+                  : settledWithResumableWork
+                    ? "RuCode restarted and requested subagent resumption"
+                    : note.settled
+                      ? "RuCode restarted and stopped background work"
+                      : "RuCode restarted and resumed this turn",
               detail: text,
             },
->>>>>>> theirs
         attachments: [],
         modelSelection: source.modelSelection,
         dispatchMode: { type: "start_immediately" },

@@ -29,7 +29,6 @@ import {
 } from "./usageLimits.ts";
 import type { ManagedServerProvider } from "./snapshot.ts";
 
-
 interface ProviderSnapshotState {
   readonly snapshot: ServerProvider;
   readonly enrichmentGeneration: number;
@@ -388,46 +387,11 @@ export const makeManagedServerProvider = Effect.fn("makeManagedServerProvider")(
             !switchedAccount && usageLimits?.checkedAt === state.snapshot.usageLimits?.checkedAt
               ? state.usageAuthLabel
               : undefined;
-<<<<<<< ours
-          const labeledProbe =
-            usageAuthLabel === undefined
-              ? probedSnapshot
-              : {
-                  ...probedSnapshot,
-                  auth: { ...probedSnapshot.auth, label: usageAuthLabel ?? undefined },
-                };
-          const keptAuth = {
-            ...(workspaceId && !probedSnapshot.auth.workspaceId ? { workspaceId } : {}),
-            ...(organizationName && !probedSnapshot.auth.organizationName
-              ? { organizationName }
-              : {}),
-          };
-          const usageSnapshot = withUsageLimits(
-            Object.keys(keptAuth).length > 0
-              ? { ...labeledProbe, auth: { ...labeledProbe.auth, ...keptAuth } }
-              : labeledProbe,
-            usageLimits,
-          );
-||||||| base
-          const labeledProbe =
-            usageAuthLabel === undefined
-              ? probedSnapshot
-              : {
-                  ...probedSnapshot,
-                  auth: { ...probedSnapshot.auth, label: usageAuthLabel ?? undefined },
-                };
-          const usageSnapshot = withUsageLimits(
-            workspaceId && !probedSnapshot.auth.workspaceId
-              ? { ...labeledProbe, auth: { ...labeledProbe.auth, workspaceId } }
-              : labeledProbe,
-            usageLimits,
-          );
-=======
           let auth = probedSnapshot.auth;
           if (usageAuthLabel !== undefined) auth = { ...auth, label: usageAuthLabel ?? undefined };
           if (workspaceId && !auth.workspaceId) auth = { ...auth, workspaceId };
+          if (organizationName && !auth.organizationName) auth = { ...auth, organizationName };
           const usageSnapshot = withUsageLimits(probedSnapshot, usageLimits, auth);
->>>>>>> theirs
           const next = input.enrichSnapshot
             ? keepKnownLatestVersion(state.snapshot, usageSnapshot)
             : usageSnapshot;

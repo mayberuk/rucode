@@ -39,19 +39,6 @@ export function claudeTaskOutputRoot(
   return path.resolve(cwd ?? ".", base, `claude-${uid}`);
 }
 
-<<<<<<< ours
-export const locateClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.locate")(function* (input: {
-  readonly root: string;
-  readonly sessionId: string;
-  readonly taskId: string;
-}) {
-||||||| base
-const locate = Effect.fn("ClaudeTaskOutputTail.locate")(function* (input: {
-  readonly root: string;
-  readonly sessionId: string;
-  readonly taskId: string;
-}) {
-=======
 const fileExists = Effect.fnUntraced(function* (file: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   return yield* fileSystem.exists(file).pipe(Effect.orElseSucceed(() => false));
@@ -59,7 +46,6 @@ const fileExists = Effect.fnUntraced(function* (file: string) {
 
 /** Searches every project folder under `root` for the one that holds `output`. */
 const locate = Effect.fn("ClaudeTaskOutputTail.locate")(function* (root: string, output: string) {
->>>>>>> theirs
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const projects = yield* fileSystem.readDirectoryEntries(root).pipe(
@@ -73,6 +59,21 @@ const locate = Effect.fn("ClaudeTaskOutputTail.locate")(function* (root: string,
   );
   return projectDir;
 });
+
+export const locateClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.locateTask")(
+  function* (input: {
+    readonly root: string;
+    readonly sessionId: string;
+    readonly taskId: string;
+  }) {
+    const path = yield* Path.Path;
+    const output = path.join(input.sessionId, "tasks", `${input.taskId}.output`);
+    const projectDir = yield* locate(input.root, output);
+    return projectDir === undefined
+      ? Option.none<string>()
+      : Option.some(path.join(projectDir, output));
+  },
+);
 
 /** Complete stop on tool result or turn end, then await the effect; it performs a final read before returning. */
 export const tailClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.tail")(function* (input: {
@@ -95,19 +96,6 @@ export const tailClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.tail")(funct
       orElse: () => Effect.succeed(false),
     }),
   );
-<<<<<<< ours
-  let file = Option.none<string>();
-  for (let attempt = 0; Option.isNone(file); attempt += 1) {
-    file = yield* locateClaudeTaskOutput(input);
-    if (Option.isSome(file)) break;
-    if (attempt + 1 >= MAX_LOCATE_ATTEMPTS || (yield* pause)) return;
-||||||| base
-  let file = Option.none<string>();
-  for (let attempt = 0; Option.isNone(file); attempt += 1) {
-    file = yield* locate(input);
-    if (Option.isSome(file)) break;
-    if (attempt + 1 >= MAX_LOCATE_ATTEMPTS || (yield* pause)) return;
-=======
   const output = path.join(input.sessionId, "tasks", `${input.taskId}.output`);
   let filePath = path.join(yield* Ref.get(input.projectDir), output);
   let found = yield* fileExists(filePath);
@@ -137,7 +125,6 @@ export const tailClaudeTaskOutput = Effect.fn("ClaudeTaskOutputTail.tail")(funct
     const stopped = yield* pause;
     found = yield* fileExists(filePath);
     if (stopped && !found) return;
->>>>>>> theirs
   }
   let decoder = new TextDecoder("utf-8", { fatal: false });
   let offset = 0;

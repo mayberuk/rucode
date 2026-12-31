@@ -3,11 +3,31 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import type { ThreadToolOverrides, McpServerProjectOverrides } from "@t3tools/contracts/agentTools";
-import { EnvironmentId, EventId, ProjectId, ThreadId, ProviderSessionId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import {
+  EnvironmentId,
+  EventId,
+  ProjectId,
+  ThreadId,
+  ProviderSessionId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { type OrchestrationV2AppThread, type OrchestrationV2ProviderCapabilities, type OrchestrationV2ProviderSession, type OrchestrationV2ProviderThread, missingWorkspaceMessage, type OrchestrationV2DomainEvent, type OrchestrationV2ProviderRef, RUN_STOPPED_BY_USER_REASON } from "@t3tools/contracts/orchestrationV2";
+import {
+  type OrchestrationV2AppThread,
+  type OrchestrationV2ProviderCapabilities,
+  type OrchestrationV2ProviderSession,
+  type OrchestrationV2ProviderThread,
+  missingWorkspaceMessage,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ProviderRef,
+  RUN_STOPPED_BY_USER_REASON,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { ServerSettingsError, type ServerSettings as ServerSettingsType, ClaudeSettings } from "@t3tools/contracts/settings";
+import {
+  ServerSettingsError,
+  type ServerSettings as ServerSettingsType,
+  ClaudeSettings,
+} from "@t3tools/contracts/settings";
 import type {
   ThreadPullRequestLink,
   ThreadPullRequestWatch,
@@ -89,8 +109,6 @@ import * as ProcessRunner from "../processRunner.ts";
 import { ownedAgentSlice } from "../process/taskProcesses.ts";
 import { ChildProcessSpawner } from "effect/process";
 // oxlint-disable effecttsgo/node-builtin-import -- the start-over test owns a real subprocess.
-
-
 
 const layerTestDatabase = SqlitePersistence.layerMemory;
 const layerTestStores = Layer.merge(EventStore.layer, ProjectionStore.layer).pipe(
@@ -767,13 +785,9 @@ function layerTest(input: {
   readonly realOwnerCheck?: Partial<AccountOwnerCheckSettings>;
   readonly commandOutputLayer?: Layer.Layer<CommandOutputHub.CommandOutputHub>;
   readonly toolCallSweepGate?: ToolCallSweepGate;
-<<<<<<< ours
   /** Where kept background commands are found and where their wakes go. */
   readonly adoptionHost?: Layer.Layer<never>;
-||||||| base
-=======
   readonly fileSystemLayer?: Layer.Layer<FileSystem.FileSystem>;
->>>>>>> theirs
 }) {
   const layerConfiguredEventSink =
     input.flakyReleaseWrites !== undefined
@@ -2634,14 +2648,7 @@ it.effect.each([
     minutes: 30,
   },
 ])(
-<<<<<<< ours
   "ProviderSessionManagerV2 without a keep-alive service releases an idle session with $resume after $minutes minutes",
-  ({ supportsNativeResume, canResumeAfterRestart, runtimeIdleTimeoutMs, viewed, minutes }) =>
-||||||| base
-  "ProviderSessionManagerV2 releases an idle session with $resume after $minutes minutes",
-  ({ supportsNativeResume, canResumeAfterRestart, runtimeIdleTimeoutMs, viewed, minutes }) =>
-=======
-  "ProviderSessionManagerV2 releases an idle session with $resume after $minutes minutes",
   ({
     supportsNativeResume,
     canResumeAfterRestart,
@@ -2650,7 +2657,6 @@ it.effect.each([
     viewed,
     minutes,
   }) =>
->>>>>>> theirs
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
       const capabilities = {
@@ -2719,7 +2725,6 @@ it.effect.each([
     }),
 );
 
-<<<<<<< ours
 function makePendingRuntimeRequestEvents(input: {
   readonly idAllocator: IdAllocator.IdAllocatorV2["Service"];
   readonly threadId: ThreadId;
@@ -3162,11 +3167,8 @@ it.effect.each(["pending", "clear", "defect"] as const)(
         ),
       );
     }),
-||||||| base
-it.effect.each(["completed", "stalled"] as const)(
-  "ProviderSessionManagerV2 defers idle release for a background compaction up to the pin limit (%s)",
-  (outcome) =>
-=======
+);
+
 // Two native threads can share both the conversation and the app-server.
 it.effect("only the native thread that started a server stays loaded", () =>
   Effect.gen(function* () {
@@ -3221,7 +3223,6 @@ it.effect("only the native thread that started a server stays loaded", () =>
       ),
     );
   }),
->>>>>>> theirs
 );
 
 it.effect.each(["completed", "stalled"] as const)(
@@ -5466,7 +5467,6 @@ it.effect("ProviderSessionManagerV2 sends the feedback mode with every turn it s
   }),
 );
 
-<<<<<<< ours
 const keptCgroup = "/sys/fs/cgroup/t3-start-over-test";
 const keptScope = "t3code-claude-aaaa1111.scope";
 const jobSession = "session-start-over";
@@ -5800,8 +5800,8 @@ it.effect.each([
       Effect.scoped,
     );
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
-||||||| base
-=======
+);
+
 it.effect(
   "ProviderSessionManagerV2 records work in both the roster and a turn item once on runtime_error",
   () =>
@@ -5955,5 +5955,4 @@ it.effect(
         ]);
       }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 60_000 })), Effect.scoped);
     }),
->>>>>>> theirs
 );

@@ -1,5 +1,12 @@
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { CommandId, ThreadId, type ProviderThreadId, type RunAttemptId, type RunId, type NodeId } from "@t3tools/contracts/baseSchemas";
+import {
+  CommandId,
+  ThreadId,
+  type ProviderThreadId,
+  type RunAttemptId,
+  type RunId,
+  type NodeId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   isDelegatedAppThread,
   isProviderNativeSubagentThread,
@@ -32,18 +39,34 @@ import {
   restartContinuationRun,
   restartStopRequested,
 } from "./RestartContinuation.ts";
-import { isBufferedProviderNotification, isDelegatedResultItem, isUnreadSteer, isAutomaticMessage } from "./NotificationMailbox.ts";
+import {
+  isBufferedProviderNotification,
+  isDelegatedResultItem,
+  isUnreadSteer,
+  isAutomaticMessage,
+} from "./NotificationMailbox.ts";
 import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isStepNodeItem, STEP_NODE_ITEM_TYPES } from "./threadHistoryPaging.ts";
 import {
   endOrphanedNativeSubagent,
   endRunlessRootTurns,
 } from "@t3tools/provider-core/server/subagentProjection";
-import { awaitingProviderThreadId, cancelledRosterTaskWork, cancelledTurnItemWork, mergeRestartCancelledBackgroundWork, latestStartedRun, neverStarted, rosterTaskOfItem, withRosterTask, isPersonPrompt, isUnstartedRun, resumableClaudeSubagentId, rosterTaskWork } from "./RestartBackgroundNote.ts";
+import {
+  awaitingProviderThreadId,
+  cancelledRosterTaskWork,
+  cancelledTurnItemWork,
+  mergeRestartCancelledBackgroundWork,
+  latestStartedRun,
+  rosterTaskOfItem,
+  withRosterTask,
+  isPersonPrompt,
+  isUnstartedRun,
+  resumableClaudeSubagentId,
+  rosterTaskWork,
+} from "./RestartBackgroundNote.ts";
 import { type ClaudeTaskProcess, groupClaudeTaskProcesses } from "../process/taskProcesses.ts";
 import * as ProviderProcesses from "../process/providerProcesses.ts";
 import * as AdoptedBackgroundWork from "./AdoptedBackgroundWork.ts";
-
 
 export class ProviderRuntimeRecoveryError extends Schema.TaggedError<ProviderRuntimeRecoveryError>()(
   "ProviderRuntimeRecoveryError",
@@ -317,16 +340,12 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
-<<<<<<< ours
   const suppliedAdoption = yield* Effect.serviceOption(AdoptedBackgroundWork.Adoption);
   const adoption = Option.isSome(suppliedAdoption)
     ? suppliedAdoption.value
     : yield* AdoptedBackgroundWork.make;
   const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
-||||||| base
-=======
   const sql = yield* SqlClient.SqlClient;
->>>>>>> theirs
   type RecoverySession = ProjectionStore.ProjectionRuntimeRecoveryState["providerSessions"][number];
   /** Shared sessions stop on their first recovered thread; later threads still decide wakes from pre-recovery liveness. */
   const sessionsLiveAtStart = (
@@ -689,36 +708,15 @@ export const make = Effect.gen(function* () {
           cancelledBackgroundNativeIds.add(rosterTask.taskId);
         }
       };
-<<<<<<< ours
-      const unstartedRuns = runs.filter((run) => isUnstartedRun(run, projection));
-||||||| base
-      const unstartedRuns = runs.filter(
-        (run) =>
-          run.status === "starting" &&
-          neverStarted(run) &&
-          !projection.providerTurns.some((turn) => turn.runAttemptId === run.activeAttemptId) &&
-          !projection.runtimeRequests.some(
-            (request) =>
-              request.status === "pending" &&
-              projection.nodes.some((node) => node.id === request.nodeId && node.runId === run.id),
-          ),
-      );
-=======
-      const unstartedRuns = runs.filter(
-        (run) =>
-          (run.status === "starting" || preparesExistingWorkspace(run)) &&
-          neverStarted(run) &&
-          !projection.providerTurns.some((turn) => turn.runAttemptId === run.activeAttemptId) &&
-          !projection.runtimeRequests.some(
-            (request) =>
-              request.status === "pending" &&
-              projection.nodes.some((node) => node.id === request.nodeId && node.runId === run.id),
-          ),
+      const unstartedRuns = runs.filter((run) =>
+        isUnstartedRun(
+          preparesExistingWorkspace(run) ? { ...run, status: "starting" } : run,
+          projection,
+        ),
       );
       const preparingRuns = runs.filter(
         (run) => run.status === "preparing" && !unstartedRuns.includes(run),
       );
->>>>>>> theirs
       const queuedRuns = projection.runs.filter((run) => run.status === "queued");
       const pendingRuns = [...unstartedRuns, ...preparingRuns, ...queuedRuns];
       const queuedMessages =
@@ -744,21 +742,27 @@ export const make = Effect.gen(function* () {
       const bufferedMessageIds = new Set(
         queuedMessages.filter(isBufferedProviderNotification).map((message) => message.id),
       );
-<<<<<<< ours
       const automaticMessageIds = new Set(
         queuedMessages.filter(isAutomaticMessage).map((message) => message.id),
-||||||| base
-=======
+      );
       // The CLI and agents launch threads for the user too. A delegated task or a workflow step
       // reports its cancelled run to whoever waits for it instead.
       const launchedForUser =
         !isDelegatedAppThread(projection.thread) && projection.thread.workflowRun == null;
       const preparingMessageIds = new Set(
         unstartedRuns.flatMap((run) => (run.status === "preparing" ? [run.userMessageId] : [])),
->>>>>>> theirs
       );
       const retryableMessageIds = new Set(
-        queuedMessages.filter(isPersonPrompt).map((message) => message.id),
+        queuedMessages
+          .filter(
+            (message) =>
+              isPersonPrompt(message) ||
+              (launchedForUser &&
+                preparingMessageIds.has(message.id) &&
+                message.createdBy === "agent" &&
+                isPersonPrompt({ ...message, createdBy: "user" })),
+          )
+          .map((message) => message.id),
       );
       const neverHandedOver = (run: OrchestrationV2ThreadProjection["runs"][number]) => {
         const attempts = stored.attempts.filter((attempt) => attempt.runId === run.id);
@@ -770,7 +774,7 @@ export const make = Effect.gen(function* () {
           stored.runs.some(
             (candidate) =>
               candidate.id === run.id &&
-              candidate.status === "starting" &&
+              (candidate.status === "starting" || candidate.status === "preparing") &&
               candidate.startedAt === null,
           )
         );
@@ -780,24 +784,12 @@ export const make = Effect.gen(function* () {
         queuedMessages
           .filter(
             (message) =>
-<<<<<<< ours
-||||||| base
-              message.createdBy === "user" &&
-              message.scheduledTaskId === undefined &&
-=======
-              (message.createdBy === "user" ||
-                (launchedForUser &&
-                  message.createdBy === "agent" &&
-                  preparingMessageIds.has(message.id))) &&
-              message.scheduledTaskId === undefined &&
->>>>>>> theirs
               message.notification === undefined &&
               message.delegatedCompletion === undefined &&
               (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
           )
           .map((message) => message.id),
       );
-<<<<<<< ours
       // One the provider may already have waits for a person, like any other.
       const heldMessageIds = new Set([
         ...retryableMessageIds,
@@ -805,8 +797,6 @@ export const make = Effect.gen(function* () {
           .filter((run) => unreviewedMessageIds.has(run.userMessageId) && !neverHandedOver(run))
           .map((run) => run.userMessageId),
       ]);
-||||||| base
-=======
       const systemMessageIds = new Set(
         queuedMessages
           .filter(
@@ -843,7 +833,6 @@ export const make = Effect.gen(function* () {
         restartStopRequested(projections.getThreadRecords, projection.thread, run).pipe(
           Effect.mapError(readFailed),
         );
->>>>>>> theirs
       const resendCandidates = continueAfterRestart
         ? [...unstartedRuns, ...preparingRuns].filter((run) => {
             if (run.status === "preparing") return systemMessageIds.has(run.userMessageId);
@@ -857,30 +846,12 @@ export const make = Effect.gen(function* () {
                 pendingRequests.length === 0
               );
             }
-<<<<<<< ours
-            return unreviewedMessageIds.has(run.userMessageId) && neverHandedOver(run);
-||||||| base
-            // Nobody reviews a delegated, agent-sent or scheduled prompt.
-            return queuedMessages.some(
-              (message) =>
-                message.id === run.userMessageId &&
-                message.notification === undefined &&
-                message.delegatedCompletion === undefined &&
-                (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
+            // Of the system's prompts, only one a workflow step claims below is sent again.
+            return (
+              (unreviewedMessageIds.has(run.userMessageId) ||
+                systemMessageIds.has(run.userMessageId)) &&
+              neverHandedOver(run)
             );
-=======
-            // Nobody reviews a delegated, agent-sent, scheduled or workflow prompt. Of the system's,
-            // only one a workflow step claims below is sent again.
-            return queuedMessages.some(
-              (message) =>
-                message.id === run.userMessageId &&
-                message.notification === undefined &&
-                message.delegatedCompletion === undefined &&
-                (message.scheduledTaskId !== undefined ||
-                  message.creationSource === "mcp" ||
-                  systemMessageIds.has(message.id)),
-            );
->>>>>>> theirs
           })
         : [];
       const resentRuns: Array<OrchestrationV2ThreadProjection["runs"][number]> = [];
@@ -1037,10 +1008,7 @@ export const make = Effect.gen(function* () {
       runs = runs.filter((run) => !keptRuns.some((kept) => kept.id === run.id));
       const continuationRun =
         continueAfterRestart && trigger === "startup"
-          ? restartContinuationRun(
-              { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
-              now,
-            )
+          ? restartContinuationRun({ ...projectionWithoutAdoptedWork, providerSessions }, now)
           : undefined;
       // A later completed run releases a hold. With none to come, a workflow step would wait forever.
       let stepWaits =
@@ -1610,7 +1578,14 @@ export const make = Effect.gen(function* () {
         if (
           cancelledBackgroundWork.has(awaitingId) ||
           (providerThread?.ownerNodeId === null &&
-            providerThreadHasPendingBackgroundTasks(providerThread))
+            providerThread.pendingBackgroundTasks?.some(
+              (task) =>
+                !adoptedTaskIds(awaitingId).has(task.taskId) &&
+                ![...resumableSubagents.values()].some(
+                  (subagent) =>
+                    subagent.providerThreadId === awaitingId && subagent.taskId === task.taskId,
+                ),
+            ))
         )
           recordCancelledBackgroundItem(item);
       }
@@ -1708,27 +1683,6 @@ export const make = Effect.gen(function* () {
           },
         });
       }
-<<<<<<< ours
-      const continuationRun =
-        continueAfterRestart && trigger === "startup"
-          ? restartContinuationRun(
-              {
-                ...projectionWithoutAdoptedWork,
-                providerSessions,
-              },
-              now,
-            )
-          : undefined;
-||||||| base
-      const continuationRun =
-        continueAfterRestart && trigger === "startup"
-          ? restartContinuationRun(
-              { ...projection, providerSessions: sessionsLiveAtStart(projection, stoppedThisPass) },
-              now,
-            )
-          : undefined;
-=======
->>>>>>> theirs
       let processLossCount = 1;
       let waitingRuns: ReturnType<typeof restartQueue> = {};
       if (continuationRun && !isSettledRun(continuationRun)) {
@@ -1907,6 +1861,7 @@ export const make = Effect.gen(function* () {
               trigger,
               enabled,
               stoppedThisPass,
+              survivors,
             );
             return { projection, result };
           }).pipe(
@@ -1919,29 +1874,9 @@ export const make = Effect.gen(function* () {
               }).pipe(Effect.as(undefined)),
             ),
           );
-<<<<<<< ours
-          const enabled =
-            continueAfterRestart !== null &&
-            resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
-              .continueThreadsAfterServerUpdate;
-          const result = yield* reconcileProjection(
-            projection,
-            trigger,
-            enabled,
-            stoppedThisPass,
-            survivors,
-          );
-          adopted.push(...result.adopted);
-||||||| base
-          const enabled =
-            continueAfterRestart !== null &&
-            resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
-              .continueThreadsAfterServerUpdate;
-          const result = yield* reconcileProjection(projection, trigger, enabled, stoppedThisPass);
-=======
           if (reconciled === undefined) continue;
           const { projection, result } = reconciled;
->>>>>>> theirs
+          adopted.push(...result.adopted);
           for (const session of projection.providerSessions) {
             if (session.status !== "stopped" && session.status !== "error") {
               stoppedThisPass.set(session.id, session);
@@ -1965,7 +1900,6 @@ export const make = Effect.gen(function* () {
       // Eventless outbox cancellations also wait for the group's durable commit.
       if (cancelledEffectIds.length > 0) yield* outbox.signalCancellations(cancelledEffectIds);
     }
-<<<<<<< ours
     if (trigger === "startup") {
       yield* adoption
         .adopt(adopted)
@@ -1981,16 +1915,12 @@ export const make = Effect.gen(function* () {
       for (const unit of keptUnits) {
         if (!adoptedUnits.has(unit)) yield* adoption.finder.stopScope(unit);
       }
-||||||| base
-=======
-    // After the loop: a live thread sharing a session reads whether it was open.
-    if (trigger === "startup") {
+      // After the loop: a live thread sharing a session reads whether it was open.
       yield* projections.endDeletedThreadProviderWork.pipe(
         Effect.catch((cause) =>
           Effect.logWarning("Failed to end the provider work of deleted threads", { cause }),
         ),
       );
->>>>>>> theirs
     }
     const outboxReconciliation = yield* outbox.reconcileAfterProcessLoss.pipe(
       Effect.mapError(
