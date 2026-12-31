@@ -729,7 +729,8 @@ export function startThreadNotifications(
         const state = entry.previous.get(threadId);
         if (!state) return;
         // A run that ended on blocked tool calls alerts like a finished one, but asks for the user.
-        const kind = hasUnseenPermissionDenial(state.thread) ? "input" : gateKind;
+        const kind =
+          gateKind !== "card" && hasUnseenPermissionDenial(state.thread) ? "input" : gateKind;
         void getMessages().then((m) => {
           if (watched.get(environmentId) !== entry) return;
           const current = entry.previous.get(threadId);

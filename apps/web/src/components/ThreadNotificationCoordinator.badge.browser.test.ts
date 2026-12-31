@@ -778,6 +778,40 @@ it("announces a call card once and still announces how the runs beside it end", 
   await vi.waitFor(() => expect(titles().slice(3)).toEqual(["Input needed"]));
 });
 
+it("gives a call card its own alert beside a run that ended on blocked tool calls", async () => {
+  await using app = setup();
+  app.start();
+  const show = (card: Partial<typeof thread> = {}) =>
+    state.shells.set("one", {
+      status: "live",
+      snapshot: Option.some({
+        threads: [
+          {
+            ...toV2ThreadShell({
+              ...thread,
+              ...card,
+              latestTurn: {
+                turnId: "turn",
+                state: "completed",
+                completedAt: "2026-09-13T07:01:00.000Z",
+              },
+            }),
+            latestRunPermissionDenied: true,
+          },
+        ],
+      }),
+    });
+
+  show();
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(1));
+  show({ hasPendingUserInput: true, pendingRequestId: "question:call-1", callCardsOnly: true });
+  await vi.waitFor(() => expect(TestNotification.sent).toHaveLength(2));
+
+  const [ended, card] = TestNotification.sent;
+  expect(card!.tag).not.toBe(ended!.tag);
+  expect(ended!.close).not.toHaveBeenCalled();
+});
+
 it("opens the coordinator's page with its desk from the coordinator's notification", async () => {
   await using app = setup();
   registry.set(
