@@ -13,7 +13,7 @@ import { AlarmClockIcon, ArrowUpIcon, PencilIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
 import { useAssetUrls } from "../../../assets/assetUrls";
-import { useNowMinute } from "../../../hooks/useNowMinute";
+import { useNowUntil } from "../../../hooks/useNowUntil";
 import { readLocalApi } from "../../../localApi";
 import { useAtomCommand } from "../../../state/use-atom-command";
 import { formatUpcomingTimestamp } from "../../../timestampFormat";
@@ -71,7 +71,7 @@ function SendLaterRow(props: SendLaterMessagesProps & { readonly message: SendLa
   const { message, environmentId } = props;
   const gt = useGT();
   const resolve = useMessages();
-  const nowMs = Date.parse(`${useNowMinute()}Z`);
+  const nowMs = useNowUntil(Date.parse(message.sendAt));
   const { canSchedule, canList } = useSendLaterAccess(environmentId);
   const schedule = useAtomCommand(sendLaterEnvironment.schedule, { reportFailure: false });
   const sendNow = useAtomCommand(sendLaterEnvironment.sendNow, { reportFailure: false });

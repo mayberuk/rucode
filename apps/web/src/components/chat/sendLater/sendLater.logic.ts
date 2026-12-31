@@ -1,6 +1,7 @@
 import type { SendLaterMessage } from "@t3tools/contracts/sendLater";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { msg } from "gt-react";
+import { minutesLeft } from "~/hooks/useNowUntil";
 import type { MessageResolver } from "~/i18n/messages";
 import { formatDateTimeTimestamp, formatShortTimestamp } from "../../../timestampFormat";
 
@@ -14,7 +15,7 @@ export function delayLabel(minutes: number, resolve: MessageResolver): string {
 
 /** How long until a waiting message goes out, rounded up so it never reads as already due. */
 export function timeLeftLabel(sendAt: string, nowMs: number, resolve: MessageResolver): string {
-  const minutes = Math.max(1, Math.ceil((Date.parse(sendAt) - nowMs) / 60_000));
+  const minutes = Math.max(1, minutesLeft(Date.parse(sendAt), nowMs));
   if (minutes < 60) return resolve(msg`in ${{ minutes }} min`);
   const hours = Math.round(minutes / 60);
   if (hours < 24) return resolve(msg`in ${{ hours }} h`);
