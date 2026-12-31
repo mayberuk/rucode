@@ -40,7 +40,7 @@ A report's fields and main text always reach Chief. Details over 2,000 character
 
 ## Messages that tag Chief
 
-A person's message that tags Chief is copied to Chief as the person's own message, permissions included. That is why the tag is the one user action agents deliberately cannot perform: an agent that could write it could speak to Chief as the person. The sending server decides from the stored message whether it is a person's act, never from the text, and the receiving tools accept only linked servers. A tag in an agent's, scheduled or guest message stays a plain link. [Tagged messages](../../../apps/server/src/chief/ChiefCopies.ts)
+A person's message that tags Chief is copied to Chief as the person's own message, permissions included. That is why the tag is the one user action agents deliberately cannot perform: an agent that could write it could speak to Chief as the person. For the same reason `t3_queue` refuses to edit a waiting message that has the tag, or a waiting copy. The sending server decides from the stored message whether it is a person's act, never from the text, and the receiving tools accept only linked servers. A tag in an agent's, scheduled or guest message stays a plain link. [Tagged messages](../../../apps/server/src/chief/ChiefCopies.ts)
 
 The two halves share one path even when both chats are on one server. `chief-copy` on the server the message was typed on holds the state the person sees. `chief-copy-received` on Chief's server follows Chief's run, through restarts and usage limits, for up to 24 hours. Chief's message ID comes from the original's, so a lost reply can be retried without Chief getting the message twice.
 

@@ -153,6 +153,7 @@ import {
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
 import { ServerActivation, withoutParentSpan } from "../serverActivation.ts";
 import { recordThreadOpen } from "@t3tools/shared/paletteSearch";
+import { isChiefCopyRecord } from "@t3tools/shared/chief/copy";
 import { isSlashCommand } from "@t3tools/shared/composerTrigger";
 import {
   collectComposerContextReferences,
@@ -720,7 +721,7 @@ export type QueuedRunEditCommand = Extract<
   OrchestrationV2Command,
   { readonly type: "queued-run.edit" }
 > & {
-  /** An agent rewords the text without seeing what its links carry, so omitted ones are kept. */
+  /** Every agent edit sets it: agents do not see what links carry, so omitted ones are kept. */
   readonly keepContextLinks?: true;
 };
 type DispatchCommand =
@@ -17653,6 +17654,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         commandId: command.commandId,
         commandType: command.type,
         cause: "A guest's message cannot be edited. Cancel it instead.",
+      });
+    }
+    // Chief takes these as the person's words. A tag counts even unlinked: an edit could link it.
+    if (
+      command.keepContextLinks &&
+      (queuedMessage.context?.copiedFrom !== undefined ||
+        queuedMessage.context?.records.some(isChiefCopyRecord))
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Only the user can edit their message to Chief. Cancel it instead.",
       });
     }
     const text = command.keepContextLinks
