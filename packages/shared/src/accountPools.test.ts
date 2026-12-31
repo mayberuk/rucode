@@ -365,6 +365,22 @@ describe("orderPool", () => {
       [a, b, c],
     ],
     [
+      "another owner's account never moves up for having more left",
+      {
+        book: bookOf({ memberships: [member(a), member(work, { accepted: true })] }),
+        readings: readingsWith(low(a, 40, 20), low(work, 90, 40)),
+      },
+      [a, work],
+    ],
+    [
+      "a limited account does not decide where the day starts",
+      {
+        readings: readingsWith(out(a, 1), low(b, 15, 20), low(c, 90, 30)),
+        book: bookOf({ memberships: [member(a), member(b), member(c)] }),
+      },
+      [a, c, b],
+    ],
+    [
       "full ties go by key",
       {
         book: bookOf({ memberships: [member(b), member(c), member(a)] }),
@@ -608,6 +624,7 @@ describe("poolCandidates", () => {
       }),
     ).toStrictEqual({
       accountKey: a,
+      owner: "personal",
       instanceId: spare,
       backup: true,
       order: 3,

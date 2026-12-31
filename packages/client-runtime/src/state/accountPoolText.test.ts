@@ -218,6 +218,7 @@ describe("a pool", () => {
     order: Partial<PoolCandidate> = {},
   ): PoolCandidate => ({
     accountKey: AccountKey.make(name),
+    owner: "personal",
     instanceId: null,
     backup: false,
     order: 0,
