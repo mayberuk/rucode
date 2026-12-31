@@ -1758,6 +1758,7 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
     "[#65641] a grouped command runs bare and leaves history and files for the next prompt",
     () => {
       const command = Thread.ref("grouped-command-handoff");
+      const byAgent = Thread.ref("agent-command-handoff");
       const path = Thread.ref("path-prompt-handoff");
       const removed = Thread.ref("removed-command-handoff");
       const withFile = Thread.ref("grouped-command-with-file");
@@ -1800,15 +1801,17 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
         options: {
           readonly attachments?: ReadonlyArray<typeof recording>;
           readonly steer?: string;
+          readonly sender?: ThreadId;
         } = {},
       ) => [
         Story.when(Thread.switchProvider(thread, claudeModel)),
         Story.when(
-          Thread.send(
-            thread,
-            text,
-            options.attachments === undefined ? {} : { attachments: options.attachments },
-          ),
+          Thread.send(thread, text, {
+            ...(options.attachments === undefined ? {} : { attachments: options.attachments }),
+            ...(options.sender === undefined
+              ? {}
+              : { createdBy: "agent", creationSource: "mcp", senderThreadId: options.sender }),
+          }),
         ),
         Story.call(codex.unloadThread, { threadId: thread }),
         Story.succeed(codex.unloadThread),
@@ -1850,6 +1853,11 @@ describe("Regressions: Provider Switch & Fork Recovery", () => {
         ...turn(command, claude, { text: /Ship the cache fix first\.[\s\S]*What changed\?$/ }),
         Story.when(Thread.send(command, "Thanks")),
         ...turn(command, claude, { text: "Thanks" }),
+        ...reviewed(byAgent),
+        ...switchToClaude(byAgent, "/git/hello WORLD", { sender: command }),
+        ...turn(byAgent, claude, {
+          text: /^\/git\/hello WORLD\n\n\[[^\n]*not the user\.\]$/,
+        }),
 
         // None of these can run as a command without losing something, so each takes the history.
         ...reviewed(path),

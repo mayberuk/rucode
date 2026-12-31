@@ -1,7 +1,7 @@
 import type { MessageId } from "@t3tools/contracts/baseSchemas";
 import {
   latestProviderTurnForAttempt,
-  withMessageSenderNote,
+  opensWithCommand,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ThreadProjection,
   type OrchestrationV2TurnItem,
@@ -34,7 +34,7 @@ function threadMessageReference(message: PromptMessage): string {
 
 /**
  * Another thread's message, unless it opens this thread: that one is the thread's task. Commands
- * and skill mentions get no sender note and must reach the provider as sent.
+ * and skill mentions must reach the provider as sent, not as a reference.
  */
 function isThreadMessage(message: PromptMessage, opensThread: boolean) {
   return (
@@ -44,7 +44,7 @@ function isThreadMessage(message: PromptMessage, opensThread: boolean) {
     message.context?.chiefAnswers === undefined &&
     message.createdBy === "agent" &&
     (message.senderThreadId !== undefined || message.linkedSender !== undefined) &&
-    withMessageSenderNote(message, message.text) !== message.text
+    !opensWithCommand(message.text)
   );
 }
 

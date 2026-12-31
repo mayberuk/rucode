@@ -150,6 +150,18 @@ describe("handoff budget", () => {
       completedAt: now,
       updatedAt: now,
     };
+    const sent = historicalMessage({
+      ...base,
+      type: "user_message",
+      messageId: MessageId.make("message:sent"),
+      inputIntent: "turn_start",
+      text: "$Note: merge it",
+      attachments: [],
+      createdBy: "agent",
+      creationSource: "mcp",
+      senderThreadId: ThreadId.make("thread:sender"),
+    });
+    assert.match(sent!.text, /^\[RuCode: the agent in [^\n]*not the user\.\]\n\n\$Note: merge it$/);
     const command = historicalMessage({
       ...base,
       type: "command_execution",
