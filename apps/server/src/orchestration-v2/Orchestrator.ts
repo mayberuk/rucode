@@ -17715,6 +17715,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     }
     const editedAttachments =
       command.attachments === undefined ? {} : { attachments: command.attachments };
+    const copiedFrom = queuedMessage.context?.copiedFrom;
+    const editedContext = command.context ? { context: { ...command.context, copiedFrom } } : {};
     const { followsThreadSelection: _followsThreadSelection, ...pinnedMessage } = queuedMessage;
     yield* emitEvent({
       type: "message.updated",
@@ -17729,7 +17731,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // Any thread's agent can edit a queued message, so the new words are not the task.
         delegatedTaskPrompt: undefined,
         ...editedAttachments,
-        ...(command.context ? { context: command.context } : {}),
+        ...editedContext,
         updatedAt: now,
       }),
     });
@@ -17746,7 +17748,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           text,
           delegatedTaskPrompt: undefined,
           ...editedAttachments,
-          ...(command.context ? { context: command.context } : {}),
+          ...editedContext,
           updatedAt: now,
         }),
       });

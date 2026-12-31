@@ -15,6 +15,7 @@ import {
 import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 import type { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrationV2";
 import { isThreadMoveMessage } from "@t3tools/contracts/orchestratorMcp";
+import { isChiefCopyRecord } from "@t3tools/shared/chief/copy";
 import { messageSenderReference, threadReferenceRef } from "@t3tools/client-runtime/thread-origin";
 import {
   resolveUserMessageDelivery,
@@ -62,6 +63,7 @@ import {
   LinkIcon,
 } from "lucide-react";
 import { chiefMails, mailReader } from "../chief/conversation/chiefMail.logic";
+import { ChiefAnswerLine, ChiefCopyLine, CopiedFromLine } from "../chief/conversation/CopyLines";
 import { MailLines } from "../chief/conversation/MailLines";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
@@ -452,11 +454,22 @@ export function UserMessageRow({ row }: { row: Extract<TimelineRow, { kind: "mes
   const note = useModelSwitchNote(ctx.activeThreadEnvironmentId, modelSwitch);
   const mails = chiefMails(row.message);
   const activeFindEntryId = use(ThreadFindTimelineContext)?.activeFindMatch?.entryId;
+  const sender = messageSenderReference(row.message);
+  const answeringChief =
+    sender === null ? null : threadReferenceRef(sender, ctx.activeThreadEnvironmentId);
   const specialRow =
     mails !== null ? (
       <MailLines
         mails={mails}
         at={row.createdAt}
+        reader={mailReader(ctx, activeFindEntryId === row.id)}
+      />
+    ) : row.message.context?.chiefAnswers !== undefined ? (
+      <ChiefAnswerLine
+        text={row.message.text}
+        question={row.message.context.chiefAnswers.question}
+        at={row.createdAt}
+        chief={answeringChief}
         reader={mailReader(ctx, activeFindEntryId === row.id)}
       />
     ) : ctx.workflowOpening?.messageId === row.message.id ? (
@@ -748,6 +761,7 @@ function UserTimelineRow({
   const gt = useGT();
   const m = useMessages();
   const { onImageExpand, onFileOpen } = ctx;
+  const activeFindEntryId = use(ThreadFindTimelineContext)?.activeFindMatch?.entryId;
   const coarsePointer = useMediaQuery({ pointer: "coarse" });
   const sender = messageSenderReference(row.message);
   const senderRef =
@@ -1259,6 +1273,25 @@ function UserTimelineRow({
       </div>
     </div>
   );
+  const { copiedFrom, records: contextRecords } = row.message.context ?? {};
+  const taggedChief =
+    ctx.turnItemSource === undefined &&
+    userMessage.attribution === null &&
+    contextRecords?.some(isChiefCopyRecord) === true;
+  const chiefLine = copiedFrom ? (
+    <CopiedFromLine
+      from={copiedFrom}
+      at={row.message.createdAt}
+      reader={mailReader(ctx, activeFindEntryId === row.id)}
+    />
+  ) : taggedChief ? (
+    <ChiefCopyLine
+      messageId={row.message.id}
+      environmentId={ctx.activeThreadEnvironmentId}
+      canOperate={ctx.canOperateThread}
+      onOpenThread={ctx.onOpenThread}
+    />
+  ) : null;
   const footerActions =
     folded && !expanded ? null : showSentDetails ? (
       <SentMessageDetails key={row.message.id} text={row.message.text} actions={messageActions} />
@@ -1517,6 +1550,7 @@ function UserTimelineRow({
           </div>
         ) : null}
       </div>
+      {chiefLine}
       {showSentDetails ? (
         <>
           {footerActions}

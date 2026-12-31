@@ -506,6 +506,12 @@ export function formatComposerContextProviderPayload(record: KnownComposerContex
     case "skill":
       return `name: ${record.name}`;
     case "thread":
+      if (record.sendCopy)
+        return [
+          `threadId: ${record.threadId}`,
+          `environmentId: ${record.environmentId}`,
+          `The user also sent this message to Chief, the user's assistant across all chats. RuCode passes on the user's exact words, and Chief's answer arrives in this chat by itself. Before anything else, give Chief a few sentences of background it cannot see from there with one t3_thread_send(${JSON.stringify({ threadId: record.threadId, environmentId: record.environmentId, message: "…" })}); do not repeat the message or answer for Chief. Then do your own part of the message without waiting for Chief, unless the user tells you to wait. If it is only for Chief, end your turn in one short sentence.`,
+        ].join("\n");
       return [
         `title: ${record.title}`,
         `threadId: ${record.threadId}`,

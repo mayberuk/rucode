@@ -235,6 +235,8 @@ import {
   type TerminalContextDraft,
   type TerminalContextSelection,
 } from "../../lib/terminalContext";
+import { typedChiefTag } from "@t3tools/client-runtime/composerThreadItems";
+import { chiefCopyRecord } from "@t3tools/shared/chief/copy";
 import {
   environmentContextRecord,
   formatComposerContextReference,
@@ -1689,6 +1691,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     settledTrigger: settledComposerTrigger,
     isLoading: isComposerMenuLoading,
     emptyState: composerMenuEmptyState,
+    taggableChief,
   } = useComposerMenuItems({
     composerTrigger,
     environmentId,
@@ -2422,7 +2425,6 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       onRestoreEditingQueuedAttachment?.(attachment);
     }
   };
-  const onPromptChangeStable = useStableCallback(onPromptChange);
 
   const pendingPromptCursorRef = useRef<{
     targetKey: string;
@@ -2513,6 +2515,37 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     return true;
   };
   const applyPromptReplacementStable = useStableCallback(applyPromptReplacement);
+
+  const insertChiefTag = (
+    chief: ScopedThreadRef,
+    range: { readonly start: number; readonly end: number },
+    expectedText: string,
+  ): boolean => {
+    const record = chiefCopyRecord(chief);
+    const reference = formatInlineContextReference(threadContextReference(record));
+    const separated = /^[\s\p{P}]/u.test(promptRef.current.slice(range.end));
+    const replacement = separated ? reference : `${reference} `;
+    const applied = applyPromptReplacement(range.start, range.end, replacement, {
+      expectedText,
+      expandedCursorAfterReplace: range.start + reference.length + 1,
+    });
+    if (applied) {
+      addComposerDraftThreadContexts(attachmentDraftTarget, [record], { appendReference: false });
+    }
+    return applied;
+  };
+
+  const onEditorChange = useStableCallback((...edit: Parameters<typeof onPromptChange>) => {
+    const [text, , cursor, , , textChanged] = edit;
+    const tag =
+      taggableChief !== null && textChanged
+        ? typedChiefTag({ previous: promptRef.current, text, cursor })
+        : null;
+    onPromptChange(...edit);
+    if (tag === null || taggableChief === null) return;
+    // The editor is still reporting this edit, so its text is replaced once that is over.
+    queueMicrotask(() => insertChiefTag(taggableChief, tag, text.slice(tag.start, tag.end)));
+  });
 
   const readComposerSnapshot = (): {
     value: string;
@@ -3064,6 +3097,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         addComposerDraftReviewComment(composerDraftTarget, comment, {
           appendReference: false,
         });
+        setComposerHighlightedItemId(null);
+      }
+      return;
+    }
+    if (item.type === "chief") {
+      if (trigger.kind !== "path") return;
+      const { rangeStart: start, rangeEnd: end } = trigger;
+      if (insertChiefTag(item.thread, { start, end }, snapshot.value.slice(start, end))) {
         setComposerHighlightedItemId(null);
       }
       return;
@@ -5848,7 +5889,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     importContextFragment={importContextFragmentStable}
                     skills={selectedProviderSkills}
                     className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
-                    onChange={onPromptChangeStable}
+                    onChange={onEditorChange}
                     onCommandKeyDown={onComposerCommandKeyStable}
                     onPageScrollKeyDown={onPageScrollKeyDown}
                     onPageScrollKeyUp={onPageScrollKeyUp}

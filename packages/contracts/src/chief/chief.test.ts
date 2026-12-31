@@ -59,6 +59,7 @@ it("assigns every Chief, coordinator switch and plan RPC its wire name and scope
     "chief.update",
     "chief.answer",
     "chief.changeAnswer",
+    "chief.changeCopy",
     "chief.later",
     "chief.bringBack",
     "chief.acceptAlways",

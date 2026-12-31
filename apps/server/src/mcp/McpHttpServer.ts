@@ -43,7 +43,10 @@ import {
 import { DeviceToolError } from "@t3tools/contracts/device";
 import { managedCapabilityDenial } from "@t3tools/contracts/managedPolicy";
 import { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrationV2";
-import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpFailure,
+  type OrchestratorMcpThreadSendResult,
+} from "@t3tools/contracts/orchestratorMcp";
 import {
   type PreviewAutomationConsoleEntry,
   PreviewAutomationError,
@@ -1857,6 +1860,45 @@ const makeChiefHandoff = Effect.gen(function* () {
   });
 });
 
+/** A chat's message to Chief becomes background for a message the person tagged Chief in there. */
+const makeChiefNotes = Effect.gen(function* () {
+  const holder = yield* AgentMessageGate;
+  return Effect.fnUntraced(function* (name: string, payload: unknown) {
+    if (
+      holder.copies === undefined ||
+      name !== "t3_thread_send" ||
+      !Predicate.isObject(payload) ||
+      !isThreadId(payload.threadId) ||
+      typeof payload.message !== "string"
+    )
+      return undefined;
+    const scope = Option.getOrUndefined(
+      yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+    );
+    if (scope?.thread === undefined || scope.client !== undefined) return undefined;
+    const { threadId } = payload;
+    const environmentId = isEnvironmentId(payload.environmentId)
+      ? payload.environmentId
+      : scope.environmentId;
+    const messageId = yield* holder.copies.notes({
+      threadId: scope.thread.threadId,
+      chief: { environmentId, threadId },
+      text: payload.message,
+    });
+    if (messageId === null) return undefined;
+    const result: OrchestratorMcpThreadSendResult = {
+      threadId,
+      messageId,
+      delivery: "batched",
+      note: "Chief gets this as background, together with the user's message. Chief's answer arrives in this chat by itself.",
+    };
+    return new McpSchema.CallToolResult({
+      content: [{ type: "text", text: encodeJsonText(result) }],
+      structuredContent: result,
+    });
+  });
+});
+
 /** Each tool call gets a span named for its tool; arguments stay out, as they carry prompts and IDs. */
 const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, R>(
   registration: Effect.Effect<A, E, R>,
@@ -1864,19 +1906,20 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
   const server = yield* McpServer.McpServer;
   const checkTool = yield* makeToolCheck;
   const chiefHandoff = yield* makeChiefHandoff;
+  const chiefNotes = yield* makeChiefNotes;
   const tracingServer = McpServer.McpServer.of({
     ...server,
     addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
       const name = options.tool.name;
       const handle = chatHandoffTools.has(name)
         ? (payload: unknown) =>
-            chiefHandoff(name, payload).pipe(
-              Effect.flatMap((record) =>
-                record === undefined
-                  ? options.handle(payload)
-                  : options.handle(payload).pipe(Effect.tap(record)),
-              ),
-            )
+            Effect.gen(function* () {
+              const taken = yield* chiefNotes(name, payload);
+              if (taken !== undefined) return taken;
+              const record = yield* chiefHandoff(name, payload);
+              const result = options.handle(payload);
+              return yield* record === undefined ? result : Effect.tap(result, record);
+            })
         : options.handle;
       return server.addTool({
         ...options,

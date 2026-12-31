@@ -522,11 +522,15 @@ export function useComposerContextImport(input: {
             !linkedEnvironments.has(record.environmentId)
           )
             break;
+          // An answer to an agent's question is not a message Chief could get a copy of.
+          if (record.sendCopy && questionAttachmentTarget !== null) break;
           // Threads reuse their destination record by identity, reminting only on an ID collision.
           const threads = getComposerDraft(threadDraftTarget)?.threadContexts ?? [];
           const attached = threads.find(
             (thread) =>
-              thread.environmentId === record.environmentId && thread.threadId === record.threadId,
+              thread.environmentId === record.environmentId &&
+              thread.threadId === record.threadId &&
+              thread.sendCopy === record.sendCopy,
           );
           const imported =
             attached ??

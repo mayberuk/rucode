@@ -2531,7 +2531,10 @@ it.effect(
           "chief_apply_ready",
           "chief_apply_setting",
           "chief_receive_answer",
+          "chief_receive_copy",
           "chief_receive_question",
+          "chief_stop_copy",
+          "chief_update_copy",
           "chief_work_reading",
           "chief_work_state",
         ]);

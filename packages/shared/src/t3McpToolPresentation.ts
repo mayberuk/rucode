@@ -174,6 +174,18 @@ const T3_MCP_TOOL_DEFINITIONS = {
     ["Receive", "Receiving", "Received", "a linked answer"],
     "capabilities",
   ),
+  chief_receive_copy: tool(
+    ["Receive", "Receiving", "Received", "a linked message for Chief"],
+    "capabilities",
+  ),
+  chief_stop_copy: tool(
+    ["Withdraw", "Withdrawing", "Withdrew", "a linked message for Chief"],
+    "capabilities",
+  ),
+  chief_update_copy: tool(
+    ["Receive", "Receiving", "Received", "Chief's answer from a linked server"],
+    "capabilities",
+  ),
   chief_list: tool(["Read", "Reading", "Read", "the list of promises"], "capabilities"),
   chief_track: tool(["Record", "Recording", "Recorded", "a promise or decision"], "capabilities"),
   chief_work_reading: tool(["Read", "Reading", "Read", "linked work facts"], "capabilities"),

@@ -40,6 +40,7 @@ import {
   ChiefDirectory,
   ChiefService,
 } from "../../../chief/services.ts";
+import * as Services from "../../../chief/services.ts";
 import * as Coordinator from "../../../coordinator/CoordinatorService.ts";
 import * as PeerLinks from "../../../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../../../peer/PeerMcpClient.ts";
@@ -1720,6 +1721,59 @@ it.effect("binds the question to its sending link and the answer to the original
   }),
 );
 
+const copyArgs = {
+  copiedFrom: {
+    environmentId: client.linkedEnvironmentId,
+    threadId: ThreadId.make("calendar"),
+    messageId: MessageId.make("message"),
+    title: "Calendar",
+    notes: "",
+    notesByAgent: false,
+  },
+  text: "@Chief ship?",
+  context: { version: 1, records: [] },
+  attachments: [],
+  creationSource: "web",
+};
+
+it.effect("takes a message for Chief only from the server it was typed on", () =>
+  Effect.gen(function* () {
+    const calls: unknown[] = [];
+    const copies = Layer.succeed(Services.ChiefCopies, {
+      change: () => Effect.die("unused"),
+      receive: ({ text }) =>
+        Effect.sync(() => {
+          calls.push(text);
+          return { state: "queued" as const };
+        }),
+      stop: (messageId, from) =>
+        Effect.sync(() => {
+          calls.push([messageId, from]);
+          return "stopped" as const;
+        }),
+      update: ({ state }, by) =>
+        Effect.sync(() => {
+          calls.push([state, by]);
+        }),
+    });
+    yield* Effect.gen(function* () {
+      const forged = {
+        ...copyArgs,
+        copiedFrom: { ...copyArgs.copiedFrom, environmentId: peerRef.environmentId },
+      };
+      expect((yield* call(linked, "chief_receive_copy", forged)).isError).toBe(true);
+      yield* call(linked, "chief_receive_copy", copyArgs);
+      yield* call(linked, "chief_stop_copy", { messageId: "message" });
+      yield* call(linked, "chief_update_copy", { messageId: "message", state: "working" });
+      expect(calls).toEqual([
+        copyArgs.text,
+        ["message", client.linkedEnvironmentId],
+        ["working", client.linkedEnvironmentId],
+      ]);
+    }).pipe(Effect.provide(toolkit.pipe(Layer.provide(copies))));
+  }),
+);
+
 const readyArgs = {
   threadId: ThreadId.make("driver"),
   name: "Export reports",
@@ -1801,6 +1855,9 @@ it.effect("refuses every linked write when a chat calls it directly", () =>
           },
         },
       },
+      { name: "chief_receive_copy", args: copyArgs },
+      { name: "chief_stop_copy", args: { messageId: "message" } },
+      { name: "chief_update_copy", args: { messageId: "message", state: "working" } },
       { name: "chief_apply_ready", args: readyArgs },
       {
         name: "chief_apply_setting",

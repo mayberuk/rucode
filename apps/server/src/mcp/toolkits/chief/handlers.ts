@@ -241,6 +241,21 @@ export const layer = McpToolAccess.toLayer(ChiefToolkit, {
         }))
       : Services.notAvailable(),
   ),
+  chief_receive_copy: linkedWrite(Services.ChiefCopies, (copies, input, scope) =>
+    input.copiedFrom.environmentId === scope.client?.linkedEnvironmentId
+      ? copies.receive(input)
+      : Services.notAvailable(),
+  ),
+  chief_stop_copy: linkedWrite(Services.ChiefCopies, (copies, { messageId }, scope) =>
+    scope.client?.linkedEnvironmentId
+      ? Effect.map(copies.stop(messageId, scope.client.linkedEnvironmentId), (state) => ({ state }))
+      : Services.notAvailable(),
+  ),
+  chief_update_copy: linkedWrite(Services.ChiefCopies, (copies, input, scope) =>
+    scope.client?.linkedEnvironmentId
+      ? Effect.as(copies.update(input, scope.client.linkedEnvironmentId), {})
+      : Services.notAvailable(),
+  ),
   chief_work_state: McpToolAccess.reads(({ ref, more }) =>
     Effect.gen(function* () {
       const scope = yield* requireLink;

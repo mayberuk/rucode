@@ -130,6 +130,67 @@ export function matchComposerThreadItems(
     });
 }
 
+export interface ComposerChiefItem {
+  readonly id: string;
+  readonly type: "chief";
+  readonly thread: ScopedThreadRef;
+  readonly label: string;
+  readonly description: string;
+}
+
+/** Offers Chief in every chat but its own, where its server or one linked to it hosts Chief. */
+export function matchComposerChiefItem(
+  input: {
+    chief: ScopedThreadRef | null;
+    environmentId: EnvironmentId;
+    linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
+    activeThreadId: ThreadId | null;
+    query: string;
+  },
+  resolve: M = mSource,
+): ComposerChiefItem | null {
+  const { chief, environmentId } = input;
+  const query = foldSearchQuery(input.query);
+  if (chief === null || query.length === 0) return null;
+  const here = chief.environmentId === environmentId;
+  if (
+    here
+      ? chief.threadId === input.activeThreadId
+      : !input.linkedEnvironments.has(chief.environmentId)
+  )
+    return null;
+  const label = resolve(msg("Chief"));
+  if (![label, "Chief"].some((name) => foldSearchQuery(name).startsWith(query))) return null;
+  return {
+    id: "chief",
+    type: "chief",
+    thread: chief,
+    label,
+    description: resolve(msg("Gets a copy")),
+  };
+}
+
+const TYPED_CHIEF_TAG = /(?:^|[\s(])(@chief)[\s,.:;!?)]$/iu;
+
+/** Where an edit has just completed a typed "@Chief", which tags Chief as picking it does. */
+export function typedChiefTag(input: {
+  readonly previous: string;
+  readonly text: string;
+  readonly cursor: number;
+}): { readonly start: number; readonly end: number } | null {
+  const match = TYPED_CHIEF_TAG.exec(input.text.slice(0, input.cursor));
+  if (match === null) return null;
+  const end = input.cursor - 1;
+  const start = end - match[1]!.length;
+  // A phone's keyboard inserts the word and its space at once; a longer insertion is a paste.
+  const added = input.text.length - input.previous.length;
+  const typed =
+    added > 0 &&
+    added <= input.cursor - start &&
+    input.previous === input.text.slice(0, input.cursor - added) + input.text.slice(input.cursor);
+  return typed ? { start, end } : null;
+}
+
 export interface ComposerEnvironmentCandidate {
   readonly environmentId: EnvironmentId;
   readonly label: string;

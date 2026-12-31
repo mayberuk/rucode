@@ -2,9 +2,11 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  matchComposerChiefItem,
   matchComposerEnvironmentItems,
   matchComposerProjectItems,
   matchComposerThreadItems,
+  typedChiefTag,
   type ComposerProjectCandidate,
   type ComposerThreadCandidate,
 } from "./composerThreadItems.ts";
@@ -243,4 +245,40 @@ describe("matchComposerEnvironmentItems", () => {
     expect(labelsFor("Ada’s MacBook Pro", "ada's")).toEqual(["Ada’s MacBook Pro"]);
     expect(labelsFor("Café Mac", "cafe")).toEqual(["Café Mac"]);
   });
+});
+
+it("offers Chief by name in other chats whose server reaches it", () => {
+  const desk = EnvironmentId.make("env-desk");
+  const chief = { environmentId: desk, threadId: ThreadId.make("chief") };
+  const offered = (input: Partial<Parameters<typeof matchComposerChiefItem>[0]>) =>
+    matchComposerChiefItem({
+      chief,
+      environmentId: desk,
+      linkedEnvironments: new Map(),
+      activeThreadId: ThreadId.make("chat"),
+      query: "ch",
+      ...input,
+    }) !== null;
+  expect(offered({})).toBe(true);
+  expect(offered({ query: "" })).toBe(false);
+  expect(offered({ query: "chat" })).toBe(false);
+  expect(offered({ chief: null })).toBe(false);
+  expect(offered({ activeThreadId: chief.threadId })).toBe(false);
+  expect(offered({ environmentId })).toBe(false);
+  expect(offered({ environmentId, linkedEnvironments: new Map([[desk, "Desk"]]) })).toBe(true);
+});
+
+it("tags Chief when the name is typed out, never when it is pasted", () => {
+  const typed = (previous: string, text: string, cursor = text.length) => {
+    const tag = typedChiefTag({ previous, text, cursor });
+    return tag && text.slice(tag.start, tag.end);
+  };
+  expect(typed("Hi @Chief", "Hi @Chief ")).toBe("@Chief");
+  expect(typed("@chief", "@chief,")).toBe("@chief");
+  expect(typed("@Chief wait", "@Chief  wait", 7)).toBe("@Chief");
+  expect(typed("Ask @ now", "Ask @Chief  now", 11)).toBe("@Chief");
+  expect(typed("Hi @Chief", "Hi @Chiefs")).toBeNull();
+  expect(typed("me@chief", "me@chief ")).toBeNull();
+  expect(typed("", "Then I wrote @Chief ")).toBeNull();
+  expect(typed("Hi @Chief  ", "Hi @Chief ")).toBeNull();
 });
