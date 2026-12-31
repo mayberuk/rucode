@@ -648,7 +648,7 @@ it.effect("names the request each linked chat works on while the request is open
         {
           chiefs: [
             {
-              environmentId: "environment:older",
+              environmentId: EnvironmentId.make("environment:older"),
               label: "older",
               createdAt: "1960-01-01T00:00:00.000Z",
             },

@@ -110,10 +110,7 @@ export class ChiefCards extends Context.Service<
   ChiefCards,
   {
     readonly ask: Operation<AskInput, ChiefCard>;
-    readonly askSetting: (
-      input: AskInput,
-      proposal: SettingProposal,
-    ) => Result<ChiefCard>;
+    readonly askSetting: (input: AskInput, proposal: SettingProposal) => Result<ChiefCard>;
     readonly claimSetting: (
       cardId: string,
       answeredAt: string,

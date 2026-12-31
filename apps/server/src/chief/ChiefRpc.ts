@@ -11,20 +11,13 @@ import type {
 } from "@t3tools/contracts/chief";
 import { CoordinatorError } from "@t3tools/contracts/coordinator";
 import type { PlanSubscribeInput } from "@t3tools/contracts/planCheck";
-import { ChiefBehindProject, ChiefError } from "@t3tools/contracts/chief";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
-import * as Schedule from "effect/Schedule";
-import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Option from "effect/Option";
 
-import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
-import * as ServerSettings from "../serverSettings.ts";
-import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import { behindProjects } from "./behindProjects.ts";
+import { BehindProjects } from "./behindProjects.ts";
 import * as StopSwitch from "../coordinator/StopSwitch.ts";
 import * as PlanCheck from "../planCheck/PlanCheck.ts";
 import * as Plan from "../planCheck/service.ts";
@@ -35,8 +28,6 @@ import * as ChiefNotify from "./ChiefNotify.ts";
 import * as ChiefService from "./ChiefService.ts";
 import * as ChiefSettings from "./ChiefSettings.ts";
 import * as Services from "./services.ts";
-
-const sameBehind = Schema.toEquivalence(Schema.Array(ChiefBehindProject));
 
 export const makeHandlers = Effect.gen(function* () {
   const chief = Option.getOrElse(
@@ -92,38 +83,10 @@ export const makeHandlers = Effect.gen(function* () {
             })),
             Effect.orElseSucceed(() => ({ usd: null })),
           );
-  const projects = Option.getOrUndefined(yield* Effect.serviceOption(ProjectStore.ProjectStoreV2));
-  const serverSettings = Option.getOrUndefined(
-    yield* Effect.serviceOption(ServerSettings.ServerSettingsService),
-  );
-  const git = Option.getOrUndefined(yield* Effect.serviceOption(GitVcsDriver.GitVcsDriver));
-  const store = Option.getOrUndefined(
-    yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore),
-  );
-  const readBehind = Effect.gen(function* () {
-    if (!projects || !serverSettings || !git || !store) return [];
-    const profile = Option.getOrNull(yield* store.getSetting("chiefProfile"));
-    if (profile === null || profile.behindProjects === false) return [];
-    const current = yield* serverSettings.getSettings;
-    const pulled = (yield* projects.listShells()).filter(
-      ({ id }) => resolveProjectSettings(current, id).settings.defaultAutoPull,
-    );
-    return yield* behindProjects([
-      ...new Map(pulled.map((project) => [project.workspaceRoot, project])).values(),
-    ]).pipe(Effect.provideService(GitVcsDriver.GitVcsDriver, git));
-  }).pipe(
-    Effect.mapError(
-      () => new ChiefError({ reason: "unreadable", detail: "Could not read the project folders." }),
-    ),
-  );
-  // Nothing announces a change in a folder, so it is read again while someone looks.
-  const behind = Stream.fromEffectSchedule(readBehind, Schedule.spaced("15 seconds")).pipe(
-    Stream.changesWith(sameBehind),
-  );
-
+  const behind = Option.getOrUndefined(yield* Effect.serviceOption(BehindProjects));
   return {
     [WS_METHODS.chiefSubscribe]: () => chief.snapshot,
-    [WS_METHODS.chiefBehindProjects]: () => behind,
+    [WS_METHODS.chiefBehindProjects]: () => behind?.changes ?? Stream.succeed([]),
     [WS_METHODS.chiefCreate]: chief.create,
     [WS_METHODS.chiefUpdate]: chief.update,
     [WS_METHODS.chiefAnswer]: cards.answer,
