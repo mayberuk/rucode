@@ -18,6 +18,7 @@ import { afterEach, vi } from "vite-plus/test";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { ServerActivation } from "../serverActivation.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import {
   makeScheduledTaskServiceLayer,
   makeStubLaunchResult,
@@ -261,6 +262,111 @@ it.effect("keeps a one-time task due when an edited-out gate skips the run", () 
       yield* TestClock.adjust("15 seconds");
       expect(yield* Ref.get(prompts)).toEqual(["Updated"]);
     }).pipe(Effect.provide(gatedLayer));
+  }),
+);
+
+const watcherFinding = {
+  key: "runner:42",
+  kind: "stopped",
+  chat: null,
+  sentence: "A runner stopped.",
+};
+
+it.effect.each([
+  { name: "compare records an empty check and still runs", mode: "compare", sends: true },
+  {
+    name: "a compare task keeps its findings out of the prompt with the watcher on",
+    mode: "on",
+    taskMode: "compare",
+    sends: true,
+    findings: [watcherFinding],
+  },
+  { name: "decide skips an empty check", mode: "on", sends: false },
+  { name: "decide falls back on malformed output", mode: "on", sends: true, stdout: "{\n" },
+  { name: "decide falls back on a failed script", mode: "on", sends: true, exit: 1 },
+  { name: "decide falls back on a timeout", mode: "on", sends: true, timedOut: true },
+  {
+    name: "decide falls back when complete lines were cut from the end",
+    mode: "on",
+    sends: true,
+    stdoutTruncated: true,
+  },
+  {
+    name: "decide falls back on invalid UTF-8",
+    mode: "on",
+    sends: true,
+    stdoutInvalidUtf8: true,
+  },
+] as const)("$name", (scenario) =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-11-01T08:00:00.000Z"));
+    const prompts = yield* Ref.make<ReadonlyArray<string>>([]);
+    const executions = yield* Ref.make<ReadonlyArray<ProcessRunner.ProcessRunInput>>([]);
+    const layer = makeScheduledTaskServiceLayer({
+      decorateLaunch: (real) => ({
+        ...real,
+        launch: (request) =>
+          Ref.update(prompts, (all) => [...all, request.initialMessage?.text ?? ""]).pipe(
+            Effect.as(makeStubLaunchResult(ThreadId.make("thread:hourly-check"), request)),
+          ),
+        isNonGitProject: () => Effect.succeed(false),
+      }),
+      processRunner: {
+        run: (request) =>
+          Ref.update(executions, (all) => [...all, request]).pipe(
+            Effect.as({
+              ...processRunOutput("exit" in scenario ? scenario.exit : 0),
+              ...("findings" in scenario
+                ? { stdout: JSON.stringify(scenario.findings[0]) + "\n" }
+                : scenario),
+            }),
+          ),
+      },
+    });
+    yield* Effect.gen(function* () {
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const settings = yield* ServerSettingsService;
+      const sql = yield* SqlClient.SqlClient;
+      yield* settings.updateSettings({ watcherCheckMode: scenario.mode });
+      const { task } = yield* service.upsert(
+        yield* decodeInput({
+          ...input,
+          checkMode: "taskMode" in scenario ? scenario.taskMode : "decide",
+          gateScript: "run-check",
+          workspaceStrategy: { type: "existing_worktree", worktreePath: "/repo" },
+          schedule: { type: "interval", everyMs: 60_000 },
+        }),
+      );
+      const nextOccurrence = () =>
+        service.subscribeList().pipe(
+          Stream.filter(({ tasks }) => tasks[0]?.nextRunAt !== task.nextRunAt),
+          Stream.runHead,
+        );
+      yield* TestClock.adjust("66 seconds");
+      yield* nextOccurrence();
+      expect(yield* Ref.get(prompts)).toEqual(scenario.sends ? [input.prompt] : []);
+      expect(yield* Ref.get(executions)).toMatchObject([
+        { timeout: "120 seconds", maxOutputBytes: 65_536 },
+      ]);
+      const broken = ["stdout", "exit", "timedOut", "stdoutTruncated", "stdoutInvalidUtf8"].some(
+        (key) => key in scenario,
+      );
+      const [check] = yield* sql`
+        SELECT mode, status, items_json FROM scheduled_task_checks WHERE task_id = ${task.id}
+      `;
+      expect(check).toEqual({
+        mode: scenario.mode === "compare" || "taskMode" in scenario ? "compare" : "decide",
+        status: broken ? "broken" : "ok",
+        items_json: broken ? null : JSON.stringify("findings" in scenario ? scenario.findings : []),
+      });
+
+      if (!scenario.sends) {
+        yield* settings.updateSettings({ watcherEnabled: false });
+        yield* TestClock.adjust("60 seconds");
+        expect(yield* Ref.get(prompts)).toEqual([input.prompt]);
+        expect(yield* Ref.get(executions)).toHaveLength(1);
+      }
+    }).pipe(Effect.provide(layer));
   }),
 );
 

@@ -975,27 +975,33 @@ it("lists each coordinator tool only to the role that uses it", () => {
     }).t3.map((tool) => tool.name.replace("mcp__t3-code__", ""));
   const coordinatorTools = (names: ReadonlyArray<string>) =>
     names.filter((name) => name.startsWith("coordinator_")).toSorted();
+  const coordinatorExtras = ["t3_question_take_over", "schedule_task_check_mode"];
   const withoutCoordinator = (names: ReadonlyArray<string>) =>
-    names.filter((name) => !name.startsWith("coordinator_") && name !== "t3_question_take_over");
-  const takesOver = (role?: "coordinator" | "overseen") =>
-    listed(role).includes("t3_question_take_over");
+    names.filter((name) => !name.startsWith("coordinator_") && !coordinatorExtras.includes(name));
 
-  assert.deepEqual(coordinatorTools(listed()), ANY_THREAD_TOOLS);
+  const ordinary = listed();
+  const coordinator = listed("coordinator");
+  const overseen = listed("overseen");
+
+  assert.deepEqual(coordinatorTools(ordinary), ANY_THREAD_TOOLS);
   assert.deepEqual(
-    coordinatorTools(listed("coordinator")),
+    coordinatorTools(coordinator),
     [...ANY_THREAD_TOOLS, ...COORDINATOR_ONLY_TOOLS, ...COORDINATOR_OR_OVERSEEN_TOOLS].toSorted(),
   );
   assert.deepEqual(
-    coordinatorTools(listed("overseen")),
+    coordinatorTools(overseen),
     [...ANY_THREAD_TOOLS, ...OVERSEEN_ONLY_TOOLS, ...COORDINATOR_OR_OVERSEEN_TOOLS].toSorted(),
   );
-  assert.deepEqual(
-    [takesOver(), takesOver("coordinator"), takesOver("overseen")],
-    [false, true, false],
-  );
+  for (const name of coordinatorExtras) {
+    assert.deepEqual(
+      [ordinary.includes(name), coordinator.includes(name), overseen.includes(name)],
+      [false, true, false],
+      name,
+    );
+  }
   // A role adds the coordinator tools and takes nothing else away.
-  assert.deepEqual(withoutCoordinator(listed("coordinator")), withoutCoordinator(listed()));
-  assert.deepEqual(withoutCoordinator(listed("overseen")), withoutCoordinator(listed()));
+  assert.deepEqual(withoutCoordinator(coordinator), withoutCoordinator(ordinary));
+  assert.deepEqual(withoutCoordinator(overseen), withoutCoordinator(ordinary));
 });
 
 const decodeCoordinatorCase = Schema.decodeUnknownSync(McpToolUseCase);

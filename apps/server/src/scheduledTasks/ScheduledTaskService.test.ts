@@ -12,12 +12,14 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
-import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   ScheduledTaskError,
   type ScheduledTaskUpsertInput,
 } from "@t3tools/contracts/scheduledTask";
+import { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
 import * as DateTime from "effect/DateTime";
+import { ExitCode } from "effect/process/ChildProcessSpawner";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -47,6 +49,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { isScheduledFreshRun } from "../orchestration-v2/contextBoundary.ts";
 import * as CoordinatorFreshStart from "../mcp/toolkits/coordinator/freshStart.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import { ServerSettingsService } from "../serverSettings.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 
 const isScheduledTaskError = Schema.is(ScheduledTaskError);
@@ -707,6 +710,126 @@ it.effect("a restart still sends today's slot when the stored time is from anoth
     });
     assert.deepEqual(launches, ["Run task"]);
     assert.equal(row?.next_run_at, nextSlotIso);
+  }),
+);
+
+it.effect("retries rejected hourly findings and suppresses delivered findings for four hours", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(Date.parse("2026-11-01T08:00:00.000Z"));
+    const threadId = ThreadId.make("thread:hourly-check");
+    const projectId = ProjectId.make("project:test");
+    const finding = {
+      key: "driver-stopped:run-42",
+      kind: "driver-stopped",
+      chat: "driver-chat",
+      sentence: "A driver stopped before finishing.",
+    };
+    const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+    const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+    const rejected = yield* Ref.make<ReadonlyArray<string>>([]);
+    const adapter = makeCapturingCodexAdapter(captured, { response: "ok", modelSelection });
+    const layer = makeScheduledTaskServiceLayer({
+      adapters: [
+        {
+          ...adapter,
+          openSession: (input) =>
+            adapter.openSession(input).pipe(
+              Effect.map((session) => ({
+                ...session,
+                startTurn: (turn) =>
+                  Ref.get(rejected).pipe(
+                    Effect.flatMap((failures) =>
+                      failures.length > 0
+                        ? session.startTurn(turn)
+                        : Ref.set(rejected, [turn.message.text]).pipe(
+                            Effect.andThen(
+                              Effect.fail(
+                                new ProviderAdapterProtocolError({
+                                  driver: ProviderDriverKind.make("codex"),
+                                  detail: "Rejected by the provider",
+                                }),
+                              ),
+                            ),
+                          ),
+                    ),
+                  ),
+              })),
+            ),
+        },
+      ],
+      processRunner: {
+        run: () =>
+          Effect.succeed({
+            code: ExitCode(0),
+            stdout: JSON.stringify(finding) + "\n",
+            stderr: "",
+            timedOut: false,
+            stdoutTruncated: false,
+            stderrTruncated: false,
+            stdoutInvalidUtf8: false,
+            stderrInvalidUtf8: false,
+          }),
+      },
+    });
+    yield* Effect.gen(function* () {
+      const settings = yield* ServerSettingsService;
+      const service = yield* ScheduledTaskService.ScheduledTaskService;
+      const effectWorker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const sql = yield* SqlClient.SqlClient;
+      yield* settings.updateSettings({ watcherCheckMode: "on" });
+      yield* seedThread(threadId, projectId, { worktreePath: process.cwd() });
+      const { task } = yield* service.upsert({
+        title: "Hourly check",
+        prompt: "Run the full check.",
+        projectId,
+        threadId,
+        checkMode: "decide",
+        gateScript: "make-check",
+        enabled: true,
+        schedule: { type: "interval", everyMs: 65 * 60_000 },
+        workspaceStrategy: { type: "root" },
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        modelSelection,
+      });
+      let next = task.nextRunAt;
+      const advance = Effect.gen(function* () {
+        yield* TestClock.adjust("65 minutes");
+        const settled = yield* service.subscribeList().pipe(
+          Stream.map(({ tasks }) => tasks[0]!),
+          Stream.filter((current) => current.nextRunAt !== next),
+          Stream.runHead,
+        );
+        next = Option.getOrThrow(settled).nextRunAt;
+        yield* effectWorker.drain();
+        yield* service.subscribeList().pipe(
+          Stream.filter(({ tasks }) => !tasks[0]?.lastRunInProgress),
+          Stream.runHead,
+        );
+      });
+
+      yield* TestClock.adjust("5 seconds");
+      yield* advance;
+      const failed = (yield* service.list()).tasks[0];
+      assert.lengthOf(yield* Ref.get(rejected), 1, failed?.lastRunError ?? failed?.lastRunStatus);
+      assert.include((yield* Ref.get(rejected))[0], finding.sentence);
+      assert.deepEqual(yield* sql`SELECT delivered_at FROM scheduled_task_checks`, [
+        { delivered_at: null },
+      ]);
+
+      yield* advance;
+      assert.include((yield* Ref.get(captured))[0]?.text, finding.sentence);
+      const [delivered] = yield* sql`SELECT delivered_at FROM scheduled_task_checks
+        WHERE delivered_at IS NOT NULL`;
+      assert.isString(delivered?.delivered_at);
+
+      for (let hour = 1; hour < 4; hour++) {
+        yield* advance;
+        assert.lengthOf(yield* Ref.get(captured), 1);
+      }
+      yield* advance;
+      assert.lengthOf(yield* Ref.get(captured), 2);
+    }).pipe(Effect.provide(layer));
   }),
 );
 

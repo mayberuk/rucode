@@ -23,6 +23,7 @@ const FORK_LEDGER_RUNS: ReadonlyArray<ReadonlyArray<MigrationRow>> = [
     { id: 182, name: "ScheduledTaskCheckReportsBroken" },
     { id: 183, name: "AccountAsks" },
     { id: 184, name: "SendLater" },
+    { id: 185, name: "ScheduledTaskChecks" },
   ],
 ];
 export const FORK_LEDGER_ROWS = FORK_LEDGER_RUNS.flat();

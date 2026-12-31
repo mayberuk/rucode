@@ -124,6 +124,18 @@ const COORDINATOR_TABLES = {
 } as const;
 
 const LATER_TABLES = {
+  scheduled_task_checks: [
+    "message_id",
+    "task_id",
+    "started_at",
+    "duration_ms",
+    "mode",
+    "status",
+    "error",
+    "items_json",
+    "wake_keys_json",
+    "delivered_at",
+  ],
   thread_owner_facts: ["thread_id", "facts_json"],
   thread_owner_causes: ["thread_id", "cause_thread_id"],
   thread_owner_mode: ["id", "mode"],
@@ -161,6 +173,7 @@ const FORK_INDEXES = {
   coordinator_phase_durations_part_time: ["part", "settled_at"],
   coordinator_records_kind_status_time: ["kind", "status", "created_at"],
   send_later_messages_thread: ["thread_id", "send_at"],
+  scheduled_task_checks_recent_deliveries: ["task_id", "mode", "delivered_at"],
 } as const;
 
 const SLACK_OBJECT_NAMES = [
@@ -176,10 +189,15 @@ const COORDINATOR_OBJECT_NAMES = [
   "coordinator_records_kind_status_time",
 ];
 
-const LATER_OBJECT_NAMES = [...Object.keys(LATER_TABLES), "send_later_messages_thread"];
+const LATER_OBJECT_NAMES = [
+  ...Object.keys(LATER_TABLES),
+  "send_later_messages_thread",
+  "scheduled_task_checks_recent_deliveries",
+];
 const ADDED_COLUMNS = [
   "scheduled_tasks.prompt_editors_json",
   "scheduled_tasks.gate_reports_broken",
+  "scheduled_tasks.check_mode",
 ];
 
 const sorted = (names: ReadonlyArray<string>) => names.toSorted();

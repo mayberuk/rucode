@@ -209,6 +209,7 @@ const FORK_TABLES = [
   "coordinator_phase_durations",
   "coordinator_records",
   "coordinator_stage_segments",
+  "scheduled_task_checks",
   "send_later_messages",
   "slack_conversations",
   "slack_history_sync",

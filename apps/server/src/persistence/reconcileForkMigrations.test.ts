@@ -533,12 +533,13 @@ const secondRun = [
   "182_ScheduledTaskCheckReportsBroken",
   "183_AccountAsks",
   "184_SendLater",
+  "185_ScheduledTaskChecks",
 ] as const;
 
 const seedSecondRun = (last: number) =>
   Effect.gen(function* () {
     yield* runMigrations({ toMigrationInclusive: 179 });
-    const [promptEditors, reportsBroken] = scheduledTasksSchema;
+    const [promptEditors, reportsBroken, ...checks] = scheduledTasksSchema;
     const owners = accountsSchema.filter((object) =>
       ["thread_owner_facts", "thread_owner_causes", "thread_owner_mode"].includes(object.name),
     );
@@ -548,6 +549,7 @@ const seedSecondRun = (last: number) =>
       createObjects([reportsBroken!]),
       createObjects(accountsSchema.filter((object) => object.name === "account_asks")),
       createObjects(sendLaterSchema),
+      createObjects(checks),
     ];
     yield* Migrator.make({})({
       loader: Migrator.fromRecord(
@@ -566,10 +568,13 @@ const seedSecondRun = (last: number) =>
     if (last >= 184) {
       yield* sql`INSERT INTO send_later_messages VALUES ('m1', 't1', 2, 1, '{"text":"hi"}', NULL, NULL, 0)`;
     }
+    if (last >= 185) {
+      yield* sql`INSERT INTO scheduled_task_checks VALUES ('m1', 'task', 'now', 5, 'compare', 'ok', NULL, NULL, '[]', NULL)`;
+    }
   });
 
-describe("fork ledger repair of rows 180 to 184", () => {
-  it.effect.each([181, 182, 183, 184].map((last) => ({ last })))(
+describe("fork ledger repair from row 180", () => {
+  it.effect.each([181, 182, 183, 184, 185].map((last) => ({ last })))(
     "a ledger ending at $last keeps its rows and gets upstream's own migrations from 180",
     ({ last }) =>
       Effect.gen(function* () {
@@ -578,6 +583,7 @@ describe("fork ledger repair of rows 180 to 184", () => {
           ...ACCOUNT_TABLES,
           ...(last >= 183 ? ["account_asks"] : []),
           ...(last >= 184 ? ["send_later_messages"] : []),
+          ...(last >= 185 ? ["scheduled_task_checks"] : []),
         ];
         const before = yield* tableContents(tables);
 
