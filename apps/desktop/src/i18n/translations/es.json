@@ -23,7 +23,7 @@
   "4f12f349194f1c68": "El backend de WSL sigue sin estar disponible",
   "1d2cdba7f33a334f": "No se pudo iniciar el backend de WSL",
   "98f22d2462790e6b": "¿Desactivar el entorno local?",
-  "d477df43f982cd14": "El servicio en segundo plano ya está en ejecución, así que RuCode no puede iniciar su propio servidor. El servicio seguirá en ejecución y puedes conectarte a él en Ajustes → Entornos.",
+  "cf02c58823bf65e1": "The background service is already running, so RuCode can't start its own server. The service keeps running, and you can connect to it in Settings → Environments.",
   "ef38662af2745542": "Desactivar y abrir",
   "8d0e24a49eef1cd1": "Comprueba el servidor de desarrollo y vuelve a intentarlo.",
   "84da4a267b180590": "Compila la app web en esta carpeta. La ventana se recarga cuando aparece index.html.",

@@ -23,7 +23,7 @@
   "4f12f349194f1c68": "WSL バックエンドはまだ利用できません",
   "1d2cdba7f33a334f": "WSL バックエンドを起動できませんでした",
   "98f22d2462790e6b": "ローカル環境をオフにしますか？",
-  "d477df43f982cd14": "バックグラウンドサービスがすでに実行中のため、RuCode は独自のサーバーを起動できません。サービスは引き続き実行され、設定 → 環境 から接続できます。",
+  "cf02c58823bf65e1": "The background service is already running, so RuCode can't start its own server. The service keeps running, and you can connect to it in Settings → Environments.",
   "ef38662af2745542": "オフにして開く",
   "8d0e24a49eef1cd1": "開発サーバーを確認してから、もう一度お試しください。",
   "84da4a267b180590": "このフォルダーに Web アプリをビルドしてください。index.html が現れるとウィンドウが再読み込みされます。",
