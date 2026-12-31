@@ -211,7 +211,6 @@ Each row names a test case that guards a fork behaviour upstream does not test f
 | Release download and auth | Accounts and environments | `apps/server/src/cloud/pinnedRuntime.test.ts` | `cleans up an interrupted download without reporting verification or extraction` | - |
 | Release download and auth | Accounts and environments | `apps/server/src/cloud/pinnedRuntime.test.ts` | `reports a release that lists an archive it does not serve as unpublished` | - |
 | Release download and auth | Accounts and environments | `apps/server/src/cloud/pinnedRuntime.test.ts` | `retries a release download that GitHub answers with a gateway timeout` | - |
-| Release download and auth | Accounts and environments | `apps/server/src/cloud/pinnedRuntime.test.ts` | `resumes a release archive download when its $name` | `"host cannot be reached"` |
 | Release download and auth | Accounts and environments | `apps/server/src/cloud/pinnedRuntime.test.ts` | `reuses a cached runtime under a mirror only while the mirror lists it` | - |
 | Release download and auth | Accounts and environments | `apps/server/src/cloud/pinnedRuntime.test.ts` | `downloads draft preview release assets via the GitHub API when authenticated` | - |
 | Release download and auth | Accounts and environments | `apps/server/src/cloud/pinnedRuntime.test.ts` | `treats a missing preview release in the GitHub API as unpublished` | - |
