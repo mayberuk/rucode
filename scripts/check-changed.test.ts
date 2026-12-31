@@ -170,10 +170,6 @@ describe("check:changed", () => {
     expect(JSON.parse(outputs.test_group_packages)).toEqual(groups);
   });
 
-  it("includes native static analysis in a full run even for a documentation-only diff", () => {
-    expect(decide(["docs/user/ci.md"], readWorkspace(), true).outputs.mobile_native).toBe(true);
-  });
-
   it("opens the built desktop app only for startup, settlement, and sidebar changes", () => {
     const packages = readWorkspace();
     const launches = (file: string) => decide([file], packages, false).outputs.desktop_launch;

@@ -101,11 +101,11 @@ function reproducePart(name, seed) {
       seed
     );
   }
-  if (suite === "Web" && /^[1-2]$/.test(number)) {
+  if (suite === "Web" && /^[1-4]$/.test(number)) {
     return (
       "mise exec -- vp run --filter @t3tools/web test --shard " +
       number +
-      "/2 --sequence.shuffle --sequence.seed " +
+      "/4 --sequence.shuffle --sequence.seed " +
       seed
     );
   }
