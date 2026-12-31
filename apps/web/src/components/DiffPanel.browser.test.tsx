@@ -1202,6 +1202,8 @@ it("reopens a sheet at the line it was left on in a file past the first batch", 
     });
   }
   await using _reopened = await render(panel());
+  await vi.waitFor(() => expect(scroller()).not.toBeNull());
+  await vi.waitFor(() => expect(savedLine()).not.toBeNull());
   await vi.waitFor(() => {
     const offset = lineOffset();
     expect(offset).not.toBeNull();

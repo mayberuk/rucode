@@ -405,7 +405,7 @@ it.each(["dismisses", "selects", "finds no match"] as const)(
         "See @release unavailable documentation",
       );
       expect(commandDrawer()).toBeNull();
-      // Advancing the timers can return before that word's searches are sent.
+      // Advancing the timers can return before the searches they start are sent.
       await vi.waitFor(() => {
         expect(calls.at(-1)?.query).toBe("documentation");
         expect(pathQueries[1]).toBe("release unavailable");
