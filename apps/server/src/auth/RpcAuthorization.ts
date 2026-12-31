@@ -28,6 +28,8 @@ import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
+  type SendLaterScheduleInput,
+  type SendLaterUpdateInput,
   AuthTerminalReadScope,
   type AuthEnvironmentScope,
   EnvironmentAuthorizationError,
@@ -181,6 +183,11 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.questionInboxAnswer]: AuthOrchestrationOperateScope,
   [WS_METHODS.questionInboxNotNeeded]: AuthOrchestrationOperateScope,
   [WS_METHODS.questionInboxUndo]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sendLaterSubscribe]: AuthOrchestrationReadScope,
+  [WS_METHODS.sendLaterSchedule]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sendLaterUpdate]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sendLaterSendNow]: AuthOrchestrationOperateScope,
+  [WS_METHODS.sendLaterCancel]: AuthOrchestrationOperateScope,
   [WS_METHODS.readyToTryDone]: AuthOrchestrationOperateScope,
   [WS_METHODS.readyToTryUndoDone]: AuthOrchestrationOperateScope,
   [WS_METHODS.readyToTryOlder]: AuthOrchestrationReadScope,
@@ -358,6 +365,13 @@ const sendsProviderSignOutPrompt = (method: string, payload: unknown): boolean =
   if (method === ORCHESTRATION_V2_WS_METHODS.launchThread) {
     const message = (payload as OrchestrationV2ThreadLaunchInput).initialMessage;
     return message !== undefined && isProviderSignOutPrompt(message);
+  }
+  if (method === WS_METHODS.sendLaterSchedule) {
+    return isProviderSignOutPrompt(payload as SendLaterScheduleInput);
+  }
+  if (method === WS_METHODS.sendLaterUpdate) {
+    const { content } = payload as SendLaterUpdateInput;
+    return content !== undefined && isProviderSignOutPrompt(content);
   }
   if (method !== ORCHESTRATION_V2_WS_METHODS.dispatchCommand) return false;
   const command = payload as OrchestrationV2Command;

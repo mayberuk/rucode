@@ -501,7 +501,7 @@ export const confirmSideChatTurn = Effect.fn("EnvironmentCommands.confirmSideCha
   },
 );
 
-const persistAttachments = Effect.fn("EnvironmentCommands.persistAttachments")(function* (
+export const persistAttachments = Effect.fn("EnvironmentCommands.persistAttachments")(function* (
   threadId: ThreadId,
   messageId: MessageId,
   attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>,

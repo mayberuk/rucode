@@ -34,6 +34,8 @@ import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as SameMachineDiscovery from "./peer/SameMachineDiscovery.ts";
+import * as SendLaterRpc from "./sendLater/SendLaterRpc.ts";
+import * as SendLater from "./sendLater/SendLaterService.ts";
 import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 
 import * as DateTime from "effect/DateTime";
@@ -1406,6 +1408,7 @@ const SPLIT_WS_RPC_PREFIXES = [
   "readyToTry",
   "chief",
   "plans",
+  "sendLater",
 ] as const;
 type SplitWsRpc = Extract<
   RemainingWsRpc,
@@ -3382,6 +3385,7 @@ export const layerOrchestrationDispatchWsRpc = (options: {
         | DocumentText.DocumentText
       >();
       const threadLaunch = yield* ThreadLaunchService.ThreadLaunchService;
+      const sendLater = yield* SendLater.SendLaterService;
       const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
       const analytics = yield* AnalyticsService.AnalyticsService;
       const recordClientCommandAnalytics = (command: OrchestrationV2Command) => {
@@ -3420,6 +3424,13 @@ export const layerOrchestrationDispatchWsRpc = (options: {
               ? { "orchestration_v2.source_thread_id": command.sourceThreadId }
               : {}),
           }).pipe(
+            // Only a person reaches this handler, so these are their Stops. Held first, so no
+            // timed message starts a turn after the stop.
+            Effect.andThen(
+              command.type === "run.interrupt" || command.type === "thread.stop"
+                ? sendLater.holdStopped(command.threadId)
+                : Effect.void,
+            ),
             Effect.andThen(
               startup
                 .enqueueCommand(
@@ -3851,6 +3862,7 @@ export const layerWsRpc = (
         const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
         const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
         const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+        const sendLater = yield* SendLater.SendLaterService;
         const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
         const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
         const workspaceFolders = yield* WorkspaceFolders.WorkspaceFolders;
@@ -4111,7 +4123,10 @@ export const layerWsRpc = (
           [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: (input) =>
             threadManagement.stopWorkflow(input),
           [ORCHESTRATION_V2_WS_METHODS.forceStopThread]: (input) =>
-            threadManagement.forceStopThread(input),
+            sendLater
+              .holdStopped(input.threadId)
+              .pipe(Effect.andThen(threadManagement.forceStopThread(input))),
+          ...SendLaterRpc.makeHandlers(sendLater),
           [ORCHESTRATION_V2_WS_METHODS.getWorkflowScript]: (input) =>
             readWorkflowScript({ scriptPath: input.scriptPath }),
           [ORCHESTRATION_V2_WS_METHODS.getNativeChildWork]: (input) =>
@@ -5796,6 +5811,7 @@ export const layer = Layer.unwrap(
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
     const usageFederation = yield* UsageFederation.UsageFederation;
     const accountSwitchLog = yield* AccountSwitchLog.AccountSwitchLog;
+    const sendLater = yield* SendLater.SendLaterService;
     const sql = yield* SqlClient.SqlClient;
     return makeWsRoute((connection) =>
       RpcServer.make(ServerWsRpcGroup, WS_RPC_SERVER_OPTIONS).pipe(
@@ -5863,6 +5879,7 @@ export const layer = Layer.unwrap(
                   Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff),
                   Layer.succeed(UsageFederation.UsageFederation, usageFederation),
                   Layer.succeed(AccountSwitchLog.AccountSwitchLog, accountSwitchLog),
+                  Layer.succeed(SendLater.SendLaterService, sendLater),
                 ),
               ),
               Layer.provide(

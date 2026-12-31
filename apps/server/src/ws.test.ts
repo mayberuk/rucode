@@ -225,6 +225,7 @@ import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as SameMachineDiscovery from "./peer/SameMachineDiscovery.ts";
+import * as SendLater from "./sendLater/SendLaterService.ts";
 import * as PortScanner from "./preview/PortScanner.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
@@ -5123,6 +5124,7 @@ const layerUnusedRpcServices = Layer.mergeAll(
   Layer.mock(PullRequestService.PullRequestService)({ pollsChecks: () => false }),
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(SlackService.SlackService)({}),
+  Layer.mock(SendLater.SendLaterService)({ holdStopped: () => Effect.void }),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(AccountRegistry.AccountRegistry)({}),
   Layer.mock(AccountPoolStore.AccountPoolStore)({}),

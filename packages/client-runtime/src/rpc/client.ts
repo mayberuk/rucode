@@ -66,6 +66,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.accountsPoolsSubscribe
   | typeof WS_METHODS.providerInstallSubscribe
   | typeof WS_METHODS.questionInboxSubscribe
+  | typeof WS_METHODS.sendLaterSubscribe
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeShell
   | typeof ORCHESTRATION_V2_WS_METHODS.subscribeThread
   | typeof WS_METHODS.peerLinksSubscribeThread
