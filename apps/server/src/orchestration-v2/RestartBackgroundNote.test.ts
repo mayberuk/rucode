@@ -1009,6 +1009,7 @@ it.effect("keeps a waiting native subagent resumable through graceful shutdown",
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getRecoveryThreadIds: () => Effect.succeed([threadId]),
             getRuntimeRecoveryProjection: () => Effect.succeed(projection),
+            endDeletedThreadProviderWork: Effect.void,
           }),
           Layer.mock(EventSink.EventSinkV2)({
             writeWithEffects: ({ effects }) =>

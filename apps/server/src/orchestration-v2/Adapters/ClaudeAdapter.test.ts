@@ -330,7 +330,6 @@ const makeClaudeHarness = Effect.fn("ClaudeAdapter.test.makeHarness")(function* 
     random,
     idAllocator,
     queryRunner,
-    ...(options.onUsageLimits && { onUsageLimits: options.onUsageLimits }),
     ...(options.scopedLimitNames && { scopedLimitNames: options.scopedLimitNames }),
     ...(options.taskProcesses === undefined ? {} : { taskProcesses: options.taskProcesses }),
     resolveSettings: options.resolveSettings ?? NOOP_RESOLVE_SETTINGS,
@@ -9597,6 +9596,8 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       windowId: null,
       modelIds: null,
       rejected: true,
+      // Claude sends the same frame for a credits refusal, so only the result settles it.
+      confirmedByResult: true,
     },
     {
       name: "extra usage available but unused",
@@ -9638,6 +9639,7 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
                 overageIncluded: "Fable",
               }),
             }),
+        captureUsageLogin: () => Effect.succeed(() => Effect.succeed(true)),
         onUsageLimits: (update) =>
           Effect.sync(() => {
             updates.push(update);
@@ -9683,7 +9685,7 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
                 confirmedAt,
               },
             ];
-      assert.deepStrictEqual(records, expected);
+      assert.deepStrictEqual(records, row.confirmedByResult ? [] : expected);
       if (row.windowId === "five_hour") {
         assert.deepStrictEqual(updates, [
           {
@@ -10044,18 +10046,18 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
         row.seconds > 0 || row.proxy ? "usage_limit" : "provider_error",
       );
       assert.deepStrictEqual(records, [
-        ...(row.sdkResetSeconds === 60
+        ...(row.sdkResetSeconds != null && row.proxy
           ? [
               {
                 accountKey,
                 windowId: "five_hour",
                 modelIds: null,
                 confirmedAt: now,
-                until: DateTime.add(now, { seconds: 60 }),
+                until: DateTime.add(now, { seconds: row.sdkResetSeconds }),
               },
             ]
           : []),
-        ...(row.seconds > 0
+        ...(row.seconds > 0 && row.cooldown !== ""
           ? [
               {
                 accountKey,
@@ -10088,6 +10090,47 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       } else {
         assert.equal(terminal.failure.resetAt, row.proxy ? null : undefined);
       }
+    }).pipe(
+      Effect.provide(layerAdapterTest),
+      Effect.provideService(ConfirmedLimits.ConfirmedLimitsSlot, { current: null }),
+    ),
+  );
+
+  it.effect.each([
+    { name: "a refused subagent in a finished turn", named: false, refused: false },
+    { name: "a refused turn", named: false, refused: true },
+    { name: "a real limit in a finished turn", named: true, refused: false },
+  ])("records a limit only when credits are not the cause: $name", ({ named, refused }) =>
+    Effect.gen(function* () {
+      const records: ConfirmedLimit[] = [];
+      const slot = yield* ConfirmedLimits.ConfirmedLimitsSlot;
+      slot.current = recordingLimits(records);
+      const h = yield* makeClaudeHarness({ accountKey });
+      const now = yield* DateTime.now;
+      yield* h.startTurn("Continue.");
+      yield* h.claude.emitAndWait(
+        F.rateLimit({
+          status: "rejected",
+          ...(named ? { rateLimitType: "five_hour" as const } : {}),
+          resetsAt: DateTime.toEpochMillis(now) / 1000 + 3600,
+        }),
+      );
+      assert.deepStrictEqual(records, []);
+      yield* h.claude.emit(
+        refused
+          ? F.result({
+              result: "API Error: Usage credits required for 1M context",
+              isError: true,
+              apiErrorStatus: 429,
+              terminalReason: "api_error",
+            })
+          : F.result({ result: "Finished." }),
+      );
+      assert.equal((yield* h.awaitTerminal(1)).status, refused ? "failed" : "completed");
+      assert.deepStrictEqual(
+        records.map(({ windowId }) => windowId),
+        named ? ["five_hour"] : [],
+      );
     }).pipe(
       Effect.provide(layerAdapterTest),
       Effect.provideService(ConfirmedLimits.ConfirmedLimitsSlot, { current: null }),
@@ -12153,6 +12196,15 @@ describe("ClaudeAdapter background tasks, wakes, ScheduleWakeup, Monitor, Stop &
           { taskId: "other", kind: "command", description: "other" },
           build,
         ]);
+        assert.deepStrictEqual(yield* session.wait(["watch"]), { matched: [] });
+        assert.deepStrictEqual(yield* session.wait(["watch", "build"]), { matched: ["build"] });
+      }).pipe(Effect.provide(layerAdapterTest)),
+    );
+
+    it.effect("answers a wait on a task that ended while the server was down", () =>
+      Effect.gen(function* () {
+        const session = yield* resume({ found: [job("build", 41)] });
+        yield* session.start;
         assert.deepStrictEqual(yield* session.wait(["watch"]), { matched: [] });
       }).pipe(Effect.provide(layerAdapterTest)),
     );

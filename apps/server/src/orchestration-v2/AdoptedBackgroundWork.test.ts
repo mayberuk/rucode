@@ -1037,6 +1037,7 @@ const recoverWithSurvivors = (input: {
           ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getRecoveryThreadIds: () => Effect.succeed([adoptionThreadId]),
+            endDeletedThreadProviderWork: Effect.void,
             getRuntimeRecoveryProjection: () => Effect.succeed(input.projection),
             getTurnItem: ({ itemId }) =>
               Effect.succeed(input.projection.turnItems.find((item) => item.id === itemId) ?? null),

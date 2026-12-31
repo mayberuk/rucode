@@ -6731,6 +6731,15 @@ function isClaudeNonResettingRateLimit(info: {
   );
 }
 
+// Claude Code names the window or overage state of a plan limit. Without either, its next
+// message can be a credits error or a brief API limit, and neither pauses the turn.
+function namesClaudePlanLimit(info: {
+  readonly rateLimitType?: unknown;
+  readonly overageStatus?: unknown;
+}): boolean {
+  return info.rateLimitType !== undefined || info.overageStatus !== undefined;
+}
+
 function isClaudeCreditsRequiredResult(message: SDKResultMessage): boolean {
   return message.subtype === "success"
     ? message.is_error &&
@@ -7348,6 +7357,16 @@ interface ClaudeLiveQueryContext {
   // Root messages this process streamed; what it holds beyond the history it resumed.
   readonly emittedMessageUuids: Set<string>;
   openBackgroundWaits: Map<string, string> | null;
+  // Rejected limits by type, until a later message shows whether only credits were missing.
+  readonly heldLimits: Map<
+    string,
+    {
+      readonly type: unknown;
+      readonly resetAt: string | null;
+      readonly model: string;
+      readonly named: boolean;
+    }
+  >;
   transcriptPath: string | undefined;
   // Set once this process runs a skill with hooks of its own; they last until it exits.
   hasSkillHooks: boolean;
@@ -8405,6 +8424,66 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }
           yield* recordLimit(windowId, modelIds, resetAt);
         });
+        const confirmHeldLimits = Effect.fnUntraced(function* (
+          held: ClaudeLiveQueryContext["heldLimits"],
+          includeUnnamed = false,
+        ) {
+          for (const [key, limit] of held) {
+            if (!limit.named && !includeUnnamed) continue;
+            held.delete(key);
+            yield* confirmLimit(limit.type, limit.resetAt, limit.model);
+          }
+        });
+        const trackLimits = Effect.fnUntraced(function* (
+          held: ClaudeLiveQueryContext["heldLimits"],
+          message: SDKMessage,
+          model: string,
+        ) {
+          if (message.type === "rate_limit_event") {
+            const info = message.rate_limit_info;
+            if (!info) return;
+            const key = info.rateLimitType ?? "unknown";
+            const resetAt = claudeUsageLimitResetAt(info.resetsAt);
+            const rejected = info.status === "rejected" && !isClaudeNonResettingRateLimit(info);
+            const paid =
+              info.isUsingOverage ||
+              info.overageInUse ||
+              (rejected &&
+                (info.overageStatus === "allowed" || info.overageStatus === "allowed_warning"));
+            if (paid) {
+              held.delete(key);
+              yield* confirmLimit(info.rateLimitType, resetAt, model);
+            } else if (rejected) {
+              held.set(key, {
+                type: info.rateLimitType,
+                resetAt,
+                model,
+                named: namesClaudePlanLimit(info),
+              });
+            } else if (info.status !== "rejected") {
+              held.delete(key);
+            }
+          } else if (message.type === "assistant") {
+            if (
+              message.error === "rate_limit" &&
+              isClaudeBlockedAssistantRateLimit(message) &&
+              !isClaudeNonResettingRateLimit(message.api_error_params.rate_limit_info)
+            ) {
+              yield* confirmHeldLimits(held);
+            }
+          } else if (message.type === "result" && !isClaudeEmptyTaskNotificationSuccess(message)) {
+            if (!isClaudeCreditsRequiredResult(message)) {
+              yield* confirmHeldLimits(
+                held,
+                message.is_error &&
+                  (message.subtype !== "success" ||
+                    message.api_error_status == null ||
+                    message.api_error_status === 429),
+              );
+            }
+            held.clear();
+          }
+        });
         const promptSuggestionsEnabled = input.promptSuggestions ?? Effect.succeed(false);
         const backgroundCompactionEnabled = input.backgroundCompaction ?? Effect.succeed(false);
         const sessionScope = yield* Effect.scope;
@@ -8677,6 +8756,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
         >();
         // Keyed by the task map itself, which follows the thread to a new native id.
         const announcedAdoptedTasks = new WeakSet<object>();
+        const exitedAdoptedTaskIds = new Set<string>();
         // Survives roster REPLACE levels, which rebuild every entry without the agent's mark.
         const awaitedBackgroundTasksByNativeThread = yield* Ref.make(
           new Map<string, Set<string>>(),
@@ -10092,6 +10172,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             )
               continue;
             adopted.delete(taskId);
+            exitedAdoptedTaskIds.add(taskId);
             yield* clearPendingBackgroundTask(nativeThreadId, taskId);
             changed = true;
           }
@@ -14464,7 +14545,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             const processes =
               found.get(task.taskId) ??
               adoptedTasks?.getTask(providerThread.id, task.taskId)?.processes;
-            if (processes === undefined) continue;
+            if (processes === undefined) {
+              exitedAdoptedTaskIds.add(task.taskId);
+              continue;
+            }
             adopted.set(task.taskId, {
               providerThreadId: providerThread.id,
               processes,
@@ -14949,12 +15033,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               context.rejectedRateLimitTypes.delete(limitType);
               context.rateLimitResetTimes.delete(limitType);
             }
-            // Claude Code names the window or overage state of a plan limit. Without either, its next
-            // message can be a credits error or a brief API limit, and neither pauses the turn.
-            const planLimit =
-              rateLimitInfo.rateLimitType !== undefined ||
-              rateLimitInfo.overageStatus !== undefined;
-            if (blocked && planLimit) {
+            if (blocked && namesClaudePlanLimit(rateLimitInfo)) {
               const limitKey = `${limitType}:${rateLimitInfo.resetsAt ?? "unknown"}`;
               if (!context.announcedUsageLimits.has(limitKey)) {
                 context.announcedUsageLimits.add(limitKey);
@@ -15677,11 +15756,17 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     type === "unknown" &&
                     Array.from(context.rateLimitResetTimes.values()).includes(resetAt);
                   if (!unnamedEcho && !context.rateLimitResetTimes.get(type)) {
-                    yield* confirmLimit(
-                      info.rateLimitType,
-                      resetAt,
-                      context.input.modelSelection.model,
-                    );
+                    const { model } = context.input.modelSelection;
+                    if (namesClaudePlanLimit(info)) {
+                      yield* confirmLimit(info.rateLimitType, resetAt, model);
+                    } else {
+                      liveQuery.heldLimits.set(type, {
+                        type: info.rateLimitType,
+                        resetAt,
+                        model,
+                        named: false,
+                      });
+                    }
                   }
                   if (!overageAllowed && !unnamedEcho) {
                     context.latestAssistantRateLimit = { type, resetAt };
@@ -18825,6 +18910,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             receivedInit: false,
             endedTurn: false,
             unprovenInit: undefined,
+            heldLimits: new Map(),
             replyProgress: { inTurn: false, notice: undefined },
             canRetryMcp,
             checkMcpStartup: false,
@@ -18995,21 +19081,18 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                     }
                   }
                   // A wake can replay this frame after a reset credit. Only its first arrival counts.
-                  if (message.type === "rate_limit_event") {
-                    const info = message.rate_limit_info;
-                    if (
-                      (info?.status === "rejected" && !isClaudeNonResettingRateLimit(info)) ||
-                      info?.isUsingOverage ||
-                      info?.overageInUse
-                    ) {
-                      const turn = yield* Ref.get(activeTurn);
-                      yield* confirmLimit(
-                        info.rateLimitType,
-                        claudeUsageLimitResetAt(info.resetsAt),
-                        (turn ?? context.lastTurn)?.input.modelSelection.model ??
-                          turnInput.modelSelection.model,
-                      );
-                    }
+                  if (
+                    message.type === "rate_limit_event" ||
+                    message.type === "assistant" ||
+                    message.type === "result"
+                  ) {
+                    const turn = yield* Ref.get(activeTurn);
+                    yield* trackLimits(
+                      context.heldLimits,
+                      message,
+                      (turn ?? context.lastTurn)?.input.modelSelection.model ??
+                        turnInput.modelSelection.model,
+                    );
                   }
                   // A new process reports subagents lost in a crash as stopped, as if T3 had asked.
                   if (
@@ -19064,7 +19147,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             Effect.exit,
             Effect.tap(() => {
               context.streamEnded = true;
-              return releaseBackgroundWaits(context);
+              return confirmHeldLimits(context.heldLimits).pipe(
+                Effect.andThen(releaseBackgroundWaits(context)),
+              );
             }),
             Effect.flatMap(
               Effect.fnUntraced(function* (exit: ClaudeQueryStreamExit) {
@@ -21367,7 +21452,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           }) {
             const requestedNativeThreadId = providerThread.nativeThreadRef?.nativeId;
             if (requestedNativeThreadId == null) return { matched: [] };
-            const requested = [...new Set(taskIds)];
+            // Claude's stream says nothing more about these, so waiting for it would never end.
+            const requested = [...new Set(taskIds)].filter(
+              (taskId) => !exitedAdoptedTaskIds.has(taskId),
+            );
             const readTasks = Effect.gen(function* () {
               const nativeThreadId = resolveAdoptedNativeThreadId(requestedNativeThreadId);
               const roster = rosterForNativeThread(

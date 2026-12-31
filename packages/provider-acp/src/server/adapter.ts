@@ -557,7 +557,7 @@ export interface AcpAdapterFlavor {
   readonly driver: ProviderDriverKind;
   readonly capabilities: OrchestrationV2ProviderCapabilities;
   readonly supportsNativeGoals?: Effect.Effect<boolean>;
-  /** Neutralize quoted slash commands in `<assistant_citations>` for agents that scan mid-prompt. */
+  /** Neutralize slash commands in quoted replies for agents that scan mid-prompt. */
   readonly neutralizeCitationSlashCommands?: ReadonlyArray<string>;
   readonly clientCapabilitiesMeta?: NonNullable<
     EffectAcpSchema.InitializeRequest["clientCapabilities"]
