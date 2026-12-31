@@ -227,6 +227,7 @@ describe("Spec: Selection Restart & Account Switches", () => {
   );
 
   it.effect("[#54516] retries the release after the old account keeps a steered thread", () => {
+    nativeSwitch.codex = true;
     const primarySelection = { instanceId: primaryId, model: "gpt-5.4" };
     const shadowSelection = { instanceId: shadowId, model: "gpt-5.4" };
     const account = {
