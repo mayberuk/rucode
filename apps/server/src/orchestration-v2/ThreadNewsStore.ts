@@ -15,6 +15,10 @@ import type * as SqlClient from "effect/sql/SqlClient";
 import type * as Statement from "effect/sql/Statement";
 import { threadPullRequestKeyOf } from "../sourceControl/threadPullRequests.ts";
 
+const detailJson = Schema.fromJsonString(ThreadNewsItem.fields.detail);
+const encodeDetail = Schema.encodeSync(detailJson);
+const decodeDetail = Schema.decodeUnknownEffect(detailJson);
+
 export const addNews = Effect.fn("ThreadNewsStore.add")(function* (
   sql: SqlClient.SqlClient,
   threadId: ThreadId,
@@ -23,11 +27,11 @@ export const addNews = Effect.fn("ThreadNewsStore.add")(function* (
 ) {
   const rows = items.map((item) => ({ item, tries: 0, nextTry: 0, uncertain: false }));
   for (const { item, tries, nextTry, uncertain } of transfer?.waiting ?? rows) {
-    const detail = transfer ? { ...item.detail, transferred: true } : item.detail;
+    const detail = transfer ? { ...item.detail, transferred: true as const } : item.detail;
     yield* sql`INSERT INTO thread_news
       (thread_id,source,subject,happening_key,sentence,link,happened_at,detail_json,state,tries,next_try,uncertain)
       VALUES (${threadId},'pull-request',${item.subject},${item.happeningKey},${item.sentence},${item.link},
-        ${item.happenedAt},${JSON.stringify(detail)},'waiting',${tries},${nextTry},${Number(uncertain)})
+        ${item.happenedAt},${encodeDetail(detail)},'waiting',${tries},${nextTry},${Number(uncertain)})
       ON CONFLICT(thread_id,subject,happening_key) DO NOTHING`;
   }
   for (const key of transfer?.told ?? []) {
@@ -49,9 +53,6 @@ export const stoppedByPerson = (
     AND json_extract(stop.payload_json,'$.message') IN (${RUN_STOPPED_BY_USER_REASON},${RUN_FORCE_STOPPED_BY_USER_REASON})
 )`;
 
-const decodeDetail = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(ThreadNewsItem.fields.detail),
-);
 export const openNews = Effect.fn("ThreadNewsStore.open")(function* (
   sql: SqlClient.SqlClient,
   threadId: ThreadId,

@@ -1,7 +1,7 @@
 import {
   CommandId,
   MessageId,
-  type ThreadId,
+  ThreadId,
   ThreadPullRequestLink,
   PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
 } from "@t3tools/contracts";
@@ -20,6 +20,8 @@ import { pullRequestWatchMessage } from "./pullRequestWatch.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
 import { openNews, outcome, relevance, stoppedByPerson } from "./ThreadNewsStore.ts";
 
+const encodeRowIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(Schema.Number)));
+const encodeThreadIds = Schema.encodeSync(Schema.fromJsonString(Schema.Array(ThreadId)));
 const decodeLinks = Schema.decodeUnknownEffect(
   Schema.fromJsonString(Schema.Array(ThreadPullRequestLink)),
 );
@@ -86,7 +88,7 @@ export const make = Effect.gen(function* () {
     const stale = ready.filter((row) => relevance(row.item, links) === "stale");
     if (stale.length)
       yield* sql`UPDATE thread_news SET state='dropped',finished_at=${now}
-      WHERE id IN (SELECT value FROM json_each(${JSON.stringify(stale.map((row) => row.id))}))`;
+      WHERE id IN (SELECT value FROM json_each(${encodeRowIds(stale.map((row) => row.id))}))`;
     if (thread.stopped) return;
     let batch = ready.filter((row) => relevance(row.item, links) === "current");
     if (!batch.length) return;
@@ -104,7 +106,7 @@ export const make = Effect.gen(function* () {
     const messageId = MessageId.make(`message:pr-watch:${uuid}`);
     yield* sql`UPDATE thread_news SET state='sent',message_id=${messageId},command_id=${commandId},
       tries=tries+1,next_try=${now}+CASE WHEN tries>=2 THEN 3600000 ELSE 60000 END
-      WHERE state='waiting' AND id IN (SELECT value FROM json_each(${JSON.stringify(batch.map((row) => row.id))}))`;
+      WHERE state='waiting' AND id IN (SELECT value FROM json_each(${encodeRowIds(batch.map((row) => row.id))}))`;
     return {
       commandId,
       messageId,
@@ -160,7 +162,10 @@ export const make = Effect.gen(function* () {
         discard: true,
       });
     },
-    Effect.catchCause((cause) => Effect.logWarning("Could not read pending news", { cause })),
+    (effect, _threadId?: ThreadId) =>
+      effect.pipe(
+        Effect.catchCause((cause) => Effect.logWarning("Could not read pending news", { cause })),
+      ),
   );
 
   const start = Effect.fn("ThreadNews.start")(function* () {
@@ -189,7 +194,7 @@ export const make = Effect.gen(function* () {
     if (!ids.length) return new Set<ThreadId>();
     const rows = yield* sql<{
       threadId: ThreadId;
-    }>`SELECT watched.value AS threadId FROM json_each(${JSON.stringify(ids)}) watched
+    }>`SELECT watched.value AS threadId FROM json_each(${encodeThreadIds(ids)}) watched
       WHERE ${stoppedByPerson(sql, sql`watched.value`)}`;
     return new Set(rows.map((row) => row.threadId));
   });
