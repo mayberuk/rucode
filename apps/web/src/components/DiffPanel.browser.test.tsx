@@ -1182,18 +1182,12 @@ it("reopens a sheet at the line it was left on in a file past the first batch", 
     });
   }
   await using _reopened = await render(panel());
-  const places: Array<string> = [];
-  const began = performance.now();
+  // RuCode's CI runs on 4 cores, where the viewer can need more than the default second.
   await vi.waitFor(
     () => {
       const offset = lineOffset();
-      const height = savedLine()?.getBoundingClientRect().height;
-      const place = `${offset} row=${height} top=${scroller().scrollTop} of ${scroller().scrollHeight}`;
-      if (!places.at(-1)?.endsWith(place)) {
-        places.push(`${Math.round(performance.now() - began)}ms ${place}`);
-      }
       expect(offset).not.toBeNull();
-      expect(Math.abs(offset!), places.join(" | ")).toBeLessThan(20);
+      expect(Math.abs(offset!)).toBeLessThan(20);
     },
     { timeout: 4000 },
   );
