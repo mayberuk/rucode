@@ -163,3 +163,74 @@ it.effect("reads the folders once for everyone, and goes on after a failed read"
     ),
   );
 });
+
+it.effect("reads up-to-date folders only every 5 minutes, and none that do not count", () => {
+  const read: Array<string> = [];
+  let on = true;
+  const folder = (cwd: string) => ({ id: ProjectId.make(cwd), title: cwd, workspaceRoot: cwd });
+  return Effect.gen(function* () {
+    const { changes } = yield* BehindProjects;
+    const rows = yield* Queue.unbounded<ReadonlyArray<ChiefBehindProject>>();
+    const cwds = () => [...new Set(read.splice(0))].toSorted();
+    yield* TestClock.setTime(Date.parse("2026-12-03T10:00:00Z"));
+    yield* changes.pipe(
+      Stream.runForEach((next) => Queue.offer(rows, next)),
+      Effect.forkScoped({ startImmediately: true }),
+    );
+    assert.lengthOf(yield* Queue.take(rows), 1);
+    assert.deepEqual(cwds(), ["behind", "current"]);
+    yield* TestClock.adjust("15 seconds");
+    assert.deepEqual(cwds(), ["behind"]);
+    yield* TestClock.adjust("5 minutes");
+    assert.include(cwds(), "current");
+    on = false;
+    yield* TestClock.adjust("15 seconds");
+    assert.deepEqual(yield* Queue.take(rows), []);
+    read.splice(0);
+    yield* TestClock.adjust("10 minutes");
+    assert.deepEqual(cwds(), []);
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      layerBehindProjects.pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            Layer.mock(ProjectStore.ProjectStoreV2)({
+              listShells: () =>
+                Effect.succeed([
+                  folder("behind"),
+                  folder("current"),
+                  folder("not-pulled-for-me"),
+                ] as never),
+            }),
+            Layer.mock(CoordinatorStore.CoordinatorStore)({
+              getSetting: (() => Effect.sync(() => Option.some({ behindProjects: on }))) as never,
+            }),
+            Layer.mock(GitVcsDriver.GitVcsDriver)({
+              execute: ({ cwd }) =>
+                Effect.sync(() => {
+                  read.push(cwd);
+                  const stdout = cwd === "behind" ? "2026-12-01T10:00:00Z" : "";
+                  return { exitCode: 0, stdout } as never;
+                }),
+              statusDetailsLocal: () =>
+                Effect.succeed({
+                  branch: "main",
+                  isDefaultBranch: true,
+                  hasUpstream: true,
+                  aheadCount: 0,
+                  hasWorkingTreeChanges: false,
+                } as never),
+            }),
+            ServerSettings.layerTest({
+              defaultAutoPull: true,
+              projectSettingsOverrides: {
+                [ProjectId.make("not-pulled-for-me")]: { defaultAutoPull: false },
+              },
+            }),
+          ),
+        ),
+      ),
+    ),
+  );
+});

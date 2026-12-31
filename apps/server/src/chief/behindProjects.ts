@@ -18,6 +18,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
+/** Reading a folder runs git twice or more, so all of them are read far less often than the listed. */
+const EVERY_FOLDER_MS = 5 * 60_000;
 
 /** The folders that have missed main for more than a day, read from the folders themselves. */
 export const behindProjects = Effect.fn("chief.behindProjects")(function* (
@@ -97,26 +99,45 @@ export const layer = Layer.effect(
     const settings = yield* ServerSettings.ServerSettingsService;
     const store = yield* CoordinatorStore.CoordinatorStore;
     const git = yield* GitVcsDriver.GitVcsDriver;
-    const read = Effect.gen(function* () {
-      const profile = Option.getOrNull(yield* store.getSetting("chiefProfile"));
-      if (profile === null || profile.behindProjects === false) return [];
-      const current = yield* settings.getSettings;
-      const pulled = (yield* projects.listShells()).filter(
-        ({ id }) => resolveProjectSettings(current, id).settings.defaultAutoPull,
+    const readings = Stream.suspend(() => {
+      let listed: ReadonlySet<ProjectId> = new Set();
+      let everyReadAt = -Infinity;
+      const forget = () => {
+        listed = new Set();
+        everyReadAt = -Infinity;
+        return [];
+      };
+      const read = Effect.gen(function* () {
+        const profile = Option.getOrNull(yield* store.getSetting("chiefProfile"));
+        if (profile === null || profile.behindProjects === false) return forget();
+        const now = yield* Clock.currentTimeMillis;
+        const every = now - everyReadAt >= EVERY_FOLDER_MS;
+        const current = yield* settings.getSettings;
+        const pulled = (yield* projects.listShells()).filter(
+          ({ id }) =>
+            (every || listed.has(id)) &&
+            resolveProjectSettings(current, id).settings.defaultAutoPull,
+        );
+        const rows = yield* behindProjects([
+          ...new Map(pulled.map((project) => [project.workspaceRoot, project])).values(),
+        ]).pipe(Effect.provideService(GitVcsDriver.GitVcsDriver, git));
+        listed = new Set(rows.map(({ projectId }) => projectId));
+        if (every) everyReadAt = now;
+        return rows;
+      }).pipe(
+        // Rows that can't be read now are not shown, and the next reading reads every folder again.
+        Effect.catchCause((cause) =>
+          Cause.hasInterruptsOnly(cause)
+            ? Effect.interrupt
+            : Effect.logWarning("Could not read the project folders", { cause }).pipe(
+                Effect.map(forget),
+              ),
+        ),
       );
-      return yield* behindProjects([
-        ...new Map(pulled.map((project) => [project.workspaceRoot, project])).values(),
-      ]).pipe(Effect.provideService(GitVcsDriver.GitVcsDriver, git));
-    }).pipe(
-      // Rows that can't be read now are not shown, and the next reading tries again.
-      Effect.catchCause((cause) =>
-        Cause.hasInterruptsOnly(cause)
-          ? Effect.interrupt
-          : Effect.logWarning("Could not read the project folders", { cause }).pipe(Effect.as([])),
-      ),
-    );
+      return Stream.fromEffectSchedule(read, Schedule.spaced("15 seconds"));
+    });
     // Nothing announces a change in a folder, so it is read again while someone looks.
-    const changes = yield* Stream.fromEffectSchedule(read, Schedule.spaced("15 seconds")).pipe(
+    const changes = yield* readings.pipe(
       Stream.changesWith(same),
       Stream.share({ capacity: 1, strategy: "sliding", replay: 1 }),
     );
