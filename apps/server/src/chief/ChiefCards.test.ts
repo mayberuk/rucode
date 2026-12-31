@@ -39,7 +39,6 @@ import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ReadyToTry from "../questions/ReadyToTry.ts";
 import * as ChiefCards from "./ChiefCards.ts";
-import { smallQuestions } from "./smallQuestions.ts";
 import * as ChiefRecords from "./ChiefRecords.ts";
 import * as Services from "./services.ts";
 import { threadFingerprint } from "./WorkState.ts";
@@ -793,55 +792,23 @@ it.effect("titles ready work by its name when the chat cannot be found", () =>
   }).pipe(Effect.provide(database)),
 );
 
-it.effect("counts the small questions of a period and how often the person took Chief's pick", () =>
+it.effect("keeps what a question sets off once answered, and reads a card saved without it", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
     yield* Effect.gen(function* () {
       const cards = yield* Services.ChiefCards;
       const store = yield* CoordinatorStore.CoordinatorStore;
-      const person = (cardId: string, optionKey: string) =>
-        cards.answer({ cardId, answer: { kind: "option", optionKey, text: null } });
-      let chats = 0;
-      // Each question is about its own chat.
-      const put = (input: typeof ask) =>
-        cards.ask({ ...input, refs: [{ ...ref, id: `chat-${(chats += 1)}` }] });
-      const before = yield* put(ask);
-      yield* person(before.id, "no");
-      yield* TestClock.adjust("1 second");
-      const from = DateTime.formatIso(yield* DateTime.now);
-      // Chief's pick is "no", the automatic answer.
-      for (const [input, optionKey] of [
-        [ask, "no"],
-        [ask, "yes"],
-        [{ ...ask, otherwise: null, askAgainAt: at }, "yes"],
-        [{ ...ask, touches: ["money" as const] }, "no"],
-        [irreversible, "no"],
-        [{ ...ask, options: [...ask.options, { key: "later", label: "Later", means: ["x"] }] }, "no"],
-      ] satisfies Array<[typeof ask, string]>)
-        yield* person((yield* put(input)).id, optionKey);
-      const older = yield* put(ask);
-      yield* person(older.id, "no");
+      const marked = yield* cards.ask({ ...ask, touches: ["money"] });
+      yield* cards.answer({ cardId: marked.id, answer: yes });
+      expect((yield* f.read(marked.id)).touches).toEqual(["money"]);
+
+      const older = yield* cards.ask({ ...ask, refs: [{ ...ref, id: "older" }] });
       const row = Option.getOrThrow(yield* store.getRecord("chief-card", older.id));
       const { touches: _, ...unmarked } = row.body;
       yield* store.putRecord({ ...row, body: unmarked });
-      yield* put(ask);
-      yield* cards.withdraw({ cardId: (yield* put(ask)).id, why: "Not needed." });
-      f.state.ended = "merged";
-      yield* put(ask);
-      f.state.ended = null;
-      yield* TestClock.adjust("1 second");
-      const to = DateTime.formatIso(yield* DateTime.now);
-      const after = yield* put(ask);
-      yield* person(after.id, "no");
-
-      expect(yield* smallQuestions({ from, to })).toEqual({
-        cards: 6,
-        small: 3,
-        picked: 1,
-        passed: 1,
-        noPick: 1,
-        leftOut: { withdrawn: 1, unanswered: 1, overtaken: 1, unmarked: 1 },
-      });
+      const answered = yield* cards.answer({ cardId: older.id, answer: yes });
+      expect(answered).toMatchObject({ status: "answered" });
+      expect(answered.touches).toBeUndefined();
     }).pipe(Effect.provide(f.build()));
   }).pipe(Effect.provide(database)),
 );
