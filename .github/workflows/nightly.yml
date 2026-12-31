@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "17 9 * * *"
   workflow_dispatch:
+    inputs:
+      order_seed:
+        description: Test order seed; empty uses this run's id
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -42,7 +47,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       fresh: true
-      order_seed: ${{ github.run_id }}
+      order_seed: ${{ inputs.order_seed || github.run_id }}
     secrets: inherit
 
   report:
@@ -67,7 +72,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           NIGHTLY_RESULT: ${{ needs.plan.result == 'success' && needs.full.result || needs.plan.result }}
-          ORDER_SEED: ${{ needs.plan.outputs.run == 'true' && github.run_id || '' }}
+          ORDER_SEED: ${{ needs.plan.outputs.run == 'true' && (inputs.order_seed || github.run_id) || '' }}
         run: node .github/scripts/nightly.cjs report
 
       - name: Find server test times from main
