@@ -20,6 +20,7 @@ import {
   ProviderInstanceId,
   type ProviderUsageAccess,
 } from "@t3tools/contracts/providerInstance";
+import { UsageDay } from "@t3tools/contracts/usage";
 import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAccountReader";
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import { MuseUsageHome } from "@t3tools/provider-muse/server";
@@ -319,6 +320,7 @@ const makeWorld = (options: {
     );
     const ingest = Context.get(context, UsageLedgerIngest.UsageLedgerIngest);
     const store = Context.get(context, UsageLedgerStore.UsageLedgerStore);
+    const usage = Context.get(context, UsageService.UsageService);
     const ledgerFile = NodePath.join(
       Context.get(context, ServerConfig.ServerConfig).stateDir,
       "usage",
@@ -350,7 +352,7 @@ const makeWorld = (options: {
       Effect.promise(() => NodeFSP.appendFile(file, contents));
     const setSignIns = (signIns: ReadonlyArray<AccountSignIn>) =>
       SubscriptionRef.set(registry, snapshot(signIns));
-    return { home, mainDb, ingest, store, rows, withLedger, write, append, setSignIns };
+    return { home, mainDb, ingest, store, usage, rows, withLedger, write, append, setSignIns };
   });
 
 const pick = (row: LedgerRow | undefined, columns: ReadonlyArray<keyof LedgerRow>) =>
@@ -1011,6 +1013,91 @@ describe("UsageLedgerIngest", () => {
         assert.deepStrictEqual(
           world.rows().map((row) => row.request_id),
           ["req-dup"],
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "counts a turn, its subagent, a delegated child and a switched or forked copy once in every total",
+    () =>
+      Effect.gen(function* () {
+        const world = yield* makeWorld({
+          signIns: [signIn(DEFAULT_CLAUDE, MAIN), signIn(SPARE_CLAUDE, SPARE)],
+        });
+        const cwd = NodePath.join(world.home, "dev", "rucode");
+        const request = (
+          requestId: string,
+          minute: number,
+          inputTokens: number,
+          sessionId: string,
+          sidechain = false,
+        ) =>
+          requestLine({
+            requestId,
+            atMs: T0 + minute * MINUTE,
+            inputTokens,
+            sessionId,
+            cwd,
+            sidechain,
+          });
+        const turn = (sessionId: string) => request("req-1-turn", 1, 10, sessionId);
+        yield* world.write("claude-main/projects/rucode/s-parent.jsonl", turn("s-parent"));
+        yield* world.write(
+          "claude-main/projects/rucode/s-parent/subagents/agent-1.jsonl",
+          request("req-2-subagent", 2, 20, "s-parent", true),
+        );
+        yield* world.write(
+          "claude-main/projects/rucode/s-child.jsonl",
+          request("req-3-child", 3, 30, "s-child"),
+        );
+        yield* world.ingest.ingestNow();
+        yield* world.write(
+          "claude-spare/projects/rucode/s-parent.jsonl",
+          turn("s-parent") + request("req-4-switched", 4, 40, "s-parent"),
+        );
+        yield* world.write(
+          "claude-spare/projects/rucode/s-fork.jsonl",
+          turn("s-fork") + request("req-5-fork", 5, 50, "s-fork"),
+        );
+        yield* world.ingest.ingestNow();
+
+        assert.deepStrictEqual(
+          world.rows().map((row) => pick(row, ["request_id", "account_key", "input_tokens"])),
+          [
+            { request_id: "req-1-turn", account_key: MAIN, input_tokens: 10 },
+            { request_id: "req-2-subagent", account_key: MAIN, input_tokens: 20 },
+            { request_id: "req-3-child", account_key: MAIN, input_tokens: 30 },
+            { request_id: "req-4-switched", account_key: SPARE, input_tokens: 40 },
+            { request_id: "req-5-fork", account_key: SPARE, input_tokens: 50 },
+          ],
+        );
+        const costUsd = 150 * 3e-6 + 5 * 5 * 1.5e-5;
+        const ledger = yield* world.store.query({
+          start: DateTime.makeUnsafe(T0),
+          end: DateTime.makeUnsafe(T0 + 60 * MINUTE),
+          bucket: "day",
+          groupBy: "account",
+          filter: {},
+          compareWithPrevious: false,
+        });
+        assert.closeTo(ledger.totals.costUsd ?? NaN, costUsd, 1e-12);
+
+        const day = UsageDay.make("2026-12-01");
+        const { buckets } = yield* world.usage.readSummary({
+          timeZone: "UTC",
+          sinceDay: day,
+          untilDay: day,
+        });
+        const sum = (of: (bucket: (typeof buckets)[number]) => number) =>
+          buckets.reduce((total, bucket) => total + of(bucket), 0);
+        assert.strictEqual(
+          sum(({ totals }) => totals.uncachedInputTokens),
+          150,
+        );
+        assert.closeTo(
+          sum((bucket) => bucket.costUsd),
+          costUsd,
+          1e-12,
         );
       }).pipe(Effect.scoped),
   );
