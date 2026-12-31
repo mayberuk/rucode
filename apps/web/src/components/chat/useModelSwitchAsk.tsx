@@ -48,6 +48,7 @@ interface PendingSwitch {
   readonly usd: number | null;
   /** The `/compact` message the switch waits for; null while the question is open. */
   readonly summary: MessageId | null;
+  readonly choice: string | null;
 }
 
 /**
@@ -64,6 +65,8 @@ export function useModelSwitchAsk(input: {
   readonly canSummarize: boolean;
   readonly onSelect: SelectModel;
   readonly onAsk: () => void;
+  /** The account a person has pinned or picked, null for neither. */
+  readonly accountChoice: string | null;
 }): { readonly select: SelectModel; readonly bannerItem: ComposerBannerStackItem | null } {
   const { enabled, threadRef, onSelect } = input;
   const gt = useGT();
@@ -133,6 +136,7 @@ export function useModelSwitchAsk(input: {
       contextTokens,
       usd: null,
       summary: pending?.summary ?? null,
+      choice: input.accountChoice,
     };
     setPending(asked);
     input.onAsk();
@@ -178,7 +182,10 @@ export function useModelSwitchAsk(input: {
     if (!pending) return;
     setPending(null);
     if (ended === "failed") reportFailedSummary(null);
-    else onSelect(pending.instanceId, pending.model, { focusComposer: false });
+    // An account pinned or picked while the chat was summarized is newer than the held pick.
+    else if (input.accountChoice === null || input.accountChoice === pending.choice) {
+      onSelect(pending.instanceId, pending.model, { focusComposer: false });
+    }
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the summary ends on the server, and the held pick applies then
   useEffect(() => {

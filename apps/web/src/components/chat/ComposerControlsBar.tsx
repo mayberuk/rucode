@@ -148,8 +148,16 @@ export function ComposerControlsBar(props: {
   }, [composerControlsHidden, pickerOpen, modelPickerOpen]);
   const accessMatchesDefault = compatibleRuntimeMode === defaultRuntimeMode;
   const pooled = props.account && "menu" in props.account ? props.account : null;
+  const pinned =
+    pooled !== null
+      ? pooled.menu._tag === "ready" && pooled.menu.pin?.checked === true
+      : props.account != null && "chip" in props.account
+        ? props.account.chip.mode._tag === "pinned"
+        : false;
+  // A pinned chat keeps its account control wherever the model button shows: it is the way out.
+  const bare = modelOnly || (showProviderUnavailable && pinned);
   const account =
-    modelOnly ||
+    (modelOnly && !pinned) ||
     (pooled?.menu._tag === "ready" && !pooled.menu.showChip && !pooled.offline && !pooled.error)
       ? null
       : (props.account ?? null);
@@ -163,7 +171,8 @@ export function ComposerControlsBar(props: {
   } = resolveComposerControlsOwnership({
     matchesDefault: isJarvis || accessMatchesDefault || props.permissionsShownInStrip,
     collapsed: composerControlsCollapsed,
-    hasAccountBlock: account !== null,
+    // Without the other controls there is no overflow menu for the account to move into.
+    hasAccountBlock: account !== null && !bare,
     measuredHiddenBlockCount,
   });
   const noAccount = pooled?.menu._tag === "ready" && pooled.menu.details.account === null;
@@ -333,7 +342,13 @@ export function ComposerControlsBar(props: {
     };
   });
 
-  if (modelOnly) return modelControl;
+  if (bare)
+    return (
+      <>
+        {accountControl}
+        {modelControl}
+      </>
+    );
   return showProviderUnavailable || isJarvis ? (
     <>
       {modelControl}

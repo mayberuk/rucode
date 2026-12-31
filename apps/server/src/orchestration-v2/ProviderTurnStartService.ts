@@ -19,6 +19,7 @@ import {
   isDelegatedAppThread,
   isDeliveredProviderTurn,
   parseGoalCommand,
+  withMessageSenderNote,
   type OrchestrationV2DomainEvent,
   type OrchestrationV2ContextHandoff,
   type OrchestrationV2ExecutionNode,
@@ -4193,7 +4194,7 @@ export const layer: Layer.Layer<
             !turnInput.resume &&
             !compact &&
             turnInput.message.attachments.length === 0 &&
-            ownText === providerMessage.text
+            ownText === withMessageSenderNote(providerMessage, providerMessage.text)
               ? groupedCommandName(ownText)
               : undefined;
           // The cached list only spares a path the adapter's live lookup, which has the final say.

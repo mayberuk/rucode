@@ -4842,7 +4842,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ]
             : []),
           ...(accountUpdate ? [accountUpdate] : []),
-          ...(accountSwitch === null
+          ...(accountSwitch === null || accountSwitch.unmoved
             ? []
             : [
                 {
@@ -12055,7 +12055,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       readonly transition: ProviderSessionTransition | undefined;
       readonly now: DateTime.Utc;
     }) =>
-      accountSwitch === null
+      accountSwitch === null || accountSwitch.unmoved
         ? Effect.void
         : emit(
             events,

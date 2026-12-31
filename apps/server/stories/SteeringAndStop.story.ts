@@ -965,11 +965,12 @@ describe("Regressions: Steering & Stop Safety", () => {
         Story.runningTurn(t, "first"),
         ...steer("update one", /update one$/),
         ...steer("long update ".repeat(200), /t3_thread_read .*"itemId":"turn-item:message:/),
+        ...steer("$note three", /^\$note three\n\n\[RuCode: the whole message above[^\n]*\]$/),
         Story.when(Thread.restart(t, "replacement")),
         Story.turnInterrupts(t),
         Story.turnStarts(
           t,
-          /worker[^\n]*\n\nupdate one\n\n[^\n]*worker[^\n]*\n\n[^\n]*t3_thread_read [^\n]*\n\nUser message:\nreplacement$/,
+          /worker[^\n]*\n\nupdate one\n\n[^\n]*worker[^\n]*\n\n[^\n]*t3_thread_read [^\n]*\n\n\[RuCode: the agent in [^\n]*worker[^\n]*\n\n\$note three\n\nUser message:\nreplacement$/,
         ),
         Story.emit(Provider.restartPromptRecorded(t)),
         Story.emit(Provider.turnCompleted(t)),

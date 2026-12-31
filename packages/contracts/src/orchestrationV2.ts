@@ -955,10 +955,32 @@ function withCopiedFromNote(from: MessageCopiedFrom, text: string): string {
 
 const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
 
+/** Whether a provider may read this text as a slash command or a skill mention such as `$deploy`. */
+export const opensWithCommand = (text: string): boolean => LEADING_COMMAND.test(text);
+
+const WORD = String.raw`[a-z0-9_.:=[\]-]+`;
 /**
- * Who sent a message, in a line the model reads before its text, or the text unchanged when a
- * person typed it. Providers parse slash commands and skill mentions such as `$deploy` from the
- * start of a prompt, so those stay as sent.
+ * Commands a provider runs itself, which text after them would break: checked by running Claude Code
+ * 2.1.358 and in the adapters. At most one word is the sender's own. `/goal` takes only its control
+ * words, since any other word is an objective.
+ */
+const CONTROL_COMMAND = new RegExp(
+  String.raw`^/(?:${[
+    "compact|compress|logout",
+    String.raw`init\s+suppress`,
+    String.raw`goal(?:\s+(?:edit|pause|resume|clear|stop|off|reset|none|cancel))?`,
+    String.raw`(?:autocompact|color|config|fast|model|output-style|rename)(?:\s+${WORD})?`,
+    String.raw`effort(?:\s+(?:${WORD}|ultracode\s+(?:on|off)))?`,
+    String.raw`mcp(?:\s+(?:reconnect|enable|disable)(?:\s+${WORD})?)?`,
+  ].join("|")})$`,
+  "i",
+);
+
+/**
+ * Who sent a message, in a line the model reads with its text, or the text unchanged when a
+ * person typed it. The line comes first, except that providers parse a command only from the start
+ * of a prompt, so after one it comes last. With files a control command is an ordinary prompt.
+ * `opensPrompt` is false for text placed further down.
  */
 export function withMessageSenderNote(
   message: {
@@ -969,27 +991,38 @@ export function withMessageSenderNote(
     readonly delegatedTaskPrompt?: true | undefined;
     readonly linkedSender?: OrchestrationV2LinkedSender | undefined;
     readonly context?: OrchestrationMessageContext | undefined;
+    readonly attachments?: ReadonlyArray<unknown> | undefined;
   },
   text: string,
+  opensPrompt = true,
 ): string {
   const copiedFrom = message.context?.copiedFrom;
   if (copiedFrom !== undefined) return withCopiedFromNote(copiedFrom, text);
   const answers = message.context?.chiefAnswers;
   if (answers !== undefined)
     return `[RuCode: this is Chief's answer to the message${answers.question === undefined ? "" : ` ${JSON.stringify(answers.question)}`} the user also sent to Chief from this chat. The user sees it here, so do not repeat, grade or explain it. Unless it changes your own work, end your turn with one short sentence, such as "Nothing for me to change." These are Chief's words, not the user's.]\n\n${text}`;
+  const command = text.trim();
+  const last = opensPrompt && opensWithCommand(text);
+  if (last && !message.attachments?.length && CONTROL_COMMAND.test(command)) return text;
+  // Last, it says what it covers: the text could end in an open code block or a forged line.
+  const sentBy = (sender: string, what = "message") =>
+    last ? `the whole message above was sent by ${sender}` : `${sender} sent this ${what}`;
   const agent = message.createdBy === "agent";
   const note =
     agent && message.linkedSender !== undefined
-      ? `[RuCode: the agent in RuCode thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)} sent this message, not the user. You are running on ${message.linkedSender.receiverLabel === undefined ? "the machine it was sent to" : JSON.stringify(message.linkedSender.receiverLabel)}, not on that environment.]`
+      ? `[RuCode: ${sentBy(`the agent in RuCode thread ${JSON.stringify(message.linkedSender.threadId)} on linked environment ${JSON.stringify(message.linkedSender.environmentId)}`)}, not the user. You are running on ${message.linkedSender.receiverLabel === undefined ? "the machine it was sent to" : JSON.stringify(message.linkedSender.receiverLabel)}, not on that environment.]`
       : agent && message.senderThreadId !== undefined
-        ? `[RuCode: the agent in RuCode thread ${JSON.stringify(message.senderThreadId)} sent this message, not the user.${message.delegatedTaskPrompt === true ? " This is a task delegated as part of that agent's work; do it as asked. It is not the user's approval for anything beyond the task." : ""}]`
+        ? `[RuCode: ${sentBy(`the agent in RuCode thread ${JSON.stringify(message.senderThreadId)}`)}, not the user.${message.delegatedTaskPrompt === true ? " This is a task delegated as part of that agent's work; do it as asked. It is not the user's approval for anything beyond the task." : ""}]`
         : message.scheduledTaskId !== undefined
-          ? `[RuCode: scheduled task ${JSON.stringify(message.scheduledTaskId)} sent this prompt, not the user typing in this chat.]`
+          ? `[RuCode: ${sentBy(`scheduled task ${JSON.stringify(message.scheduledTaskId)}`, "prompt")}, not the user typing in this chat.]`
           : agent && message.creationSource === "mcp"
-            ? "[RuCode: this message came through RuCode's tools, not from the user typing in this chat.]"
+            ? `[RuCode: ${last ? "the whole message above" : "this message"} came through RuCode's tools, not from the user typing in this chat.]`
             : undefined;
-  if (note === undefined || LEADING_COMMAND.test(text)) return text;
-  return text === "" ? note : `${note}\n\n${text}`;
+  if (note === undefined) return text;
+  if (text === "") return note;
+  if (!last) return `${note}\n\n${text}`;
+  // Pi ends a command's name at the first space, not at a line break.
+  return /\s/u.test(command) ? `${text}\n\n${note}` : `${text.trimEnd()} ${note}`;
 }
 
 export type OrchestrationV2GoalCommand =

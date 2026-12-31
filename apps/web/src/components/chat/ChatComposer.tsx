@@ -1,3 +1,4 @@
+import { threadAccountChoice } from "@t3tools/contracts/accountSwitching";
 import { createStore } from "zustand";
 import { copySnapshot } from "./copySnapshot";
 import { composerRequiresModifier } from "@t3tools/client-runtime/composer-shortcut-context";
@@ -3832,7 +3833,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     : composerControlsCollapsed
       ? 0
       : expandedControlsIconOnlyBlockCount;
+  // The saved choice, which is there while readings still load and the menu is not.
+  const held =
+    props.account && "menu" in props.account
+      ? threadAccountChoice(props.account.input.thread)
+      : null;
   const modelSwitch = useModelSwitchAsk({
+    accountChoice:
+      held?._tag === "pinned" || held?._tag === "picked" ? `${held._tag}:${held.accountKey}` : null,
     enabled: shelfKeepsModel,
     threadRef: routeThreadRef,
     shown: { instanceId: selectedInstanceId, model: selectedModel },

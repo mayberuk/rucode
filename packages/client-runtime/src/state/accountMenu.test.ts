@@ -12,7 +12,7 @@ import { planPoolTurn, type PoolTurnInput } from "@t3tools/shared/accountPools";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import { accountMenuModel, modelAccountLine } from "./accountMenu.ts";
+import { accountMenuModel, modelAccountLine, modelPickRow } from "./accountMenu.ts";
 import { threadAccountNotice } from "./accountNotices.ts";
 
 const now = DateTime.makeUnsafe("2026-12-26T12:00:00Z");
@@ -585,6 +585,16 @@ describe("modelAccountLine", () => {
     });
   });
 
+  it("judges a row on another account as picking it, not against the pin it ends", () => {
+    const thread = { accountChoice: { _tag: "pinned", accountKey: home } } as const;
+    const missing = { ...input, thread, withoutModel: new Set([instance(home)]) };
+    expect(modelAccountLine(missing)).toMatchObject({ _tag: "unavailable", pinned: true });
+    expect(modelAccountLine({ ...missing, instanceId: instance(spare) })).toMatchObject({
+      _tag: "runsOn",
+      accountKey: spare,
+    });
+  });
+
   it("checks the pin even before the thread has moved to it", () => {
     expect(
       modelAccountLine({
@@ -627,5 +637,41 @@ it.each([
     _tag: "ready",
     choice: pinned,
     bottomLine: { _tag: "pinned", accountKey: spare },
+  });
+});
+
+describe("modelPickRow", () => {
+  const pick = (accountKey: AccountKey, changes: Partial<PoolTurnInput> = {}) =>
+    modelPickRow(menu(changes), { ...input, ...changes }, instance(accountKey));
+  const onHome = { thread: { accountChoice: { _tag: "pinned", accountKey: home } } } as const;
+
+  it.each(["pinned", "picked"] as const)(
+    "replaces a %s account with the one whose model a person picks",
+    (tag) => {
+      const row = pick(spare, { thread: { accountChoice: { _tag: tag, accountKey: home } } });
+      expect(row?.choice).toEqual({ _tag: "picked", accountKey: spare });
+      // The planner then leaves the message on the account it names.
+      expect(
+        planPoolTurn({
+          ...input,
+          thread: { accountChoice: row!.choice },
+          currentAccountKey: spare,
+        }),
+      ).toEqual({ _tag: "stay" });
+    },
+  );
+
+  it("leaves the choice alone for the same account, Automatic and an account it cannot offer", () => {
+    expect(pick(home, onHome)).toBeNull();
+    expect(pick(spare)).toBeNull();
+    expect(pick(spare, { ...onHome, signIns: [signIn(home), signIn(spare, "signedOut")] })).toBe(
+      null,
+    );
+  });
+
+  it("carries the company question instead of answering it", () => {
+    expect(pick(work, onHome)?.crossing?.answer).toEqual(
+      menu().sections[2]!.rows[0]!.crossing?.answer,
+    );
   });
 });
