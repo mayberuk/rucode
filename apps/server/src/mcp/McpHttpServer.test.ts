@@ -1173,7 +1173,7 @@ it.effect("runs work after a written tool reply, never after a cancelled call's 
           parameters: Schema.Struct({ hold: Schema.Boolean }),
           success: Schema.Struct({ ok: Schema.Boolean }),
           dependencies: [McpInvocationContext.McpInvocationContext],
-        }),
+        }).annotate(Tool.Readonly, true),
       );
       const layerServer = McpHttpServer.layerMcpTransport(
         McpHttpServer.toolkitRegistration(

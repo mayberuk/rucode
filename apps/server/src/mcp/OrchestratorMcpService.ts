@@ -5953,20 +5953,16 @@ const make = Effect.gen(function* () {
           createdBy: "agent",
           creationSource: "mcp",
         });
-      // The gate let this past the batch, so a coordinator with no turn to take it gets a turn
-      // of its own rather than a refusal that loses the message.
+      // The gate let this past the batch, so a coordinator whose open question blocks a steer gets
+      // the message as its next turn rather than a refusal that loses it.
       const interrupts =
         (send.senderCoordinates || send.senderChief === true) &&
         mode === "steer" &&
         (yield* gate.coordinates(input.threadId));
       const result = yield* deliver(mode).pipe(
         Effect.catchIf(
-          (error) =>
-            interrupts &&
-            (error._tag === "ThreadManagementNoSteerableRunError" ||
-              error._tag === "OrchestratorSteerBlockedByQuestionError"),
-          (error) =>
-            deliver(error._tag === "OrchestratorSteerBlockedByQuestionError" ? "queue" : "auto"),
+          (error) => interrupts && error._tag === "OrchestratorSteerBlockedByQuestionError",
+          () => deliver("queue"),
         ),
         Effect.mapError((error) =>
           error._tag === "LaunchFenceHeldError"

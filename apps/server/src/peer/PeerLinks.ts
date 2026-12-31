@@ -308,6 +308,7 @@ export class LinkedPeerSilent extends PeerLinkError.extend<LinkedPeerSilent>("Li
   ) {
     return new LinkedPeerSilent({
       reason: "unreachable",
+      linkReason: "offline",
       message: didNotAnswer(peer),
       ...said,
       label: peer.label,

@@ -11,6 +11,7 @@ import {
 import type { OrchestratorMcpThreadReadResult } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
+import { threadReadPageFor } from "../../OrchestratorMcpService.ts";
 import { threadReadView } from "./threadReadView.ts";
 
 const threadId = ThreadId.make("thread:old-copy");
@@ -93,18 +94,16 @@ const read: OrchestratorMcpThreadReadResult = {
   hasMore: false,
 };
 
+const agent = {
+  thread: {
+    threadId,
+    providerSessionId: "session",
+    providerInstanceId: read.thread.providerInstanceId,
+  },
+};
+
 it("keeps in an agent's short read what it needs to act", () => {
-  const view = threadReadView(
-    {
-      thread: {
-        threadId,
-        providerSessionId: "session",
-        providerInstanceId: read.thread.providerInstanceId,
-      },
-    },
-    {},
-    read,
-  );
+  const view = threadReadView(agent, {}, read);
   const [fileChange, command] = view.items;
 
   assert.deepStrictEqual(view.thread.pendingQuestionRequestIds, [
@@ -117,4 +116,12 @@ it("keeps in an agent's short read what it needs to act", () => {
   assert.strictEqual(command?.text, "$ ls\nold.ts");
   assert.notProperty(command, "commandInput");
   assert.notProperty(command, "commandOutput");
+});
+
+it("shows an agent a command and its output once", () => {
+  const view = threadReadView(agent, {}, threadReadPageFor(agent, {}, read));
+  const command = view.items[1];
+  assert.strictEqual(command?.commandInput, "ls");
+  assert.strictEqual(command?.commandOutput, "old.ts");
+  assert.notProperty(command, "text");
 });

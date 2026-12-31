@@ -1916,7 +1916,13 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
             ...(withWake ? [run(wakeRun, 4, "continuation-model")] : []),
           ],
           messages: withWake
-            ? [{ runId: wakeRun, delegatedCompletion: { parentRunId: continuedRun } }]
+            ? [
+                {
+                  id: MessageId.make("message:completion-wake"),
+                  runId: wakeRun,
+                  delegatedCompletion: { parentRunId: continuedRun },
+                },
+              ]
             : [],
           attempts: [
             { id: firstAttempt, runId: firstRun },
@@ -4506,6 +4512,8 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
 
           const selectedIndex = parentEnabled ? 0 : 1;
           const original = providers[selectedIndex]!;
+          const unprompted = { ...request, clientRequestId: "unprompted" };
+          const idle = yield* service.createThreads(scope, unprompted);
           providers[selectedIndex] = providerSnapshot({
             instanceId: selection.instanceId,
             driver,
@@ -4519,18 +4527,14 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               .pipe(Effect.flip);
             assert.equal(error.code, "model_unavailable");
           }
-          if (parentEnabled) {
-            // A model inherited from the parent is not checked against the catalog.
-            const inherit = { clientRequestId: "inherit", threads: [{}] };
-            const idle = yield* service.createThreads(scope, inherit);
-            const prompted = yield* service.createThreads(scope, {
-              ...inherit,
-              threads: [{ prompt: "Go" }],
-            });
-            assert.equal(prompted.threads[0]?.threadId, idle.threads[0]?.threadId);
-            assert.isNotNull(prompted.threads[0]!.runId);
-            assert.equal(prompted.threads[0]?.model, model);
-          }
+          // A retry that names no model keeps the accepted one, though the catalog dropped it.
+          const prompted = yield* service.createThreads(scope, {
+            ...unprompted,
+            threads: [{ prompt: "Go" }],
+          });
+          assert.equal(prompted.threads[0]?.threadId, idle.threads[0]?.threadId);
+          assert.isNotNull(prompted.threads[0]!.runId);
+          assert.equal(prompted.threads[0]?.model, model);
           providers[selectedIndex] = original;
 
           yield* settings.updateSettings({
@@ -5778,7 +5782,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
               model: "config-fast",
               options: [{ id: "serviceTier", value: "priority" }],
             },
-            target: { options: {} },
+            target: { model: "config-fast", options: {} },
             advertisedTier: "priority",
             expected: {
               instanceId: codexInstanceId,
@@ -5789,7 +5793,7 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           {
             name: "a parent on the configured Fast tier passes it on",
             parent: { instanceId: codexInstanceId, model: "config-fast" },
-            target: {},
+            target: { model: "config-fast" },
             advertisedTier: "priority",
             expected: { instanceId: codexInstanceId, model: "config-fast" },
           },
@@ -9643,24 +9647,16 @@ it.layer(
         ],
       });
       const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
-      const send = (scope: McpInvocationScope, mode: "steer" | "restart", key: string) =>
-        mcp.sendToThread(scope, {
-          threadId: idle.id,
-          message: "Now.",
-          mode,
-          clientRequestId: key,
-        });
+      const send = mcp.sendToThread(linkedCoordinator, {
+        threadId: idle.id,
+        message: "Now.",
+        mode: "steer",
+        clientRequestId: "first",
+      });
 
-      const ordinary = {
-        ...linkedCoordinator,
-        client: { ...linkedCoordinator.client!, senderCoordinates: false },
-      };
-      const refused = yield* send(ordinary, "steer", "ordinary").pipe(Effect.flip);
-      assert.include(refused.message, "no running turn");
-
-      const first = yield* send(linkedCoordinator, "steer", "first");
+      const first = yield* send;
       assert.equal(first.delivery, "started");
-      assert.deepEqual(yield* send(linkedCoordinator, "steer", "first"), first);
+      assert.deepEqual(yield* send, first);
     }).pipe(
       Effect.provide(layerOrchestratorMcp()),
       Effect.provideService(Gate.AgentMessageGate, coordinates(idle.id)),

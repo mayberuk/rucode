@@ -492,6 +492,7 @@ describe("orchestrator MCP toolkit", () => {
         const progress = yield* invoke("t3_thread_read", {
           threadId: delegated.childThreadId,
           limit: 1,
+          include: ["ids"],
         });
         const progressPage = yield* decodeThreadRead(progress.structuredContent);
         expect(progressPage.items.map((item) => item.runId)).toEqual([runningFollowup.runId]);
@@ -810,8 +811,20 @@ describe("orchestrator MCP toolkit", () => {
           updatedAt: fullItem.updatedAt,
         });
 
+        // An agent's items leave out unset fields and defaults, which toEqual treats as undefined.
+        const agentItems = items.map((item) => ({
+          ...item,
+          visibility: undefined,
+          sourceThreadId: undefined,
+          status: item.status === "completed" ? undefined : item.status,
+          title: item.title ?? undefined,
+          messageId: item.messageId ?? undefined,
+          createdBy: item.createdBy ?? undefined,
+          creationSource: item.creationSource ?? undefined,
+          textTruncated: item.textTruncated || undefined,
+        }));
         const short = { ...page, thread: shortThread, items: firstPage.items };
-        expect(yield* readWith({ include: ["ids"] })).toEqual({ ...short, items });
+        expect(yield* readWith({ include: ["ids"] })).toEqual({ ...short, items: agentItems });
         expect(yield* readWith({ include: ["thread", "runs"] })).toEqual({
           ...short,
           thread,
@@ -827,7 +840,7 @@ describe("orchestrator MCP toolkit", () => {
           ...page,
           thread,
           recentRuns,
-          items,
+          items: agentItems,
         });
         let text = finalItem!.text ?? "";
         let nextTextOffset = finalItem?.nextTextOffset ?? null;

@@ -955,11 +955,11 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
       }).pipe(
         Effect.orElseSucceed(() => launched),
         // Last: this can ask the machine there again, and nothing above may wait for its answer.
-        Effect.andThen(
+        Effect.flatMap((followed) =>
           Effect.gen(function* () {
             const { scope } = yield* loadCaller();
             const forwarding = yield* Effect.serviceOption(PeerForwarding.PeerForwarding);
-            if (Option.isNone(forwarding)) return launched;
+            if (Option.isNone(forwarding)) return followed;
             const accountNotice = yield* RemoteDelegation.remoteAccountNotice(
               forwarding.value,
               scope,
@@ -967,8 +967,8 @@ export const layer = McpToolAccess.toLayer(ProjectToolkit, {
               { account: input.account, providerInstanceId: input.modelSelection?.instanceId },
               launched,
             );
-            return { ...launched, ...(accountNotice !== undefined && { accountNotice }) };
-          }).pipe(Effect.orElseSucceed(() => launched)),
+            return { ...followed, ...(accountNotice !== undefined && { accountNotice }) };
+          }).pipe(Effect.orElseSucceed(() => followed)),
         ),
       ),
     (input, environmentId, forwarding) =>

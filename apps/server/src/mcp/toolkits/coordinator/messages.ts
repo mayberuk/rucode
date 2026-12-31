@@ -364,7 +364,11 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
       })
       .pipe(
         Effect.map((sent) =>
-          result(sent.delivery === "restarted" ? "started" : sent.delivery, sent.runId ?? null),
+          result(
+            sent.delivery === "restarted" ? "started" : sent.delivery,
+            sent.runId ?? null,
+            mode === "steer" && (sent.delivery === "started" || sent.delivery === "queued"),
+          ),
         ),
       );
 
@@ -372,7 +376,7 @@ export const sendCoordinatorMessage = Effect.fn("CoordinatorMessage.send")(funct
     prefixed: Extract<Message, { readonly text: string }>,
   ) {
     const threads = yield* ThreadManagementService.ThreadManagementService;
-    // OrchestratorMcpService reports an idle thread and an archived one with the same code.
+    // OrchestratorMcpService reports an open question and an archived thread with the same code.
     return yield* send(prefixed, "steer", key).pipe(
       Effect.catchIf(
         (failure) => failure.code === "thread_not_sendable",

@@ -2748,6 +2748,7 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
       url: "https://github.com/acme/app/pull/43",
       headBranch: "tools",
       created: true,
+      next: expect.stringContaining("Already linked."),
     };
     const upstream = {
       canonicalKey: "github.com/acme/app",

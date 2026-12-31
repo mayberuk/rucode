@@ -59,7 +59,13 @@ function messageLine(
     ...(item.status === undefined || item.status === "completed" ? {} : { status: item.status }),
     ...(item.fileOperation === undefined ? {} : { fileOperation: item.fileOperation }),
     ...(item.title == null ? {} : { title: item.title }),
-    ...(item.text == null ? {} : { text: item.text }),
+    // An agent's command item carries its text only in these fields.
+    ...(item.text == null
+      ? {
+          ...(item.commandInput ? { commandInput: item.commandInput } : {}),
+          ...(item.commandOutput ? { commandOutput: item.commandOutput } : {}),
+        }
+      : { text: item.text }),
     ...(item.textTruncated
       ? { itemId: item.itemId, textTruncated: true, nextTextOffset: item.nextTextOffset }
       : {}),
