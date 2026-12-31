@@ -2,6 +2,7 @@ import { afterEach, assert, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
 import {
+  threadAccountChoice,
   type ThreadAccountChoice,
   DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
   type AccountSwitchingSettings,
@@ -22,6 +23,7 @@ import {
   ProjectId,
   ProviderThreadId,
   RunId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts/baseSchemas";
@@ -2798,9 +2800,14 @@ it.effect.each([
           const moves = turnItems.flatMap((item) =>
             item.type === "account_switch" ? [item.runId] : [],
           );
-          assert.lengthOf(moves, limited ? 2 : 1);
-          assert.lengthOf(new Set(moves), moves.length);
-          assert.include(moves, (yield* runOf("second")).id);
+          // After a limit the continued turn makes the move, so the waiting message finds the chat
+          // already there and adds no line of its own.
+          const second = yield* runOf("second");
+          const { runs } = yield* orchestrator.getThreadProjection(threadId);
+          const moved = limited
+            ? runs.find((run) => run.usageLimitContinuationOfRunId !== undefined)!
+            : second;
+          assert.deepEqual(moves, [moved.id]);
         }).pipe(
           Effect.provide(
             UsageLimitRecoveryWorker.layer.pipe(
@@ -2828,4 +2835,154 @@ it.effect.each([
         );
       },
     ),
+);
+
+/** A real orchestrator and planner over one chat, pinned to Main after its first run there. */
+const withPinnedChat = <A, E, R>(
+  readings: UsageAccountReading[],
+  body: (chat: {
+    readonly choose: (choice: ThreadAccountChoice) => Effect.Effect<unknown, unknown>;
+    /** Sends a message, then reports and ends the run it started. */
+    readonly turn: (
+      id: string,
+      extra?: {
+        readonly modelSelection?: ModelSelection;
+        readonly createdBy?: "agent";
+        readonly creationSource?: "mcp";
+        readonly scheduledTaskId?: ScheduledTaskId;
+      },
+    ) => Effect.Effect<
+      {
+        readonly account: ProviderInstanceId;
+        readonly choice: ThreadAccountChoice;
+        readonly moved: boolean;
+      },
+      unknown
+    >;
+  }) => Effect.Effect<A, E, R>,
+) =>
+  withPlanner(layerFor({ readings }), () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const events = yield* EventSink.EventSinkV2;
+      const by = { threadId, createdBy: "user", creationSource: "web" } as const;
+      let commands = 0;
+      const choose = (choice: ThreadAccountChoice) =>
+        orchestrator.dispatch({
+          ...by,
+          type: "thread.account-choice.set",
+          commandId: CommandId.make(`choose:${++commands}`),
+          choice,
+        });
+      const turn = (id: string, extra = {}) =>
+        Effect.gen(function* () {
+          yield* orchestrator.dispatch({
+            ...by,
+            type: "message.dispatch",
+            commandId: CommandId.make(id),
+            messageId: MessageId.make(id),
+            text: id,
+            attachments: [],
+            dispatchMode: { type: "start_immediately" },
+            ...extra,
+          });
+          const { runs, thread, turnItems } = yield* orchestrator.getThreadProjection(threadId);
+          const run = runs.find((entry) => entry.userMessageId === id)!;
+          assert.strictEqual(run.accountWait, undefined);
+          const at = yield* DateTime.now;
+          yield* events.write({
+            events: [
+              {
+                id: EventId.make(`event:ended:${id}`),
+                type: "run.updated",
+                threadId,
+                runId: run.id,
+                occurredAt: now,
+                payload: { ...run, status: "completed", startedAt: at, completedAt: at },
+              },
+            ],
+          });
+          yield* TestClock.adjust("1 second");
+          return {
+            account: run.providerInstanceId,
+            choice: threadAccountChoice(thread),
+            moved: turnItems.some(
+              (entry) => entry.type === "account_switch" && entry.runId === run.id,
+            ),
+          };
+        });
+      yield* orchestrator.dispatch({
+        ...by,
+        type: "thread.create",
+        commandId: CommandId.make("create"),
+        projectId: workProject,
+        title: "Pinned",
+        modelSelection: selection(mainInstance),
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: "/project",
+      });
+      yield* choose({ _tag: "pinned", accountKey: mainKey });
+      yield* turn("first");
+      return yield* body({ choose, turn });
+    }).pipe(
+      Effect.provide(
+        ProviderReplayHarness.layerWithRegistry(
+          { name: "account-turn-planner" },
+          ProviderAdapterRegistry.layerFromAdapters([
+            adapterFor(mainInstance),
+            adapterFor(spareInstance),
+          ]),
+          { databaseLayer: SqlitePersistence.layerMemory, runEffectWorker: false },
+        ),
+      ),
+    ),
+  );
+
+const roomy = () => [reading(mainKey, 10, 10), reading(spareKey, 10, 10)];
+const onMain = { account: mainInstance, moved: false };
+
+it.effect("a pinned chat stays put, with no moved line, unless the pin itself changes", () =>
+  withPinnedChat(roomy(), ({ choose, turn }) =>
+    Effect.gen(function* () {
+      const spare = { modelSelection: selection(spareInstance) };
+      const unchanged = { ...onMain, choice: { _tag: "pinned", accountKey: mainKey } };
+      for (const [id, extra] of [
+        ["agent", { ...spare, createdBy: "agent", creationSource: "mcp" }],
+        ["schedule", { ...spare, scheduledTaskId: ScheduledTaskId.make("task:nightly") }],
+        ["stale draft", spare],
+        ["other model", { modelSelection: { instanceId: mainInstance, model: "gpt-5.1-mini" } }],
+      ] as const) {
+        assert.deepInclude(yield* turn(id, extra), unchanged, id);
+      }
+      yield* choose({ _tag: "pinned", accountKey: spareKey });
+      assert.deepInclude(yield* turn("real move"), { account: spareInstance, moved: true });
+    }),
+  ),
+);
+
+it.effect(
+  "a person's pick ends the pin and the picked chat moves on when that account fills",
+  () => {
+    const readings = roomy();
+    return withPinnedChat(readings, ({ choose, turn }) =>
+      Effect.gen(function* () {
+        // What a model-button pick sends: the choice at once, the account with the next message.
+        const choice = { _tag: "picked", accountKey: spareKey } as const;
+        yield* choose(choice);
+        assert.deepInclude(yield* turn("picked", { modelSelection: selection(spareInstance) }), {
+          account: spareInstance,
+          choice,
+          moved: false,
+        });
+        readings[1] = reading(spareKey, 100, 100);
+        assert.deepInclude(yield* turn("full"), {
+          account: mainInstance,
+          choice: { _tag: "automatic" },
+          moved: true,
+        });
+      }),
+    );
+  },
 );

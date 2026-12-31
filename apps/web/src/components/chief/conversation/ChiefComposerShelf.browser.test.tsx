@@ -1,4 +1,6 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
+import type { AccountPoolBook, AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
+import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import { MessageId, ProviderThreadId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefError,
@@ -24,6 +26,7 @@ import "~/index.css";
 
 import {
   answerRpc,
+  CLAUDE_PROVIDER,
   CODEX_PROVIDER,
   dispatchedCommands,
   dropConnection,
@@ -202,6 +205,7 @@ async function openChat(
     readonly chief?: Partial<ReturnType<typeof threadWithHistory>>;
     readonly providers?: ReadonlyArray<unknown>;
     readonly capabilities?: Record<string, unknown>;
+    readonly settings?: Record<string, unknown>;
   } = {},
 ) {
   await using stack = new AsyncDisposableStack();
@@ -244,7 +248,7 @@ async function openChat(
       ],
       {
         acceptCommands: true,
-        settings: { chiefThreadId: CHIEF },
+        settings: { chiefThreadId: CHIEF, ...options.settings },
         ...(options.providers ? { providers: options.providers } : {}),
         ...(options.capabilities ? { capabilities: options.capabilities } : {}),
       },
@@ -302,6 +306,170 @@ async function openChat(
         }),
       ),
     [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
+}
+
+const accountChoices = () =>
+  dispatchedCommands().flatMap((command) =>
+    command.type === "thread.account-choice.set" ? [command.choice] : [],
+  );
+
+const MAIN_LOGIN = CLAUDE_PROVIDER.instanceId as ProviderInstanceId;
+const SPARE_LOGIN = ProviderInstanceId.make("claude_spare");
+
+/** Chief's chat pinned to "Main", with a second Claude account "Spare" owned by `spareOwner`. */
+function openPinnedChat(spareOwner: string) {
+  const selection = { instanceId: MAIN_LOGIN, model: "claude-opus-4-6" };
+  const main = AccountKey.make("main");
+  const pinned = { _tag: "pinned", accountKey: main } as const;
+  return openChat(
+    CHIEF,
+    {},
+    {
+      chief: {
+        ...threadWithHistory(CHIEF, 1, selection),
+        providerThreads: [
+          {
+            ...longContext,
+            driver: ProviderDriverKind.make("claudeAgent"),
+            providerInstanceId: MAIN_LOGIN,
+            contextUsage: { usedTokens: 1_000, maxTokens: 1_000_000 },
+          },
+        ],
+        shell: {
+          accountChoice: pinned,
+          accountMode: pinned,
+          accountPool: { poolId: AccountPoolKey.make("1"), from: "thread" },
+        },
+      },
+      providers: [
+        { ...CLAUDE_PROVIDER, displayName: "Claude Main" },
+        { ...CLAUDE_PROVIDER, instanceId: SPARE_LOGIN, displayName: "Claude Spare" },
+      ],
+      settings: { providerInstances: { claude_spare: { driver: "claudeAgent", enabled: true } } },
+      rpc: accountRpcs([
+        { key: main, name: "Main", owner: "personal", instanceId: MAIN_LOGIN },
+        {
+          key: AccountKey.make("spare"),
+          name: "Spare",
+          owner: spareOwner,
+          instanceId: SPARE_LOGIN,
+        },
+      ]),
+    },
+  );
+}
+
+async function pickOnSpare() {
+  await page.getByRole("button", { name: /Claude Opus 4\.6/ }).click();
+  await page.getByRole("button", { name: "Claude Spare" }).click();
+  await page.getByRole("option", { name: /Claude Opus 4\.6/ }).click();
+}
+
+/** A server whose personal pool holds the personal accounts, each signed in on its own instance. */
+function accountRpcs(
+  rows: ReadonlyArray<{
+    readonly key: AccountKey;
+    readonly name: string;
+    readonly owner: string;
+    readonly instanceId: ProviderInstanceId;
+  }>,
+) {
+  const environmentId = ENVIRONMENT_ID;
+  const stamp = { by: environmentId, at: 1 };
+  const poolId = AccountPoolKey.make("1");
+  const at = DateTime.makeUnsafe("2026-03-17T19:12:28.000Z");
+  const book: AccountPoolBook = {
+    version: 1,
+    accounts: rows.map(({ key, name, owner }) => ({
+      key,
+      provider: "claudeAgent",
+      kind: "plan",
+      owner,
+      existence: { removed: false, stamp },
+      settings: { name, icon: "house", color: "#9a5bd8", stamp },
+    })),
+    pools: [
+      {
+        id: poolId,
+        provider: "claudeAgent",
+        existence: { removed: false, replacedBy: null, stamp },
+        settings: {
+          name: "Personal",
+          owner: "personal",
+          switchAutomatically: true,
+          keep: { _tag: "percent", left: 2 },
+          stamp,
+        },
+      },
+    ],
+    memberships: rows
+      .filter((row) => row.owner === "personal")
+      .map(({ key: accountKey }, order) => ({
+        accountKey,
+        poolId,
+        existence: { removed: false, crossingAcceptedAt: null, stamp },
+        settings: { backup: false, order, keep: null, stamp },
+      })),
+    machineDefaults: [{ environmentId, provider: "claudeAgent", poolId, stamp }],
+    instances: [],
+  };
+  return {
+    [WS_METHODS.accountsSubscribe]: () =>
+      Stream.concat(
+        Stream.make({
+          environmentId,
+          machineScope: "any",
+          accounts: rows.map(({ key, name: label, owner }) => ({
+            key,
+            provider: "claudeAgent",
+            organizationId: null,
+            planKind: "individual",
+            plan: "max",
+            label,
+            scope: owner === "personal" ? "personal" : "organization",
+            color: "#9a5bd8",
+            icon: "house",
+            poolOverride: null,
+            createdAt: at,
+            updatedAt: at,
+          })),
+          pools: [],
+          signIns: rows.map(({ key: accountKey, instanceId }) => ({
+            accountKey,
+            instanceId,
+            status: "signedIn",
+            origin: "rucode",
+            mismatchKind: null,
+            observedAccountKey: accountKey,
+            loginExpiresAt: null,
+            checkedAt: at,
+            boundaryOverride: false,
+            eligibleForAutomatic: true,
+          })),
+        }),
+        Stream.never,
+      ),
+    [WS_METHODS.accountsPoolsSubscribe]: () =>
+      Stream.concat(
+        Stream.make({ book, state: "ready", conversion: null } satisfies AccountPoolSnapshot),
+        Stream.never,
+      ),
+    [WS_METHODS.accountsPoolsMerge]: () => Effect.void,
+    [WS_METHODS.usageRead]: () =>
+      Effect.succeed({
+        asOf: at,
+        partial: false,
+        machines: [{ environmentId, label: "Laptop", state: "answered", lastSeenAt: at }],
+        answers: [
+          {
+            environmentId,
+            asOf: at,
+            status: { state: "ready", reason: null, lastIngestAt: null, otelReceiver: "off" },
+            body: { _tag: "accounts", result: [] },
+          },
+        ],
+      }),
   };
 }
 
@@ -425,6 +593,41 @@ describe("Chief's message box", () => {
       expect(messages().map((sent) => [sent.text, sent.modelSelection?.model])).toEqual([
         ["carry on", "gpt-5.5"],
       ]),
+    );
+  });
+
+  it("keeps the account menu on a pinned chat, and a pick with the model button ends the pin", async () => {
+    await using _chat = await openPinnedChat("personal");
+    const choices = accountChoices;
+
+    await expect.element(page.getByRole("button", { name: /Main/ }).first()).toBeVisible();
+    await pickOnSpare();
+    // Nothing is chosen while Chief still asks about rereading the chat.
+    await expect.element(button("Switch")).toBeVisible();
+    expect(choices()).toEqual([]);
+    await button("Switch").click();
+
+    await vi.waitFor(() => expect(choices()).toEqual([{ _tag: "picked", accountKey: "spare" }]));
+  });
+
+  it("asks before a model pick takes a pinned chat to a company account", async () => {
+    await using _chat = await openPinnedChat("org:acme");
+
+    await pickOnSpare();
+    await button("Switch").click();
+    const agree = page.getByRole("button", { name: "Use Spare" });
+    await expect.element(agree).toBeVisible();
+    expect(accountChoices()).toEqual([]);
+    await agree.click();
+
+    await vi.waitFor(() =>
+      expect(
+        dispatchedCommands().flatMap((command) =>
+          command.type === "thread.account-choice.set"
+            ? [[command.choice?._tag, command.crossings?.length]]
+            : [],
+        ),
+      ).toEqual([["picked", 1]]),
     );
   });
 

@@ -3911,6 +3911,7 @@ export default function ChatView(props: ChatViewProps) {
     onStartFromOriginChange,
     openProviderSetupStable,
   } = useComposerSelection({
+    account: poolAccount,
     environmentId,
     composerDraftTarget,
     draftThread,
