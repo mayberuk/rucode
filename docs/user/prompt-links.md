@@ -26,17 +26,11 @@ https://devbox.example.ts.net/new?pr=owner/name/123&prompt=Fix%20the%20failing%2
 
 ## How links open
 
-<<<<<<< ours
 From the web app, **Copy thread** and **Copy prompt link** use the address you opened RuCode at. The desktop and mobile apps copy `https://app.t3.codes/...` links.
 
 To copy links that open on your own address instead, set **Settings → Sharing & access → Link address**, for example to your machine's Tailscale address. It belongs to the machine, so set it once and the web app, on a computer or a phone, and the desktop app all use it for that machine's threads. The address must be one your other devices can open. The iOS and Android apps keep copying `app.t3.codes` links.
 
-`app.t3.codes` links keep working and offer to open the desktop or mobile app, the current browser, or the download page (**Remember my choice** skips this next time). If links always open the app, clear **Remember my choice** on that page to be asked again.
-||||||| base
-Opening a link on `app.t3.codes` asks whether to use the desktop/mobile app, the current browser, or the download page (**Remember my choice** skips this next time). If links always open the app, clear **Remember my choice** on that page to be asked again.
-=======
-Opening a link on `app.t3.codes` asks whether to use the desktop/mobile app, the current browser, or the download page (**Remember my choice** skips this next time). If links always open the app, clear **Remember my choice** on that page to be asked again. Reloading the page or going back to it doesn't open the app a second time; use the button on the page.
->>>>>>> theirs
+`app.t3.codes` links keep working and offer to open the desktop or mobile app, the current browser, or the download page (**Remember my choice** skips this next time). If links always open the app, clear **Remember my choice** on that page to be asked again. Reloading the page or going back to it doesn't open the app a second time; use the button on the page.
 
 - **No `repo`**: Opens a no-project draft on your last-used machine.
 - **`repo`**: Opens in your most recent project for that repo (or offers **Clone** / **Use without project**).

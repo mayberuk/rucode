@@ -1,8 +1,5 @@
 # Running RuCode in the background
 
-<<<<<<< ours
-Run RuCode as a background user service on Linux, macOS, or Windows so your host stays reachable without keeping a terminal open.
-
 ## Turn it on from the app
 
 Open **Settings → Environments**, select a machine on the map, and turn on **Start RuCode when [machine] boots** in its details. On a Mac, the switch reads **Start RuCode when you log in to [machine]**.
@@ -11,11 +8,6 @@ Installing the service restarts that machine's server. The service keeps listeni
 
 The switch is unavailable for servers started by the desktop app. Those servers run inside the app and can't also run under the background service. It is also unavailable for Windows machines; set those up with `t3 service install` ([Manage the service](#manage-the-service)).
 
-||||||| base
-Run RuCode as a background user service on Linux, macOS, or Windows so your host stays reachable without keeping a terminal open.
-
-=======
->>>>>>> theirs
 ## Manage the service
 
 Install the `t3` CLI first ([Command line](./install.md#command-line)), then run these commands on the host machine:
@@ -44,8 +36,6 @@ If your projects don't appear, sign in to T3 Connect, or run `t3 pair` and add t
 
 See [remote pairing](./remote-access.md#pair-over-a-lan-or-private-network). Linux VMs automatically expose only Tailscale for direct access. Use `t3 up --lan` to enable LAN or `t3 up --no-lan` to stop. On untrusted networks set `T3CODE_HOST=127.0.0.1` in `service.env` to keep traffic inside Connect. It overrides `T3CODE_LAN`.
 
-To have RuCode run a different program instead of `glab` for GitLab, such as a wrapper that runs `glab` as another account, set `T3CODE_GITLAB_COMMAND` in `service.env` to that program's absolute path. Restart the service to pick up the change.
-
 ## Configure the service environment
 
 Add `KEY=VALUE` entries to `service.env` in your RuCode home directory (`~/.t3/service.env` by default). Values are literal (quote spaces or `#`; no shell expansion) and survive installs and updates.
@@ -54,6 +44,8 @@ Add `KEY=VALUE` entries to `service.env` in your RuCode home directory (`~/.t3/s
 T3CODE_PORT=3773
 T3CODE_HOST=127.0.0.1
 ```
+
+To have RuCode run a different program instead of `glab` for GitLab, such as a wrapper that runs `glab` as another account, set `T3CODE_GITLAB_COMMAND` in `service.env` to that program's absolute path. Restart the service to pick up the change.
 
 - `PATH`, `T3CODE_HOME`, `T3_BOOT_SERVICE_UNIT`, and `T3_SERVICE_LAUNCHER_CONTEXT` cannot be overridden here.
 - Run `t3 service restart` after editing (and `chmod 600 ~/.t3/service.env` if it holds secrets).

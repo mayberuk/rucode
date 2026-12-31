@@ -1,24 +1,10 @@
 # Install RuCode
 
-<<<<<<< ours
-RuCode runs coding agents on your computer or server. You can control them from RuCode's desktop and web apps or from upstream T3 Code's mobile app. Set up the machine where your agents will run first.
-
-## Requirements
-
-You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch RuCode first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
-||||||| base
-RuCode runs coding agents on your computer (or server) and lets you control them from the desktop app, web app, or mobile app. Install RuCode on the machine where your agents will run first.
-
-## Requirements
-
-You need at least one installed, authenticated coding agent (provider) before starting a thread. You can launch RuCode first and set up providers from the [Welcome page](./welcome-page.md) or **Settings → Providers**.
-=======
-[Download the desktop app](https://t3.codes/download) or install the CLI below on the computer with your code. For local use, choose **Skip for now** at T3 Connect sign-in. On the Welcome page choose **Set up** for one [provider](#providers), install it if needed and sign in. Choose **Start**, open a folder and select [New thread](./thread-sidebar.md#start-a-thread).
->>>>>>> theirs
+Download the desktop app from the fork's [GitHub Releases](https://github.com/mayberuk/rucode/releases) on the computer with your code. You can control it from RuCode's desktop and web apps or from upstream T3 Code's mobile app. For local use, choose **Skip for now** at T3 Connect sign-in. On the Welcome page choose **Set up** for one [provider](#providers), install it if needed and sign in. Choose **Start**, open a folder and select [New thread](./thread-sidebar.md#start-a-thread).
 
 ## Command line
 
-Download RuCode from the fork's [GitHub Releases](https://github.com/mayberuk/rucode/releases). The following scripts are for upstream T3 Code and install its `t3` command:
+Download RuCode from the fork's [GitHub Releases](https://github.com/mayberuk/rucode/releases). The following scripts are for upstream T3 Code and install its `t3` command to `~/.local/bin`:
 
 ```bash
 # macOS / Linux
@@ -30,33 +16,17 @@ curl -fsSL https://t3.codes/install.sh | sh
 irm https://t3.codes/install.ps1 | iex
 ```
 
-<<<<<<< ours
-Set `T3CODE_CHANNEL=nightly` for nightly builds or `T3CODE_VERSION=<ver>` to pin a version. To try upstream T3 Code once without installing, run `npx t3@latest` (requires Node.js; always runs the latest stable release).
-||||||| base
-Set `T3CODE_CHANNEL=nightly` for nightly builds or `T3CODE_VERSION=<ver>` to pin a version. To try once without installing, run `npx t3@latest` (requires Node.js; always runs the latest stable release).
-=======
-Set `T3CODE_CHANNEL=nightly` for nightly builds or `T3CODE_VERSION=<ver>` to pin a version. On macOS and Linux, if the desktop app already set up a newer `t3`, the script keeps it unless you set one of these. To try once without installing, run `npx t3@latest` (requires Node.js; always runs the latest stable release).
->>>>>>> theirs
+Set `T3CODE_CHANNEL=nightly` for nightly builds or `T3CODE_VERSION=<ver>` to pin a version. On macOS and Linux, if the desktop app already set up a newer `t3`, the script keeps it unless you set one of these. To try upstream T3 Code once without installing, run `npx t3@latest` (requires Node.js; always runs the latest stable release).
 
 Run `t3` to open the web app, `t3 serve` for a headless server or [`t3 up`](./remote-access.md) for remote access. If a server already owns this data directory, use `t3 pair` to connect. See the [CLI reference](./cli.md).
 
 ### Intel Macs
 
-Use the [desktop app](https://t3.codes/download). There is no standalone `t3` binary for Intel Macs. To run a server from source, [set up Node and Vite+](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout), then run:
+Use the desktop app. There is no standalone `t3` binary for Intel Macs. To run a server from source, [set up Node and Vite+](https://github.com/pingdotgg/t3code/blob/main/docs/operations/00_development.md#first-checkout), then run:
 
-<<<<<<< ours
-```bash
+```sh
 git clone https://github.com/mayberuk/rucode
 cd rucode && vp i && vp run build:desktop
-||||||| base
-```bash
-git clone https://github.com/pingdotgg/t3code
-cd t3code && vp i && vp run build:desktop
-=======
-```sh
-git clone https://github.com/pingdotgg/t3code
-cd t3code && vp i && vp run build:desktop
->>>>>>> theirs
 node apps/server/dist/bin.mjs
 ```
 

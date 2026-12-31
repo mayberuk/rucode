@@ -4,15 +4,9 @@ Choose **Set up** on the Welcome page or **Settings → Providers → Codex → 
 
 ## Use multiple accounts
 
-<<<<<<< ours
 To add a second Codex account, choose **Add** in **Settings → Accounts** ([Accounts](./accounts.md#add-an-account)). It gives the new account its own folder for its sign-in and keeps sessions shared with your existing Codex setup.
 
-To do it by hand, configure multiple CLI logins with a **shadow home** so work and personal accounts share one Codex setup:
-||||||| base
-Configure multiple CLI logins with a **shadow home** so work and personal accounts can continue the same threads:
-=======
-Choose **Settings → Providers → Add provider → Codex** for a second CLI login. Sign in on the host using a fresh directory.
->>>>>>> theirs
+To do it by hand, configure multiple CLI logins with a **shadow home** so work and personal accounts share one Codex setup: choose **Settings → Providers → Add provider → Codex**, then sign in on the host using a fresh directory.
 
 ```bash
 mkdir -p ~/.codex_personal
@@ -30,13 +24,7 @@ CODEX_HOME=~/.codex_personal codex login
 - The second account needs file-based credential storage (`auth.json`); see [OpenAI's credential storage guide](https://learn.chatgpt.com/docs/auth#credential-storage).
 - Use a separate **Config folder** (no account folder) if you want completely isolated sessions.
 
-<<<<<<< ours
-To switch accounts mid-thread, [pick an account](./accounts.md#pick-or-pin-an-account) in the composer, or pick another compatible Codex instance sharing the same **CODEX_HOME path** from the model picker. The new account continues from a summary of the conversation.
-||||||| base
-To switch accounts mid-thread, pick another compatible Codex instance sharing the same **CODEX_HOME path** from the model picker.
-=======
-To switch accounts mid-thread, pick another compatible Codex instance sharing the same **Config folder** from the model picker.
->>>>>>> theirs
+To switch accounts mid-thread, [pick an account](./accounts.md#pick-or-pin-an-account) in the composer, or pick another compatible Codex instance sharing the same **Config folder** from the model picker. The new account continues from a summary of the conversation.
 
 ## Connect a ChatGPT account
 

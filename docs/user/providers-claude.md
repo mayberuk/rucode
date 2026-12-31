@@ -21,42 +21,13 @@ Add a second Claude instance with **Add provider** in **Settings → Providers**
 
 ## Compact long conversations
 
-<<<<<<< ours
-- **Auto-compact threshold**. RuCode compacts your own chats at 400,000 tokens. To compact later, set **Auto-compact after** in the Claude instance settings to a higher value, up to 1,000,000 tokens. Agent-run chats compact at the threshold for their role. You can still turn off auto-compaction in Claude.
-- **Background compaction** in **Settings → Labs** lets T3 prepare a summary on a copy of the conversation as it nears Claude's limit, and continue from it at your next message once the summary is ready. If one long turn reaches the limit first, Claude compacts in place and pauses. Each summary [counts toward Claude usage](https://code.claude.com/docs/en/settings-reference#precomputecompactionenabled), even if you never use it. Set `"precomputeCompactionEnabled": false` in Claude's settings to skip background summaries while keeping automatic and manual compaction. While the agent has background work, a scheduled wakeup, or a running server such as a dev server or a database, the summary waits, because switching to the copy would stop that work. If the conversation fills up first, Claude compacts in place.
-- **Manual compaction**: Send `/compact` in chat.
-- **Idle compaction (>200k tokens)**: Configure **Settings → Providers → Advanced → Compact idle threads** (overridable per instance):
-  - **When you return** (default): Shows a **Compact** chip next to Send once Claude's prompt cache expires (~1 hour on subscriptions, 5 min on API/Bedrock/Vertex). Click it to switch to **Keep** if you want full history.
-  - **Before the cache expires (beta)**: Automatically sends `/compact` shortly before the cache expires while history is still cached (falls back to **When you return** if missed).
-  - **Never**: Disables idle compaction prompts.
-  - **Scheduled tasks**: A task that continues the same thread sends `/compact` right after its run when its next run comes after the cache expires. **Never** turns this off.
+Send `/compact` in chat. RuCode compacts your own chats at 400,000 tokens. To compact later, set **Auto-compact after** in the instance settings to a higher value, up to 1,000,000 tokens. Agent-run chats compact at the threshold for their role. You can still turn off auto-compaction in Claude. For threads over 200k tokens use **Settings → Providers → Advanced → Compact idle threads**. Choose **Keep** at send time for full history, or **Never** to disable idle and scheduled compaction. **Settings → Labs → Background compaction** lets RuCode prepare a summary on a copy of the conversation as it nears Claude's limit, and continue from it at your next message once the summary is ready. If one long turn reaches the limit first, Claude compacts in place and pauses. While the agent has background work, a scheduled wakeup, or a running server such as a dev server or a database, the summary waits, because switching to the copy would stop that work. Each summary uses tokens, even if you never use it. Set `"precomputeCompactionEnabled": false` in Claude settings to skip them.
 
-## Steering, usage limits, and tasks
+## Long tasks and limits
 
 - **Steering**: When you steer, RuCode immediately asks Claude to move eligible shell commands and subagents to the background. Claude can then read your message while the work continues. Other tools may need to finish first. If Claude exits or drops the message, RuCode queues it for the next turn.
 - **Usage limits**: Mid-turn limit hits display the window and reset time; the thread then continues once on another account in the pool. With no such account, it waits: resume it yourself, or turn on **Resume after usage limits** to continue at the reset. See [Accounts](./accounts.md#waiting).
-- **Task lists**: Add `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in the instance's **Environment → Variables** to show Claude's task list progress in web and desktop threads.
 - **Threads an agent runs**: The coordinator, the threads it runs and delegated tasks start without your `claude.ai` connectors, so they use less context. Your own chats keep them. To keep connectors in those threads for one instance, add `ENABLE_CLAUDEAI_MCP_SERVERS=true` in its **Environment → Variables**.
-- **Auto mode**: Uses Claude Code's native auto mode (disabled if `disableAutoMode` is set in Claude's managed, user, or project settings). See [Permission modes](./permission-modes.md).
-||||||| base
-- **Auto-compact threshold**: Set **Auto-compact after** (`100000`–`1000000` tokens) in the Claude instance settings to trigger summarization earlier without changing the model's context window.
-- **Background compaction** in **Settings → Labs** lets T3 prepare a summary on a copy of the conversation. Each summary [counts toward Claude usage](https://code.claude.com/docs/en/settings-reference#precomputecompactionenabled), even if you never use it. Set `"precomputeCompactionEnabled": false` in Claude's settings to skip background summaries while keeping automatic and manual compaction. While a server the agent started is running, such as a dev server or a database, Claude compacts the conversation in place, because switching to the copy would stop that server.
-- **Manual compaction**: Send `/compact` in chat.
-- **Idle compaction (>200k tokens)**: Configure **Settings → Providers → Advanced → Compact idle threads** (overridable per instance):
-  - **When you return** (default): Shows a **Compact** chip next to Send once Claude's prompt cache expires (~1 hour on subscriptions, 5 min on API/Bedrock/Vertex). Click it to switch to **Keep** if you want full history.
-  - **Before the cache expires (beta)**: Automatically sends `/compact` shortly before the cache expires while history is still cached (falls back to **When you return** if missed).
-  - **Never**: Disables idle compaction prompts.
-  - **Scheduled tasks**: A task that continues the same thread sends `/compact` right after its run when its next run comes after the cache expires. **Never** turns this off.
-
-## Steering, usage limits, and tasks
-
-- **Steering**: When you steer, T3 immediately asks Claude to move eligible shell commands and subagents to the background. Claude can then read your message while the work continues. Other tools may need to finish first. If Claude exits or drops the message, T3 queues it for the next turn.
-- **Usage limits**: Mid-turn limit hits display the window and reset time; Claude holds the turn until reset, or you can stop and resume later.
-- **Task lists**: Add `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` in the instance's **Environment → Variables** to show Claude's task list progress in web and desktop threads.
-- **Auto mode**: Uses Claude Code's native auto mode (disabled if `disableAutoMode` is set in Claude's managed, user, or project settings). See [Permission modes](./permission-modes.md).
-=======
-Send `/compact` or set **Auto-compact after** on the instance. For threads over 200k tokens use **Settings → Providers → Advanced → Compact idle threads**. Choose **Keep** at send time for full history, or **Never** to disable idle and scheduled compaction. **Settings → Labs → Background compaction** can use tokens even for unused summaries. Set `"precomputeCompactionEnabled": false` in Claude settings to skip them.
->>>>>>> theirs
 
 ## Skills and MCP sign-in
 

@@ -15,12 +15,6 @@ Install Git and sign in on the machine running your agents. Enable the host in *
 | Cursor Origin   | `origin auth login` then `origin auth setup-git` if push prompts                                                                                                 |
 | TanStack Source | Saved token, `SRC_TOKEN` or `src auth login --web`                                                                                                               |
 
-### Several GitHub accounts
-
-Update all clients first. On web or desktop select a `gh` account per owner in **Source control & issues → GitHub** or per repository in project **Source control**. Saved tokens and `GH_TOKEN` override these choices. Otherwise T3 tries repository, owner, host, then active `gh` login.
-
-Restart agent sessions after switching and verify the account before writing. Explicit provider credentials, external OpenCode, Grok Build, Copilot and Enterprise Server can use different logins. See [Copilot](./providers-copilot.md).
-
 ### GitLab program
 
 RuCode reads and writes GitLab with `glab`. To use another program, open
@@ -56,6 +50,12 @@ and searches one page at a time. A child pipeline's jobs are not listed. You can
 source branch from RuCode.
 
 If the gateway is missing, signed out, or down, RuCode shows the error and does not switch to `glab`.
+
+### Several GitHub accounts
+
+Update all clients first. On web or desktop select a `gh` account per owner in **Source control & issues → GitHub** or per repository in project **Source control**. Saved tokens and `GH_TOKEN` override these choices. Otherwise RuCode tries repository, owner, host, then active `gh` login.
+
+Restart agent sessions after switching and verify the account before writing. Explicit provider credentials, external OpenCode, Grok Build, Copilot and Enterprise Server can use different logins. See [Copilot](./providers-copilot.md).
 
 ### Bitbucket tokens
 
@@ -94,24 +94,14 @@ Use **Git actions** to commit, push and open a PR. In **Pull requests**, draft c
 
 Manage PRs in **Linked items**. Ask the parent agent to watch a PR or toggle the eye in thread details. Required checks passing, failures, approval requests, reviews, comments, conflicts and merge or closure can wake the agent. Toggle off to stop watching without stopping the thread.
 
-<<<<<<< ours
-- **Agent PR tools**: Agents can read, open, update, comment on, and merge PRs in the thread's repo using your configured sign-in (refusing merges if the head moved since last read).
-- **Watch / babysit a PR**: Ask an agent to watch or babysit a PR (or toggle it in **Linked items** / click the eye icon in thread details). The server checks watched PRs every 2 minutes. On hosts like Forgejo that offer separate check results but no live updates, it also polls running checks every 30 seconds. It wakes the agent when a check fails or needs maintainer approval, required checks pass, someone else comments or reviews, a conflict appears, the PR leaves the merge queue, or the PR merges or closes. It also wakes the agent once after 24 hours without news, for example when a review is overdue; the watch stays on.
-  - The agent hears about the first failed CI job right away, then once more when every check has finished, with all failures listed. GitLab child pipelines report each of their jobs.
-  - GitLab watches can update within seconds when your server's `settings.json` maps the GitLab host to a gitlab-streams origin, for example `"gitlabStreamHosts": { "gitlab.example.com": "https://gitlab-streams.example.com" }`.
-    RuCode sends the host's `glab` login token only to that HTTPS origin. Without the entry, watching polls as before.
-  - Watched threads stay in the **Working** section while checks run (or until merge/close if the agent is waiting to act) and never auto-settle.
-  - Watching stops automatically on merge/close, Stop, settle/archive, 10 comment-only wakes in a row, or 8 consecutive read failures. Subagents cannot watch PRs—the parent thread watches instead.
+Watching also ends on merge, close, Stop, settlement, archive, ten consecutive comment-only wakes or eight consecutive read failures. Unsupported hosts can save links without tracking status.
+
+- The server also wakes the agent once after 24 hours without news, for example when a review is overdue; the watch stays on.
+- The agent hears about the first failed CI job right away, then once more when every check has finished, with all failures listed. GitLab child pipelines report each of their jobs.
+- GitLab watches can update within seconds when your server's `settings.json` maps the GitLab host to a gitlab-streams origin, for example `"gitlabStreamHosts": { "gitlab.example.com": "https://gitlab-streams.example.com" }`.
+  RuCode sends the host's `glab` login token only to that HTTPS origin. Without the entry, watching polls as before.
 - **A chat watches its own PRs**: when a chat's agent opens or links a PR, watching starts by itself. Once you or the agent stop it, linking that PR again does not restart it. A check that already failed when the chat took the PR on is not reported. If unfinished checks do not change for an hour, the agent is told once and the chat stops showing as working.
 - With **Settings → Labs → Thread facts** on, each turn gives the agent a short card with the thread's worktree, branch, linked PRs (including which are watched), and linked issues. The agent gets the card again after its context is compacted. Claude, Codex, Grok, Kiro, fx, and ACP Registry agents receive the card.
-||||||| base
-- **Agent PR tools**: Agents can read, open, update, comment on, and merge PRs in the thread's repo using your configured sign-in (refusing merges if the head moved since last read).
-- **Watch / babysit a PR**: Ask an agent to watch or babysit a PR (or toggle it in **Linked items** / click the eye icon in thread details). The server checks watched PRs every 2 minutes. On hosts like Forgejo that offer separate check results but no live updates, it also polls running checks every 30 seconds. It wakes the agent when a check fails or needs maintainer approval, required checks pass, someone else comments or reviews, a conflict appears, the PR leaves the merge queue, or the PR merges or closes.
-  - Watched threads stay in the **Working** section while checks run (or until merge/close if the agent is waiting to act) and never auto-settle.
-  - Watching stops automatically on merge/close, Stop, settle/archive, 10 comment-only wakes in a row, or 8 consecutive read failures. Subagents cannot watch PRs—the parent thread watches instead.
-=======
-Watching also ends on merge, close, Stop, settlement, archive, ten consecutive comment-only wakes or eight consecutive read failures. Unsupported hosts can save links without tracking status.
->>>>>>> theirs
 
 ## GitHub stacks
 

@@ -9,7 +9,8 @@ Use `@` to suggest another model. A delegated agent can't exceed the parent's [p
 
 Expand the work duration or tap the mobile agent count. Open a delegated thread to send instructions or approve work. Provider-native agents are read-only here. Message their parent instead.
 
-<<<<<<< ours
+Stopping the parent also stops delegated work. Finish or cancel it before archiving. Ask the parent to [watch PRs](./source-control.md#linked-pull-requests-and-watching).
+
 ## Pick a model by name or role
 
 Give a provider instance a **delegate profile** and an agent can delegate to it by name, or just by the kind of work. Add `delegateProfile` to the instance in `<t3-home>/userdata/settings.json` on the server that runs the thread:
@@ -39,24 +40,3 @@ Agents see the configured profiles before they delegate. When one covers the wor
 - **What wins**: A provider and model named in the request always win. Naming another model with a profile keeps the profile's provider and drops its options.
 - **One owner per name and role**: If two enabled instances claim the same one, or the profile's provider is off or signed out, the launch is refused instead of picking another.
 - **Linked machines**: Profiles apply only on the server that has them. To delegate to a [linked machine](./remote-access.md#link-another-environment), name the model.
-
-## Follow and manage subagents
-
-- Expand the work duration and select a subagent to see its timeline. Use **Show more** to reveal the remaining agents in place and **Show less** to shorten the list. On mobile, tap the agent count beside the collapsed duration to open **Agents**.
-- **Side panel vs. main view**: On web and desktop, subagents open as a tab in the right panel by default (`Cmd`/`Ctrl`-click or middle-click opens in the main view). Change the default in **Settings → Chat → Open subagents and side chats in**.
-- **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. Wait for or cancel active delegated tasks before archiving the parent thread.
-- **Permissions**: A delegated subagent can never exceed its parent thread's [permission mode](./permission-modes.md).
-- **PR watching**: Subagents cannot watch pull requests—the parent thread watches PRs instead.
-- **Linked machines**: Delegating to a linked machine runs a regular thread on that host and wakes the parent when done; you can watch it live (read-only) without pairing directly ([Read a linked machine's threads](./remote-access.md#read-a-linked-machines-threads)).
-||||||| base
-## Follow and manage subagents
-
-- Expand the work duration and select a subagent to see its timeline. Use **Show more** to reveal the remaining agents in place and **Show less** to shorten the list. On mobile, tap the agent count beside the collapsed duration to open **Agents**.
-- **Side panel vs. main view**: On web and desktop, subagents open as a tab in the right panel by default (`Cmd`/`Ctrl`-click or middle-click opens in the main view). Change the default in **Settings → Chat → Open subagents and side chats in**.
-- **Stopping & archiving**: Pressing **Stop** on a parent thread also stops its delegated subagents. Wait for or cancel active delegated tasks before archiving the parent thread.
-- **Permissions**: A delegated subagent can never exceed its parent thread's [permission mode](./permission-modes.md).
-- **PR watching**: Subagents cannot watch pull requests—the parent thread watches PRs instead.
-- **Linked machines**: Delegating to a linked machine runs a regular thread on that host and wakes the parent when done; you can watch it live (read-only) without pairing directly ([Read a linked machine's threads](./remote-access.md#read-a-linked-machines-threads)).
-=======
-Stopping the parent also stops delegated work. Finish or cancel it before archiving. Ask the parent to [watch PRs](./source-control.md#linked-pull-requests-and-watching).
->>>>>>> theirs
