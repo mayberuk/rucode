@@ -139,7 +139,6 @@ it.effect("only Chief or a full-access coordinator can change a scheduled check'
   Effect.gen(function* () {
     const { schedules, id } = yield* fixture;
     const full = yield* chatScope("full-access");
-    const supervised = yield* chatScope("auto-accept-edits");
     const coordinator = { ...full, coordinatorRole: "coordinator" as const };
     const chief = { ...full, chiefThreadId: full.thread.threadId };
     const mcp = yield* Mcp.OrchestratorMcpService.pipe(Effect.provide(Mcp.layer));
@@ -149,11 +148,7 @@ it.effect("only Chief or a full-access coordinator can change a scheduled check'
     expect(Result.isFailure(yield* Effect.result(set(coordinator, "compare")))).toBe(true);
     yield* mcp.updateScheduledTask(full, { scheduledTaskId: id, checkScript: "hourly-check" });
     expect(Result.isFailure(yield* Effect.result(set(full, "compare")))).toBe(true);
-    expect(
-      Result.isFailure(
-        yield* Effect.result(set({ ...supervised, coordinatorRole: "coordinator" }, "compare")),
-      ),
-    ).toBe(true);
+
     expect(yield* set(coordinator, "compare")).toMatchObject({
       checkScript: "hourly-check",
       checkMode: "compare",
@@ -161,6 +156,115 @@ it.effect("only Chief or a full-access coordinator can change a scheduled check'
     expect((yield* schedules.list()).tasks[0]?.checkMode).toBe("compare");
     expect(yield* set(chief, null)).toMatchObject({ checkScript: "hourly-check" });
     expect((yield* schedules.list()).tasks[0]?.checkMode).toBeUndefined();
+  }).pipe(Effect.provide(layerCore)),
+);
+
+it.effect("a coordinator's subagent cannot change the scheduled check mode", () =>
+  Effect.gen(function* () {
+    const { schedules, id } = yield* fixture;
+    const full = yield* chatScope("full-access");
+    const [saved] = (yield* schedules.list()).tasks;
+    yield* schedules.upsert({ ...saved!, gateScript: "hourly-check" });
+    const mcp = yield* Mcp.OrchestratorMcpService.pipe(Effect.provide(Mcp.layer));
+    const result = yield* mcp
+      .updateScheduledTask(
+        { ...full, thread: { ...full.thread, subagent: true }, coordinatorRole: "coordinator" },
+        { scheduledTaskId: id, checkMode: "compare" },
+      )
+      .pipe(Effect.result);
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { message: "Only a full-access Chief or coordinator can change the check mode." },
+    });
+  }).pipe(Effect.provide(layerCore)),
+);
+
+it.effect("a supervised coordinator cannot change the check mode of a supervised task", () =>
+  Effect.gen(function* () {
+    const { schedules, id } = yield* fixture;
+    const supervised = yield* chatScope("auto-accept-edits");
+    const [saved] = (yield* schedules.list()).tasks;
+    yield* schedules.upsert({
+      ...saved!,
+      runtimeMode: "approval-required",
+      gateScript: "hourly-check",
+    });
+    const mcp = yield* Mcp.OrchestratorMcpService.pipe(Effect.provide(Mcp.layer));
+    const result = yield* mcp
+      .updateScheduledTask(
+        { ...supervised, coordinatorRole: "coordinator" },
+        { scheduledTaskId: id, checkMode: "compare" },
+      )
+      .pipe(Effect.result);
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { message: "Only a full-access Chief or coordinator can change the check mode." },
+    });
+  }).pipe(Effect.provide(layerCore)),
+);
+
+it.effect(
+  "a full-access coordinator cannot change the check mode for a supervised bound chat",
+  () =>
+    Effect.gen(function* () {
+      const { schedules, id } = yield* fixture;
+      const full = yield* chatScope("full-access");
+      const supervised = yield* chatScope("auto-accept-edits");
+      const [saved] = (yield* schedules.list()).tasks;
+      yield* schedules.upsert({
+        ...saved!,
+        threadId: supervised.thread.threadId,
+        threadMode: "continue",
+        gateScript: "hourly-check",
+      });
+      const mcp = yield* Mcp.OrchestratorMcpService.pipe(Effect.provide(Mcp.layer));
+      const result = yield* mcp
+        .updateScheduledTask(
+          { ...full, coordinatorRole: "coordinator" },
+          { scheduledTaskId: id, checkMode: "compare" },
+        )
+        .pipe(Effect.result);
+      expect(result).toMatchObject({
+        _tag: "Failure",
+        failure: {
+          message: expect.stringContaining("the chat it wakes has less than full access"),
+        },
+      });
+    }).pipe(Effect.provide(layerCore)),
+);
+
+it.effect("a mode change is refused when the check script changes before saving", () =>
+  Effect.gen(function* () {
+    const { schedules, id } = yield* fixture;
+    const full = yield* chatScope("full-access");
+    const [saved] = (yield* schedules.list()).tasks;
+    yield* schedules.upsert({ ...saved!, gateScript: "first-check", checkMode: "compare" });
+    const editing = Schedules.ScheduledTaskService.of({
+      ...schedules,
+      upsert: (input) =>
+        schedules
+          .upsert({ ...saved!, gateScript: "replacement-check" })
+          .pipe(Effect.andThen(schedules.upsert(input))),
+    });
+    const result = yield* Mcp.OrchestratorMcpService.pipe(
+      Effect.flatMap((mcp) =>
+        mcp.updateScheduledTask(
+          { ...full, coordinatorRole: "coordinator" },
+          { scheduledTaskId: id, checkMode: "decide" },
+        ),
+      ),
+      Effect.provide(Mcp.layer),
+      Effect.provideService(Schedules.ScheduledTaskService, editing),
+      Effect.result,
+    );
+    expect(result).toMatchObject({
+      _tag: "Failure",
+      failure: { message: expect.stringContaining("The check script changed before saving") },
+    });
+    expect(yield* schedules.find(id)).toMatchObject({
+      gateScript: "replacement-check",
+      checkMode: "compare",
+    });
   }).pipe(Effect.provide(layerCore)),
 );
 

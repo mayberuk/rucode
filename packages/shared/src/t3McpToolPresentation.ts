@@ -139,6 +139,11 @@ const PULL_REQUEST_SEARCH = tool(
   "pull-request",
 );
 
+const SCHEDULE_TASK_UPDATE = tool(
+  ["Update", "Updating", "Updated", "a scheduled task"],
+  "schedule-update",
+);
+
 const T3_MCP_TOOL_DEFINITIONS = {
   coordinator_piece_wait: tool(
     ["Record", "Recording", "Recorded", "why work waits"],
@@ -284,11 +289,9 @@ const T3_MCP_TOOL_DEFINITIONS = {
     "task-cancel",
   ),
   schedule_task: tool(["Schedule", "Scheduling", "Scheduled", "a task"], "schedule-create"),
+  schedule_task_check_mode: SCHEDULE_TASK_UPDATE,
   list_scheduled_tasks: tool(["List", "Listing", "Listed", "scheduled tasks"], "schedule-list"),
-  update_scheduled_task: tool(
-    ["Update", "Updating", "Updated", "a scheduled task"],
-    "schedule-update",
-  ),
+  update_scheduled_task: SCHEDULE_TASK_UPDATE,
   delete_scheduled_task: tool(
     ["Delete", "Deleting", "Requested deletion of", "a scheduled task"],
     "schedule-delete",
