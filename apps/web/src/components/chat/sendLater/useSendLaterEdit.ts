@@ -100,7 +100,7 @@ export function useSendLaterEdit(input: {
   const stored = useAtomValue(editsAtom)[editKey] ?? null;
   const editing = input.activeThreadId === null ? null : stored;
   const isSaving = useAtomValue(savingAtom)[editKey] === true;
-  const messages = useSendLaterMessages(environmentId, input.activeThreadId);
+  const messages = useSendLaterMessages(environmentId, editing?.threadId ?? null);
   const attachments = useEditingAttachments(environmentId, editing);
   const target = editing === null ? null : draftIdOf(routeThreadRef, editing.messageId);
 
@@ -168,9 +168,9 @@ export function useSendLaterEdit(input: {
     close(current.messageId);
   });
 
-  const openEdit = (message: SendLaterMessage, resume: boolean) => {
+  const beginEdit = useStableCallback((message: SendLaterMessage) => {
     if (input.activeThreadId === null || editKey in appAtomRegistry.get(savingAtom)) return;
-    if (!resume) queuedEdit.cancelEdit();
+    queuedEdit.cancelEdit();
     if (editing !== null && editing.messageId !== message.messageId) cancelEdit();
     const editTarget = draftIdOf(routeThreadRef, message.messageId);
     const restored = readEditedMessage(message.text, message.context);
@@ -189,25 +189,8 @@ export function useSendLaterEdit(input: {
       existingAttachments: message.attachments,
       context: message.context,
     });
-    if (!resume) focusComposerSoon();
-  };
-  const beginEdit = useStableCallback((message: SendLaterMessage) => openEdit(message, false));
-  const resumeEdit = useStableCallback((message: SendLaterMessage) => openEdit(message, true));
-
-  // The open edit lives in memory but its draft is saved, so after a reload only the draft is left.
-  const savedEdit = useComposerDraftStore((store) =>
-    stored === null && !queuedEdit.isEditing
-      ? messages?.find((message) =>
-          composerDraftHasUserContent(
-            store.draftsByThreadKey[draftIdOf(routeThreadRef, message.messageId)],
-          ),
-        )
-      : undefined,
-  );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the saved draft and its message load from outside React
-  useEffect(() => {
-    if (savedEdit !== undefined) resumeEdit(savedEdit);
-  }, [savedEdit, resumeEdit]);
+    focusComposerSoon();
+  });
 
   const saveEdit: MessageEdit["saveEdit"] = async (content, setThreadError, submission) => {
     if (editing === null || target === null || isSaving) return;
