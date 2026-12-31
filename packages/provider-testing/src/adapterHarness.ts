@@ -214,6 +214,7 @@ export interface StartTurnOptions {
   readonly nativeThreadHasTurns?: boolean;
   readonly restartContinuationOfRunId?: RunId;
   readonly carriedSteerMessageIds?: ReadonlyArray<MessageId>;
+  readonly onPromptHandoff?: ProviderAdapter.ProviderAdapterTurnInput["onPromptHandoff"];
 }
 
 export interface TurnHandle {
@@ -760,6 +761,9 @@ export const open = Effect.fn("AdapterHarness.open")(function* (
           modelSelection: turnModel,
           runtimePolicy: turnPolicy,
           ...(turnOptions.appContext === undefined ? {} : { appContext: turnOptions.appContext }),
+          ...(turnOptions.onPromptHandoff === undefined
+            ? {}
+            : { onPromptHandoff: turnOptions.onPromptHandoff }),
           ...(turnOptions.inlineContextLength === undefined
             ? {}
             : { inlineContextLength: turnOptions.inlineContextLength }),

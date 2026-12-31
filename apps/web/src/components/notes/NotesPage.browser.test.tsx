@@ -41,6 +41,7 @@ import {
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
 import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
+import { takeUploads } from "../../../test/takeUploads";
 
 await installFakeDriver();
 const { finishTestAfter, openApp } = await import("../../../test/openApp");
@@ -51,7 +52,7 @@ const { appAtomRegistry } = await import("~/rpc/atomRegistry");
 const { readProjects } = await import("~/state/entities");
 const { environmentPresentations } = await import("~/state/presentation");
 const { linkNoteToThread } = await import("~/state/notes");
-const { mergeNotes, noteDraftAtom, noteId } = await import("./useNotes");
+const { EMPTY_NOTE_DRAFT, mergeNotes, noteDraftAtom, noteId } = await import("./useNotes");
 const { notesSearchFromUrl } = await import("./notesSearch.logic");
 const { openCommandPalette } = await import("~/commandPaletteBus");
 
@@ -143,7 +144,7 @@ async function openNotes(
   await page.viewport(options.width ?? 1280, 800);
   appAtomRegistry.reset();
   stack.defer(() => {
-    appAtomRegistry.set(noteDraftAtom, { text: "", error: null });
+    appAtomRegistry.set(noteDraftAtom, EMPTY_NOTE_DRAFT);
     appAtomRegistry.reset();
   });
 
@@ -1048,6 +1049,129 @@ describe("adding a line", () => {
 
     await expect.element(addLine()).toHaveValue("do not lose me nor this");
     await expect.element(page.getByText("The disk is full.")).toBeVisible();
+  });
+
+  const twoFiles = () => {
+    const data = new DataTransfer();
+    data.items.add(new File(["png"], "shot.png", { type: "image/png" }));
+    data.items.add(new File(["boom"], "crash.log", { type: "text/plain" }));
+    return data;
+  };
+  const hand = (target: Element, via: "paste" | "drop", data: DataTransfer) =>
+    act(() => {
+      target.dispatchEvent(
+        via === "paste"
+          ? new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true })
+          : new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }),
+      );
+    });
+  const send = () => page.getByRole("button", { name: "Add note" });
+
+  it.each(["paste", "drop", "picker"] as const)(
+    "sends files added by %s with the note, keeping them across leaving the page",
+    async (via) => {
+      using _uploads = takeUploads();
+      await using notes = await openNotes("/notes", []);
+      await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+
+      if (via === "picker") {
+        await userEvent.upload(
+          document.querySelector<HTMLInputElement>('input[type="file"]')!,
+          Array.from(twoFiles().files),
+        );
+      } else {
+        await hand(addLine().element(), via, twoFiles());
+      }
+      await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+      await expect.element(page.getByRole("button", { name: /crash\.log/ }).first()).toBeVisible();
+
+      await act(() =>
+        notes.router.navigate({
+          to: "/$environmentId/$threadId",
+          params: { environmentId: ENVIRONMENT_ID, threadId: WORK },
+        }),
+      );
+      await expect.element(addLine()).not.toBeInTheDocument();
+      await act(() => notes.router.navigate({ to: "/notes", search: notesSearchFromUrl({}) }));
+      await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+
+      await send().click();
+      await vi.waitFor(() =>
+        expect(notes.calls.add).toEqual([
+          {
+            said: "",
+            flag: false,
+            attachmentIds: ["pending-file-1", "pending-file-2"],
+            attachmentNames: ["shot.png", "crash.log"],
+          },
+        ]),
+      );
+      await expect.element(page.getByRole("img", { name: "shot.png" })).not.toBeInTheDocument();
+      await expect.element(send()).toBeDisabled();
+    },
+  );
+
+  it("keeps the words and files with the reason when the note could not be saved", async () => {
+    using _uploads = takeUploads();
+    await using _notes = await openNotes("/notes", []);
+    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+    using _refusal = answerRpc(WS_METHODS.notesAdd, () =>
+      Effect.fail(new NoteError({ reason: "failed", detail: "The disk is full." })),
+    );
+    await hand(addLine().element(), "paste", twoFiles());
+    await add("keep these");
+
+    await expect.element(page.getByText("The disk is full.")).toBeVisible();
+    await expect.element(addLine()).toHaveValue("keep these");
+    await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Remove shot.png" }).click();
+    await page.getByRole("button", { name: "Remove crash.log" }).click();
+    await expect.element(page.getByRole("img", { name: "shot.png" })).not.toBeInTheDocument();
+    await expect.element(page.getByText("crash.log")).not.toBeInTheDocument();
+  });
+
+  it("gives a paste to the add line or to the open note, never both", async () => {
+    using uploads = takeUploads();
+    await using _notes = await openNotes(noteAddress("open-one"), [makeNote("open-one")]);
+    await expect.element(ticketHeading("Title of open-one")).toBeVisible();
+    const attach = page.getByRole("button", { name: "Attach files" }).element();
+
+    await hand(attach, "paste", twoFiles());
+    await expect.element(page.getByRole("button", { name: "Remove crash.log" })).toBeVisible();
+    await expect.poll(() => uploads.requested.mock.calls).toHaveLength(2);
+    expect(ticket().getByRole("button", { name: "Remove crash.log" }).elements()).toHaveLength(0);
+
+    await page.getByRole("button", { name: "Remove crash.log" }).click();
+    await hand(ticketHeading("Title of open-one").element(), "paste", twoFiles());
+    await expect.poll(() => uploads.requested.mock.calls).toHaveLength(4);
+    expect(addLine().element().closest("form")!.querySelectorAll("img")).toHaveLength(1);
+  });
+
+  it("leaves words copied with a picture to the add line, not the open note", async () => {
+    using uploads = takeUploads();
+    await using _notes = await openNotes(noteAddress("open-two"), [makeNote("open-two")]);
+    await expect.element(ticketHeading("Title of open-two")).toBeVisible();
+    const data = twoFiles();
+    data.setData("text/plain", "a cell");
+    const paste = new ClipboardEvent("paste", {
+      clipboardData: data,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(() => void addLine().element().dispatchEvent(paste));
+
+    expect(paste.defaultPrevented).toBe(false);
+    await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+    await expect.poll(() => uploads.requested.mock.calls).toHaveLength(2);
+    expect(ticket().getByRole("button", { name: "Remove crash.log" }).elements()).toHaveLength(0);
+
+    let claimed: boolean | undefined;
+    document.body.addEventListener("paste", (event) => (claimed = event.defaultPrevented), {
+      once: true,
+    });
+    await hand(page.getByRole("button", { name: "Attach files" }).element(), "paste", data);
+    expect(claimed).toBe(true);
   });
 
   it("keeps his words and reads the list again when the server never says", async () => {

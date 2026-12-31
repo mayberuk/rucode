@@ -139,6 +139,39 @@ const seedMcpSession = Effect.fn("CursorTest.seedMcpSession")(function* (
 });
 
 describe("CursorAdapter", () => {
+  it.effect("sends no prompt when the hand-off marker dies, then takes the next turn", () =>
+    Effect.gen(function* () {
+      const sent: Array<number> = [];
+      const { thread } = yield* openCursorHarness({
+        onSend: ({ agentId, runId, sendIndex }) =>
+          Effect.sync(() => {
+            sent.push(sendIndex);
+            return {
+              agentId,
+              runId,
+              wait: Effect.succeed(cursorRunResult("finished", { id: runId })),
+              cancel: Effect.void,
+            };
+          }),
+      });
+      const dead = yield* thread
+        .startTurn("First.", {
+          onPromptHandoff: Effect.die("The run moved on."),
+        })
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(dead));
+      assert.lengthOf(sent, 0);
+      let sentAtMarker: number | undefined;
+      yield* thread.startTurn("Second.", {
+        onPromptHandoff: Effect.sync(() => {
+          sentAtMarker = sent.length;
+        }),
+      });
+      assert.strictEqual(sentAtMarker, 0);
+      assert.lengthOf(sent, 1);
+    }).pipe(Effect.scoped, Effect.provide(CURSOR_TEST_LAYER)),
+  );
+
   it.effect.each([
     { status: "finished", model: undefined },
     { status: "cancelled", model: "claude-opus-4-6" },

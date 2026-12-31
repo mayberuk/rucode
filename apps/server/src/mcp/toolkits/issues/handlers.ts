@@ -353,6 +353,29 @@ const make = Effect.gen(function* () {
   const readIssue = (target: ResolvedTarget) =>
     target.issue === undefined ? issues.detail(refOf(target)) : Effect.succeed(target.issue);
 
+  /** The files with where each is stored. A note also shows those its joined repeats keep. */
+  const attachedFiles = Effect.fn("IssuesToolkit.attachedFiles")(function* (
+    target: ResolvedTarget,
+    detail: IssueDetail,
+  ) {
+    if (detail.attachments === undefined) return undefined;
+    const own = detail.attachments.map((file) => ({ ...file, key: target.key }));
+    const files =
+      target.tracker === NOTES_TRACKER_KIND
+        ? yield* noteActions.get({ key: target.key }).pipe(
+            Effect.map((note) => note.attachments),
+            Effect.orElseSucceed(() => own),
+          )
+        : own;
+    const found = yield* Effect.forEach(files, ({ key, name, mimeType, sizeBytes }) =>
+      issues.attachmentFile({ ...refOf(target), key }, name).pipe(
+        Effect.map((path) => ({ name, mimeType, sizeBytes, path })),
+        Effect.option,
+      ),
+    );
+    return found.flatMap(Option.toArray);
+  });
+
   /** A link needs the issue's URL, which a key-only reference does not carry; one read fills it. */
   const linkFailure = <E>(cause: Cause.Cause<E>) =>
     Cause.hasInterruptsOnly(cause)
@@ -686,6 +709,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const target = yield* resolveTarget(input);
         const detail = yield* readIssue(target);
+        const attachments = yield* attachedFiles(target, detail);
         return {
           ...identityOf(target),
           url: target.url ?? detail.url,
@@ -702,6 +726,7 @@ const make = Effect.gen(function* () {
           updatedAt: detail.updatedAt,
           closedAt: detail.closedAt,
           body: detail.body,
+          ...(attachments === undefined ? {} : { attachments }),
           comments: detail.comments.map((comment) => ({
             id: comment.id,
             author: comment.author?.login ?? null,

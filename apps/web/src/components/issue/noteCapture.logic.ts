@@ -99,6 +99,11 @@ export function summarizeNoteUploads(
   return { uploading, failedIds, attachmentIds, attachmentNames };
 }
 
+/** What the uploaded files add to a new note. */
+export function noteAttachmentInput({ attachmentIds, attachmentNames }: NoteUploadSummary) {
+  return attachmentIds.length > 0 ? { attachmentIds, attachmentNames } : {};
+}
+
 export type NoteSaveBlock = "saving" | "empty" | "upload-failed" | "uploading";
 
 export function noteSaveBlock(input: {

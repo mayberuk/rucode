@@ -594,6 +594,30 @@ describe("note tools", () => {
     ),
   );
 
+  it.effect("reads a note's files with a path that holds each one's bytes", () =>
+    scoped(
+      Effect.gen(function* () {
+        const harness = yield* makeHarness();
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const created = yield* harness.call("create_note", { title: "Cut the invoice" });
+        expect(yield* harness.call("read_issue", { key: created.key })).toMatchObject({
+          attachments: [],
+        });
+        const folder = path.join(harness.folder, "attachments", created.key);
+        yield* fs.makeDirectory(folder, { recursive: true });
+        yield* fs.writeFileString(path.join(folder, "crash.log"), "boom");
+
+        const read = yield* harness.call("read_issue", { key: created.key });
+
+        expect(read.attachments).toMatchObject([
+          { name: "crash.log", mimeType: "text/plain", sizeBytes: 4 },
+        ]);
+        expect(yield* fs.readFileString(read.attachments![0]!.path)).toBe("boom");
+      }),
+    ),
+  );
+
   it.effect("creates a note even when a bound tracker has a scope called notes", () =>
     scoped(
       Effect.gen(function* () {

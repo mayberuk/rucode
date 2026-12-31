@@ -319,7 +319,9 @@ const makeHarness = Effect.fn("makeIssuesToolkitHarness")(function* (options: Ha
 
   const layerNotes = Layer.mergeAll(
     Layer.succeed(NoteIntake.NoteIntake, {} as NoteIntake.NoteIntake["Service"]),
-    Layer.succeed(NoteActions.NoteActions, {} as NoteActions.NoteActions["Service"]),
+    Layer.succeed(NoteActions.NoteActions, {
+      get: () => Effect.succeed({ attachments: [] }),
+    } as unknown as NoteActions.NoteActions["Service"]),
   );
 
   const built = yield* Layer.build(

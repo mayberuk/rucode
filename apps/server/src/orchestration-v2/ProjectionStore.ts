@@ -3967,6 +3967,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             case "run-attempt.created":
             case "run-attempt.updated": {
               const payloadJson = yield* encodeRunAttemptPayload(event.payload);
+              // `sent` never goes back: some writers hold an attempt read before the hand-off.
               writes.push(sql`
               INSERT INTO orchestration_v2_projection_run_attempts (
                 attempt_id,
@@ -4005,7 +4006,11 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 provider_thread_id = excluded.provider_thread_id,
                 provider_turn_id = excluded.provider_turn_id,
                 status = excluded.status,
-                payload_json = excluded.payload_json
+                payload_json = CASE
+                  WHEN json_extract(orchestration_v2_projection_run_attempts.payload_json, '$.promptHandoff') = 'sent'
+                  THEN json_set(excluded.payload_json, '$.promptHandoff', 'sent')
+                  ELSE excluded.payload_json
+                END
             `);
               break;
             }

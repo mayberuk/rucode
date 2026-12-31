@@ -9,10 +9,11 @@ a place in **Issues**.
 
 - **In a thread.** Send `/note` followed by your words, or `/flag` for something broken. The note
   links back to the thread, and nothing is sent to the agent. Attached images are saved with it.
-- **On the Notes page.** Type in **Add a note** and press `Enter`.
+- **On the Notes page.** Type in **Add a note** and press `Enter`. Paste, drop or use the paperclip
+  to send files with it, with or without words.
 - **From any screen.** Press `Alt+N` on Windows or Linux, or `⌥N` on macOS, or choose **New note**
-  in the command palette. Type, paste or drop up to 20 images, and choose **Save** or press
-  `Cmd+Enter` or `Ctrl+Enter`.
+  in the command palette. Type your words, add up to 20 files by pasting, dropping or choosing
+  **Attach file**, and choose **Save** or press `Cmd+Enter` or `Ctrl+Enter`.
 - **Through an agent.** Ask an agent to save a note.
 
 `/note` and `/flag` take words and images. Remove any other attachment before you send. If a note
@@ -23,6 +24,15 @@ a question under **Not sure**. Choose an answer on the note.
 
 A note saved outside a repository gets one from the write-up when its words point to exactly one of
 your projects' repositories. Otherwise it stays without one.
+
+## Pictures and files
+
+Open a note to paste, drop or **Attach file**. It saves at once. Choose a picture to enlarge it,
+or a file to download it. Removing one deletes it for good, so RuCode asks first. Reopen a closed
+note before changing its files.
+
+In a note's issue panel beside a chat, a paste with no field focused goes to the chat's message
+box. Drop the file on the panel or use **Attach file** there.
 
 ## Open, Picked up and Closed
 

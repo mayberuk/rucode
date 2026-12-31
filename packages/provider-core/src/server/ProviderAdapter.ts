@@ -701,6 +701,8 @@ export interface ProviderAdapterTurnInput {
     readonly threadId: ThreadId;
     readonly providerThreadId: ProviderThreadId;
   }) => Effect.Effect<number>;
+  /** An adapter with `marksPromptHandoff` runs this just before it writes the prompt. */
+  readonly onPromptHandoff?: Effect.Effect<void>;
 }
 
 export type ProviderAdapterResumeTurnInput = Omit<
@@ -1047,6 +1049,8 @@ export interface ProviderAdapterSessionRuntime {
   readonly supportsRestartSteerReceipts?: () => boolean;
   /** Native steers stay pending from submission until this session reports a receipt. */
   readonly reportsSteerAcceptance?: boolean;
+  /** Every prompt this session writes is preceded by the turn input's `onPromptHandoff`. */
+  readonly marksPromptHandoff?: boolean;
   readonly steerTurn: (
     input: ProviderAdapterSteerInput,
   ) => Effect.Effect<void, ProviderAdapterError>;

@@ -25,6 +25,7 @@ import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -117,6 +118,30 @@ const awaitNext = <T extends ProviderAdapter.ProviderAdapterEvent["type"]>(
 ) => harness.awaitEventOf(type, (event) => !seen.has(event) && predicate(event));
 
 describe("MuseAdapter", () => {
+  it.effect("sends no prompt when the hand-off marker dies, then takes the next turn", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeMuse();
+      const { thread } = yield* openMuse(fake);
+      const sent = () => fake.calls.filter((call) => call.method === "turn/start");
+      const dead = yield* thread
+        .startTurn("First.", {
+          onPromptHandoff: Effect.die("The run moved on."),
+        })
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(dead));
+      assert.lengthOf(sent(), 0);
+      let sentAtMarker: number | undefined;
+      yield* thread.startTurn("Second.", {
+        onPromptHandoff: Effect.sync(() => {
+          sentAtMarker = sent().length;
+        }),
+      });
+      yield* fake.takeCall("turn/start");
+      assert.strictEqual(sentAtMarker, 0);
+      assert.lengthOf(sent(), 1);
+    }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
+  );
+
   it.effect("connects the thread's MCP credential on native start and resume", () =>
     Effect.gen(function* () {
       const sessions = yield* McpProviderSessions.McpProviderSessions;

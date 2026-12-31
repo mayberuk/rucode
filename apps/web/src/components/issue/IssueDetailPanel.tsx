@@ -49,12 +49,12 @@ import { preloadPullRequestDetailPanel } from "~/components/chat/rightPanelSurfa
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 
 import { issueEnvironment, refreshIssueLists } from "~/state/issues";
+import { NoteAttachments } from "~/components/notes/NoteAttachments";
 import { useProjects } from "~/state/entities";
 import { useEnvironmentQuery } from "~/state/query";
 import { useDebouncedValue } from "~/state/queries";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { formatBytes } from "~/lib/formatBytes";
 import { RelativeTime } from "~/components/RelativeTime";
 
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
@@ -558,32 +558,6 @@ function NoteRepositoryRow({
   );
 }
 
-function NoteAttachmentList({
-  files,
-}: {
-  files: ReadonlyArray<{ readonly name: string; readonly sizeBytes: number }>;
-}) {
-  if (files.length === 0) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        <T>No attachments.</T>
-      </p>
-    );
-  }
-  return (
-    <ul className="flex flex-col gap-1 text-sm">
-      {files.map((file) => (
-        <li key={file.name} className="flex min-w-0 items-baseline gap-2">
-          <span className="min-w-0 truncate">{file.name}</span>
-          <span className="shrink-0 text-xs text-muted-foreground">
-            {formatBytes(file.sizeBytes)}
-          </span>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 const issueScrollPositions = new LRUCache<number>(128, 64 * 1024);
 
 export function IssueDetailPanel({
@@ -869,7 +843,7 @@ export function IssueDetailPanel({
     );
 
   return (
-    <div className="relative flex h-full min-h-0 flex-col">
+    <div data-note-files-scope className="relative flex h-full min-h-0 flex-col">
       <div
         ref={scrollRef}
         onScroll={(event) => {
@@ -1150,12 +1124,24 @@ export function IssueDetailPanel({
           )}
         </div>
         {note === null ? null : (
-          <PullRequestSection
-            key={`attachments:${detail.url}`}
-            title={gt`Attachments`}
-            defaultOpen={false}
-          >
-            <NoteAttachmentList files={detail.attachments ?? []} />
+          <PullRequestSection key={`attachments:${detail.url}`} title={gt`Attachments`}>
+            <NoteAttachments
+              environmentId={environmentId}
+              note={{
+                key: detail.key,
+                status: detail.state.category === "closed" ? "closed" : "open",
+                joined: null,
+                attachments: (detail.attachments ?? []).map((file) => ({
+                  key: detail.key,
+                  ...file,
+                })),
+              }}
+              empty={
+                <p className="text-sm text-muted-foreground">
+                  <T>No attachments.</T>
+                </p>
+              }
+            />
           </PullRequestSection>
         )}
 

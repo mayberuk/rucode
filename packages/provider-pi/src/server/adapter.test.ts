@@ -298,6 +298,29 @@ const wasDispatched = Effect.fn("PiTest.wasDispatched")(function* (
 });
 
 describe("PiAdapter", () => {
+  it.effect("sends no prompt when the hand-off marker dies, then takes the next turn", () =>
+    Effect.gen(function* () {
+      const { fake, thread } = yield* openPi();
+      const sent = () => fake.requestsOf("prompt");
+      const dead = yield* thread
+        .startTurn("First.", {
+          onPromptHandoff: Effect.die("The run moved on."),
+        })
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(dead));
+      assert.lengthOf(sent(), 0);
+      let sentAtMarker: number | undefined;
+      yield* thread.startTurn("Second.", {
+        onPromptHandoff: Effect.sync(() => {
+          sentAtMarker = sent().length;
+        }),
+      });
+      yield* fake.takeRequest("prompt");
+      assert.strictEqual(sentAtMarker, 0);
+      assert.lengthOf(sent(), 1);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   piTest(
     "rejects unsupported Plan mode before opening a session or starting a turn",
     Effect.gen(function* () {

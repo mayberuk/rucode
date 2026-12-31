@@ -560,6 +560,29 @@ describe("acpToolCallDiffPatch", () => {
 });
 
 describe("AcpAdapter", () => {
+  it.effect("sends no prompt when the hand-off marker dies, then takes the next turn", () =>
+    Effect.gen(function* () {
+      const acp = yield* openAcpHarness();
+      const sent = () => acp.controller().prompts();
+      const dead = yield* acp.thread
+        .startTurn("First.", {
+          onPromptHandoff: Effect.die("The run moved on."),
+        })
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(dead));
+      assert.lengthOf(sent(), 0);
+      let sentAtMarker: number | undefined;
+      const turn = yield* acp.thread.startTurn("Second.", {
+        onPromptHandoff: Effect.sync(() => {
+          sentAtMarker = sent().length;
+        }),
+      });
+      yield* turn.awaitTerminal();
+      assert.strictEqual(sentAtMarker, 0);
+      assert.lengthOf(sent(), 1);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("reports per-turn usage unavailable on a continuation turn that never prompts", () =>
     Effect.gen(function* () {
       let promptOrdinal = 0;
