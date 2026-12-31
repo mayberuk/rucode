@@ -1,13 +1,7 @@
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  keyQueueForSteer,
-  lastQueuePosition,
-  queueBehindInterrupted,
-  queuedRunsInDeliveryOrder,
-  steerQueuePosition,
-} from "./QueuedRunOrder.ts";
+import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 
 const at = (time: string) => DateTime.makeUnsafe(`2026-01-01T${time}Z`);
 const delegatedCompletion = {
@@ -20,18 +14,6 @@ const notification = {
   outcome: "updated",
   summary: "Background activity updated",
 };
-
-const queuedRun = (ordinal: number, queuePosition: number | null, name = `${ordinal}`) =>
-  ({
-    id: name,
-    ordinal,
-    queuePosition,
-    requestedAt: at("10:00:00"),
-    status: "queued",
-    userMessageId: name,
-  }) as never as Parameters<typeof keyQueueForSteer>[1];
-const orderOf = (runs: Parameters<typeof keyQueueForSteer>[0]) =>
-  queuedRunsInDeliveryOrder({ messages: [], runs }).map((run) => run.id);
 
 describe("queued run delivery order", () => {
   it.each([
@@ -227,64 +209,5 @@ describe("queued run delivery order", () => {
       "run:requeued",
       "run:waiting",
     ]);
-  });
-
-  // Runs are [ordinal, position] in delivery order. The steer went out after run 2 was queued.
-  it.each<[string, ReadonlyArray<[number, number | null]>, ReadonlyArray<number | "steer">]>([
-    [
-      "numbered from 1",
-      [
-        [2, 1],
-        [3, 2],
-        [4, 3],
-      ],
-      [2, "steer", 3, 4],
-    ],
-    [
-      "never numbered",
-      [
-        [2, null],
-        [3, null],
-        [4, null],
-      ],
-      [2, "steer", 3, 4],
-    ],
-    [
-      "keyed since the update",
-      [
-        [2, lastQueuePosition(2)],
-        [4, lastQueuePosition(3) - 1],
-        [3, lastQueuePosition(3)],
-      ],
-      [2, "steer", 4, 3],
-    ],
-    [
-      "numbered from 1 with a later message moved ahead of an earlier one",
-      [
-        [4, 1],
-        [2, 2],
-        [3, 3],
-      ],
-      [4, 2, "steer", 3],
-    ],
-    [
-      "keyed with a later message moved to the front",
-      [
-        [4, 1],
-        [2, lastQueuePosition(2)],
-        [3, lastQueuePosition(3)],
-      ],
-      [4, 2, "steer", 3],
-    ],
-  ])("places a returning steer among messages %s", (_, queue, expected) => {
-    const runs = queue.map(([ordinal, position]) => queuedRun(ordinal, position));
-    const steer = queuedRun(5, steerQueuePosition(2, 1_000_100), "steer");
-    const keyed = keyQueueForSteer(runs, steer);
-    expect(orderOf([...(keyed.length > 0 ? keyed : runs), steer])).toEqual(expected.map(String));
-
-    const interrupted = queuedRun(1, null, "interrupted");
-    const recovered = queueBehindInterrupted([interrupted, ...runs], [interrupted], runs);
-    expect(keyQueueForSteer(recovered, steer)).toEqual([]);
-    expect(orderOf([...recovered, steer])).toEqual(["interrupted", ...expected.map(String)]);
   });
 });

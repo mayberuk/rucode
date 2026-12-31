@@ -58,54 +58,6 @@ const positionOf = (run: OrchestrationV2Run): number => run.queuePosition ?? run
 const byQueuePosition = (left: OrchestrationV2Run, right: OrchestrationV2Run): number =>
   positionOf(left) - positionOf(right) || left.ordinal - right.ordinal;
 
-const hasSortKeys = (runs: ReadonlyArray<OrchestrationV2Run>): boolean =>
-  runs.some((run) => run.queuePosition != null && run.queuePosition >= QUEUE_GAP);
-
-/**
- * Older servers numbered a queue from 1, which leaves a returning steer behind all of it. Gives such
- * a queue sort keys in the same order. Beside sort keys, a small position means moved to the front.
- */
-function withSortKeys(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  queue: ReadonlyArray<OrchestrationV2Run>,
-): ReadonlyArray<OrchestrationV2Run> {
-  if (hasSortKeys(runs)) return queue;
-  let next = Number.POSITIVE_INFINITY;
-  return queue
-    .toReversed()
-    .map((run) => {
-      next = Math.min(lastQueuePosition(run.ordinal), next - 1);
-      return { ...run, queuePosition: next };
-    })
-    .toReversed();
-}
-
-/** The queued runs whose position has to change before a returning steer can be placed by its own. */
-export function keyQueueForSteer(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  steer: OrchestrationV2Run,
-): ReadonlyArray<OrchestrationV2Run> {
-  if (positionOf(steer) < QUEUE_GAP || hasSortKeys(runs)) return [];
-  return withSortKeys(
-    runs,
-    runs.filter((run) => run.status === "queued").toSorted(byQueuePosition),
-  );
-}
-
-/** Puts interrupted runs at the front of a queue, ahead of any steer that is still out. */
-export function queueBehindInterrupted(
-  runs: ReadonlyArray<OrchestrationV2Run>,
-  interrupted: ReadonlyArray<OrchestrationV2Run>,
-  queue: ReadonlyArray<OrchestrationV2Run>,
-): ReadonlyArray<OrchestrationV2Run> {
-  const front = interrupted.map((run) => ({ ...run, queuePosition: 0 }));
-  let previous = 0;
-  return [...front, ...withSortKeys(runs, queue)].map((run) => {
-    previous = Math.max(positionOf(run), previous + 1);
-    return { ...run, queuePosition: previous };
-  });
-}
-
 /** Moves a run in front of `next` (`"first"` for the front, `undefined` for the end). Returns changed runs. */
 export function moveQueuedRun(
   runs: ReadonlyArray<OrchestrationV2Run>,
