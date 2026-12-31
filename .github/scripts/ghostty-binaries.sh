@@ -16,9 +16,10 @@ differs() {
 }
 
 # Zig 0.17.0's build runner crashes ("General protection exception") while it unpacks packages on a runner
-# with few cores, so the ones libghostty-vt needs are unpacked first. `zig fetch` prints each one's hash.
+# with few cores, so the ones libghostty-vt needs are unpacked first. The build does not check a package that is
+# already there, so each hash must be the pinned one, and only the files `zig fetch` hashed are unpacked.
 unpack_packages() {
-  local revision source zig url archive hash
+  local revision source zig url archive hash cache="$scratch/zig-cache"
   revision="$(tr -d '[:space:]' < native/libghostty-vt/VERSION)"
   source="$HOME/.cache/t3code/ghostty-${revision:0:8}"
   zig="$HOME/.cache/t3code/zig-0.17.0/zig"
@@ -35,9 +36,14 @@ unpack_packages() {
   for url in $(git -C "$source" grep -hoE 'https://deps\.files\.ghostty\.org/(aro|highway|translate_c|uucode|wuffs)-[^"]+' -- '*build.zig.zon' | sort -u); do
     archive="$scratch/${url##*/}"
     curl -fsSL --retry 3 "$url" -o "$archive"
-    hash="$("$zig" fetch "$archive")"
+    hash="$(ZIG_GLOBAL_CACHE_DIR="$cache" "$zig" fetch "$archive")"
+    git -C "$source" grep -A1 -hF "\"$url\"" -- '*build.zig.zon' | grep -qF ".hash = \"$hash\"" || {
+      echo "::error::$url is not the package Ghostty pins."
+      exit 1
+    }
+    [[ ! -d "$source/zig-pkg/$hash" ]] || find "$source/zig-pkg/$hash" -delete
     mkdir -p "$source/zig-pkg/$hash"
-    tar -xzf "$archive" -C "$source/zig-pkg/$hash" --strip-components=1
+    tar -xzf "$cache/p/$hash.tar.gz" -C "$source/zig-pkg/$hash" --strip-components=2
   done
 }
 export GHOSTTY_ZIG="$HOME/.cache/t3code/zig-0.17.0/zig"
