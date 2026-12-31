@@ -125,10 +125,11 @@ export function AnswersPill({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         data-chat-composer-collapsed-controls="true"
+        className="@max-[22rem]/composer-surface:-mx-0.5"
         render={<Button variant="ghost-muted" size="sm" />}
         aria-label={gt`Answers, ${{ count }} of ${{ total }}`}
       >
-        <ListChecksIcon />
+        <ListChecksIcon className="@max-[22rem]/composer-surface:hidden" />
         <span className="@max-[30rem]/composer-surface:hidden">{gt`Answers`}</span>
         <span className="font-normal tabular-nums">{gt`${{ count }} of ${{ total }}`}</span>
       </PopoverTrigger>
