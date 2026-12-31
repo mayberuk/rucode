@@ -1285,6 +1285,33 @@ const make = Effect.gen(function* () {
     return result;
   });
 
+  /**
+   * The chat's own watch starts when the orchestrator sees its agent link a request, so one it
+   * already holds but never watched is sent again. It is linked either way, so a failure is logged.
+   */
+  const claimLink = Effect.fn("PullRequestsToolkit.claimLink")(function* (
+    thread: OrchestrationV2ThreadShell,
+    target: ResolvedTarget,
+    source: "agent" | "created",
+  ) {
+    const held = threadPullRequestsOf(thread).find(
+      (link) => link.source !== "stack-dismissed" && threadPullRequestKeysEqual(link, target),
+    );
+    if (held === undefined || held.watch !== undefined || held.endedWatch !== undefined) return;
+    yield* engine
+      .dispatch({
+        type: "thread.pull-request.link",
+        commandId: yield* commandId("mcp-pr-claim", thread.id),
+        threadId: thread.id,
+        host: target.host,
+        repository: target.repository,
+        number: target.number,
+        url: target.url,
+        source,
+      })
+      .pipe(Effect.ignoreCause({ log: true }));
+  });
+
   const linkToThread = Effect.fn("PullRequestsToolkit.linkToThread")(function* (
     thread: OrchestrationV2ThreadShell,
     target: ResolvedTarget,
@@ -1294,7 +1321,7 @@ const make = Effect.gen(function* () {
         (link) => link.source !== "stack-dismissed" && threadPullRequestKeysEqual(link, target),
       )
     ) {
-      return;
+      return yield* claimLink(thread, target, "created");
     }
     yield* engine
       .dispatch({
@@ -1326,6 +1353,7 @@ const make = Effect.gen(function* () {
         if (existing && existing.source !== "stack-dismissed") {
           // The sweep skips settled threads, so a relink is how an agent refreshes a stale state.
           yield* pullRequestSync.requestSync(target);
+          yield* claimLink(thread, target, "agent");
           return { ...target, alreadyLinked: true, ...next };
         }
         const alreadyLinked = yield* engine
@@ -1380,6 +1408,9 @@ const make = Effect.gen(function* () {
           }).pipe(Effect.catchCause(dispatchFailure(PullRequestLinkFailedError))),
         );
         yield* Effect.forEach(alreadyLinked, pullRequestSync.requestSync, { discard: true });
+        yield* Effect.forEach(alreadyLinked, (target) => claimLink(thread, target, "agent"), {
+          discard: true,
+        });
         const byRepository = (prs: ReadonlyArray<ResolvedTarget>) =>
           [...Map.groupBy(prs, (pr) => `${pr.host}/${pr.repository}`).values()].map((group) => ({
             host: group[0]!.host,

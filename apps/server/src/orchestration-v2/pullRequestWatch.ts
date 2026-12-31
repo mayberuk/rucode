@@ -19,6 +19,8 @@ import * as Schema from "effect/Schema";
 export const PULL_REQUEST_WATCH_WAKE_LIMIT = 10;
 /** How long a head may go without any check before the agent is told none reported. */
 export const PULL_REQUEST_WATCH_NO_CHECKS_MS = 15 * 60_000;
+/** How long unfinished checks may read the same before the agent is told, so none holds its chat for good. */
+export const PULL_REQUEST_WATCH_QUIET_CHECKS_MS = 60 * 60_000;
 /** A push can target another branch, so an unchanged head cannot hold the thread forever. */
 export const PUSH_GRACE_MS = 30_000;
 const LISTED_ITEMS = 10;
@@ -42,6 +44,11 @@ export type PullRequestWatchChange =
   | { readonly kind: "checks-awaiting-approval"; readonly checks: ReadonlyArray<PullRequestCheck> }
   | { readonly kind: "remarks"; readonly remarks: ReadonlyArray<PullRequestComment> }
   | { readonly kind: "no-checks"; readonly minutes: number }
+  | {
+      readonly kind: "checks-stuck";
+      readonly since: string;
+      readonly pending: ReadonlyArray<PullRequestCheck>;
+    }
   | { readonly kind: "conflicting" }
   | { readonly kind: "needs-rebase" }
   | { readonly kind: "merge-queue-removed"; readonly reason: string | null };
@@ -330,6 +337,26 @@ export function evaluatePullRequestWatch(
     checksPending = true;
   }
 
+  let quietChecks = headMoved ? undefined : watch.quietChecks;
+  // Partial reads count: one that keeps failing would otherwise hold the chat for good.
+  if (checks.length > 0) {
+    const pending = checks.filter((check) => check.status === "pending");
+    const names = pending.map((check) => check.name).toSorted();
+    if (pending.length === 0) {
+      quietChecks = undefined;
+    } else if (quietChecks?.checks.join("\n") !== names.join("\n")) {
+      quietChecks = { checks: names, since: DateTime.formatIso(DateTime.makeUnsafe(now)) };
+    } else if (
+      quietChecks.told !== true &&
+      now - Date.parse(quietChecks.since) >= PULL_REQUEST_WATCH_QUIET_CHECKS_MS
+    ) {
+      changes.push({ kind: "checks-stuck", since: quietChecks.since, pending });
+      quietChecks = { ...quietChecks, told: true };
+    }
+  }
+  // Told once: the watch stays on but holds nothing until a check changes.
+  if (quietChecks?.told === true) checksPending = false;
+
   const own = (detail.viewer ?? detail.author?.login)?.toLowerCase();
   const through = Date.parse(watch.remarksThrough);
   const activeAt = (remark: PullRequestComment) => remark.editedAt ?? remark.createdAt;
@@ -409,6 +436,7 @@ export function evaluatePullRequestWatch(
         }),
       checksAwaitedSince,
       checksPending,
+      ...(quietChecks !== undefined && { quietChecks }),
       ...(watch.until !== undefined && { until: watch.until }),
     },
     exhausted: commentsOnly && wakes >= PULL_REQUEST_WATCH_WAKE_LIMIT,
@@ -575,6 +603,11 @@ function changeLines(
       return [
         `- No checks have reported${context.commit} after ${change.minutes} minutes. None may be configured to run on this change.`,
       ];
+    case "checks-stuck":
+      return [
+        `- Checks have been queued since ${change.since} with no change:`,
+        ...listed(change.pending, (check) => `  - ${check.name}`),
+      ];
     case "needs-rebase":
       return [`- The branch requires a rebase onto ${context.baseBranch}.`];
     case "conflicting":
@@ -593,6 +626,7 @@ const SUMMARY: Record<PullRequestWatchChange["kind"], string> = {
   "checks-awaiting-approval": "checks await approval",
   remarks: "new comments",
   "no-checks": "no checks reported",
+  "checks-stuck": "checks stuck",
   conflicting: "merge conflict",
   "needs-rebase": "rebase required",
   "merge-queue-removed": "removed from merge queue",

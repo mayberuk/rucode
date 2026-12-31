@@ -1236,6 +1236,38 @@ function withPullRequestWatch(
   return ended === undefined ? rest : { ...rest, endedWatch: ended };
 }
 
+/**
+ * A top-level chat watches its own open pull request without being asked. Only while it was
+ * never watched, so a stopped watch stays stopped.
+ */
+function withOwnPullRequestWatch(
+  thread: OrchestrationV2AppThread,
+  link: ThreadPullRequestLink,
+  startedAt: string,
+): ThreadPullRequestLink {
+  if (
+    thread.lineage.relationshipToParent === "subagent" ||
+    thread.archivedAt !== null ||
+    link.watch !== undefined ||
+    link.endedWatch !== undefined ||
+    (link.snapshot?.state ?? "open") !== "open"
+  ) {
+    return link;
+  }
+  return withPullRequestWatch(link, {
+    startedAt,
+    headSha: null,
+    failedChecks: [],
+    passed: false,
+    passedChecks: [],
+    conflicting: false,
+    awaitingBaseline: "all",
+    remarksThrough: startedAt,
+    remarkIds: [],
+    wakes: 0,
+  });
+}
+
 function syncedPullRequestWatch(
   existing: ThreadPullRequestWatch | undefined,
   command: {
@@ -7316,7 +7348,20 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               existing?.source === "stack-dismissed" &&
               command.source !== "stack" &&
               command.source !== "stack-dismissed";
-            if (existing && !undismisses) return thread;
+            const claims = command.source === "agent" || command.source === "created";
+            if (existing && !undismisses) {
+              // Sync or a person may have linked it before the agent claimed it.
+              const claimed = claims
+                ? withOwnPullRequestWatch(thread, existing, DateTime.formatIso(now))
+                : existing;
+              return claimed === existing
+                ? thread
+                : {
+                    ...thread,
+                    pullRequests: links.map((entry) => (entry === existing ? claimed : entry)),
+                    updatedAt: now,
+                  };
+            }
             // A synced link carries the host's URL, whose path can give another key for the
             // same pull request (a forge served under a subpath).
             const url = canonicalizeGitCafePullRequestUrl(command.url);
@@ -7376,7 +7421,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ]
                 : []),
               ...links.filter((entry) => !threadPullRequestKeysEqual(entry, key)),
-              link,
+              claims && !existing
+                ? withOwnPullRequestWatch(thread, link, DateTime.formatIso(now))
+                : link,
             ];
           } else if (command.type === "thread.pull-request.unlink") {
             if (!existing) return thread;

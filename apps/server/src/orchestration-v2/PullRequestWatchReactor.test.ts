@@ -21,6 +21,7 @@ import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSou
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import { driver as gitLabDriver } from "@t3tools/source-control-gitlab/server/driver";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as DateTime from "effect/DateTime";
@@ -401,6 +402,243 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         watching: true,
       });
       assert.isTrue((yield* watchOf)?.checksPending);
+    }),
+  );
+
+  it.effect("watches a chat's own pull request unasked, and never again once stopped", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("runtime-own-pull-request-watch");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("own-watch-create"),
+        threadId,
+        projectId: ProjectId.make("own-watch-project"),
+        title: "Own watch",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      let commands = 0;
+      const next = () => CommandId.make(`own-watch-${++commands}`);
+      const key = (number: number) => ({
+        threadId,
+        host: "github.com",
+        repository: "pingdotgg/t3code",
+        number,
+      });
+      const link = (number: number, source: "agent" | "manual") =>
+        orchestrator.dispatch({
+          type: "thread.pull-request.link",
+          commandId: next(),
+          ...key(number),
+          url: `https://github.com/pingdotgg/t3code/pull/${number}`,
+          source,
+        });
+      const watched = Effect.map(orchestrator.getThreadShell(threadId), (thread) =>
+        (thread?.pullRequests ?? [])
+          .filter((entry) => entry.watch !== undefined)
+          .map((entry) => entry.number)
+          .toSorted((left, right) => left - right),
+      );
+
+      yield* link(61, "manual");
+      assert.deepEqual(yield* watched, []);
+      yield* link(62, "agent");
+      yield* link(61, "agent");
+      assert.deepEqual(yield* watched, [61, 62]);
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.watch",
+        commandId: next(),
+        ...key(62),
+        watching: false,
+      });
+      yield* link(62, "agent");
+      assert.deepEqual(yield* watched, [61]);
+    }),
+  );
+
+  it.effect("shows a chat as working only while its own pull request's checks run", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const projectId = ProjectId.make("own-working-project");
+      yield* seedProject({
+        projectId,
+        title: "Own working",
+        workspaceRoot: "/workspace/own-working",
+        defaultModelSelection: null,
+        createdAt: "2026-10-01T00:00:00.000Z",
+      });
+      const checks = new Map<number, "pending" | "success" | "failure">();
+      const reactor = yield* PullRequestWatchReactor.makeFromSource.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            layerWatchSource({
+              detail: ({ number }) =>
+                Effect.succeed({
+                  ...watchedPullRequestDetail({
+                    projectId,
+                    number,
+                    at: "2026-10-02T00:00:00.000Z",
+                  }),
+                  checks: [
+                    { name: "test", status: checks.get(number)!, description: null, url: null },
+                  ],
+                }),
+            }),
+          ),
+        ),
+      );
+      const sweep = TestClock.adjust("10 minutes").pipe(
+        Effect.andThen(reactor.sweep),
+        Effect.andThen(worker.drain()),
+      );
+
+      for (const [number, end] of [
+        [64, "success"],
+        [65, "failure"],
+        [66, "stopped"],
+        [67, "stuck"],
+      ] as const) {
+        const threadId = ThreadId.make(`runtime-own-working-${end}`);
+        const key = { threadId, host: "github.com", repository: "pingdotgg/t3code", number };
+        yield* orchestrator.dispatch({
+          type: "thread.create",
+          createdBy: "user",
+          creationSource: "web",
+          commandId: CommandId.make(`own-working-create-${end}`),
+          threadId,
+          projectId,
+          title: "Own working",
+          modelSelection,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: null,
+          worktreePath: null,
+        });
+        const working = Effect.map(orchestrator.getThreadShell(threadId), (thread) =>
+          backgroundWorkHoldsCompletion(thread?.pendingBackgroundTasks ?? []),
+        );
+        checks.set(number, "pending");
+        yield* orchestrator.dispatch({
+          type: "thread.pull-request.link",
+          commandId: CommandId.make(`own-working-link-${end}`),
+          ...key,
+          url: `https://github.com/pingdotgg/t3code/pull/${number}`,
+          source: "agent",
+        });
+        yield* sweep;
+        assert.isTrue(yield* working, `${end}: while checks run`);
+        if (end === "stopped") {
+          yield* orchestrator.dispatch({
+            type: "thread.pull-request.watch",
+            commandId: CommandId.make("own-working-stop"),
+            ...key,
+            watching: false,
+          });
+        } else if (end === "stuck") {
+          const wakes = Effect.map(
+            orchestrator.getThreadRecords(threadId, ["messages"]),
+            ({ messages }) => messages.filter((m) => m.text.includes("queued since")).length,
+          );
+          for (let read = 0; read < 5; read++) yield* sweep;
+          assert.strictEqual(yield* wakes, 0, "within the hour");
+          assert.isTrue(yield* working, "within the hour");
+          yield* sweep;
+          assert.strictEqual(yield* wakes, 1, "after the hour");
+          const thread = yield* orchestrator.getThreadShell(threadId);
+          assert.strictEqual(thread?.pullRequests?.[0]?.watch?.checksPending, false, end);
+          for (let read = 0; read < 7; read++) yield* sweep;
+          assert.strictEqual(yield* wakes, 1, "never twice");
+        } else {
+          checks.set(number, end);
+          yield* sweep;
+          const thread = yield* orchestrator.getThreadShell(threadId);
+          assert.strictEqual(thread?.pullRequests?.[0]?.watch?.checksPending, false, end);
+        }
+        assert.isFalse(yield* working, `${end}: afterwards`);
+      }
+    }),
+  );
+
+  it.effect("says nothing about a pull request that had merged before the chat linked it", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+      const threadId = ThreadId.make("runtime-own-pull-request-merged");
+      const projectId = ProjectId.make("own-merged-project");
+      yield* seedProject({
+        projectId,
+        title: "Own merged",
+        workspaceRoot: "/workspace/own-merged",
+        defaultModelSelection: null,
+        createdAt: "2026-10-01T00:00:00.000Z",
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        createdBy: "user",
+        creationSource: "web",
+        commandId: CommandId.make("own-merged-create"),
+        threadId,
+        projectId,
+        title: "Own merged",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.pull-request.link",
+        commandId: CommandId.make("own-merged-link"),
+        threadId,
+        host: "github.com",
+        repository: "pingdotgg/t3code",
+        number: 63,
+        url: "https://github.com/pingdotgg/t3code/pull/63",
+        source: "agent",
+      });
+      const reactor = yield* PullRequestWatchReactor.makeFromSource.pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            NodeServices.layer,
+            NodeCrypto.layer,
+            layerWatchSource({
+              detail: () =>
+                Effect.succeed({
+                  ...watchedPullRequestDetail({
+                    projectId,
+                    number: 63,
+                    at: "2026-10-02T00:00:00.000Z",
+                  }),
+                  state: "merged" as const,
+                  // Before the test clock's start, so before the link.
+                  mergedAt: "1969-12-31T00:00:00.000Z",
+                }),
+              activity: () =>
+                Effect.succeed({
+                  comments: [],
+                  commentCount: 0,
+                  commentsTruncated: false,
+                  reviewThreads: [],
+                  commits: [],
+                }),
+            }),
+          ),
+        ),
+      );
+      yield* reactor.sweep;
+      yield* worker.drain();
+      const { messages } = yield* orchestrator.getThreadRecords(threadId, ["messages"]);
+      assert.deepEqual(messages, []);
+      assert.isUndefined((yield* orchestrator.getThreadShell(threadId))?.pullRequests?.[0]?.watch);
     }),
   );
 
