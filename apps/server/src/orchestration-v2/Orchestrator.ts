@@ -314,10 +314,10 @@ import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
 import { ProviderSwitchServiceV2 } from "./ProviderSwitchService.ts";
 import {
   isAutomaticCompletionRun,
+  keyQueueForSteer,
   lastQueuePosition,
   moveQueuedRun,
   queuedRunsInDeliveryOrder,
-  rekeyRunsAfterSteer,
   steerQueuePosition,
   wakeEndsQueuedWait,
 } from "./QueuedRunOrder.ts";
@@ -12428,8 +12428,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const moved =
         command.usageLimitContinuationOfRunId !== undefined
           ? moveQueuedRun([...projection.runs, run], run, "first")
-          : command.steerFollowUpAfterRunOrdinal !== undefined && promotedRun?.queuePosition == null
-            ? rekeyRunsAfterSteer(projection.runs, command.steerFollowUpAfterRunOrdinal)
+          : command.steerFollowUpAfterRunOrdinal !== undefined
+            ? keyQueueForSteer(projection.runs, run)
             : [];
       yield* emitEvent({
         type: "run.created",

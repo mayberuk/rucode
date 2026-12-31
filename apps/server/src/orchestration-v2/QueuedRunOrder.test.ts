@@ -2,9 +2,10 @@ import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  keyQueueForSteer,
   lastQueuePosition,
+  queueBehindInterrupted,
   queuedRunsInDeliveryOrder,
-  rekeyRunsAfterSteer,
   steerQueuePosition,
 } from "./QueuedRunOrder.ts";
 
@@ -19,6 +20,18 @@ const notification = {
   outcome: "updated",
   summary: "Background activity updated",
 };
+
+const queuedRun = (ordinal: number, queuePosition: number | null, name = `${ordinal}`) =>
+  ({
+    id: name,
+    ordinal,
+    queuePosition,
+    requestedAt: at("10:00:00"),
+    status: "queued",
+    userMessageId: name,
+  }) as never as Parameters<typeof keyQueueForSteer>[1];
+const orderOf = (runs: Parameters<typeof keyQueueForSteer>[0]) =>
+  queuedRunsInDeliveryOrder({ messages: [], runs }).map((run) => run.id);
 
 describe("queued run delivery order", () => {
   it.each([
@@ -216,41 +229,62 @@ describe("queued run delivery order", () => {
     ]);
   });
 
-  it.each([
-    ["numbered from 1", 1, 2, 3, ["before", "steer", "moved up", "after"]],
-    ["never numbered", null, null, null, ["before", "steer", "after", "moved up"]],
+  // Runs are [ordinal, position] in delivery order. The steer went out after run 2 was queued.
+  it.each<[string, ReadonlyArray<[number, number | null]>, ReadonlyArray<number | "steer">]>([
+    [
+      "numbered from 1",
+      [
+        [2, 1],
+        [3, 2],
+        [4, 3],
+      ],
+      [2, "steer", 3, 4],
+    ],
+    [
+      "never numbered",
+      [
+        [2, null],
+        [3, null],
+        [4, null],
+      ],
+      [2, "steer", 3, 4],
+    ],
     [
       "keyed since the update",
-      lastQueuePosition(2),
-      lastQueuePosition(3) - 1,
-      lastQueuePosition(3),
-      ["before", "steer", "moved up", "after"],
+      [
+        [2, lastQueuePosition(2)],
+        [4, lastQueuePosition(3) - 1],
+        [3, lastQueuePosition(3)],
+      ],
+      [2, "steer", 4, 3],
     ],
-  ])(
-    "puts a returning steer between the messages sent before and after it when those are %s",
-    (_, before, movedUp, after, expected) => {
-      const queued = (id: string, ordinal: number, queuePosition: number | null) => ({
-        id,
-        ordinal,
-        queuePosition,
-        requestedAt: at("10:00:00"),
-        status: "queued",
-        userMessageId: id,
-      });
-      // The steer went out after run 2 was queued, and runs 3 and 4 were queued after it.
-      const runs = [
-        queued("before", 2, before),
-        queued("after", 3, after),
-        queued("moved up", 4, movedUp),
-      ] as never as Parameters<typeof rekeyRunsAfterSteer>[0];
-      const steer = queued("steer", 5, steerQueuePosition(2, 1_000_100)) as never;
-      const rekeyed = new Map(rekeyRunsAfterSteer(runs, 2).map((run) => [run.id, run]));
-      expect(
-        queuedRunsInDeliveryOrder({
-          messages: [],
-          runs: [...runs.map((run) => rekeyed.get(run.id) ?? run), steer],
-        }).map((run) => run.id),
-      ).toEqual(expected);
-    },
-  );
+    [
+      "numbered from 1 with a later message moved ahead of an earlier one",
+      [
+        [4, 1],
+        [2, 2],
+        [3, 3],
+      ],
+      [4, 2, "steer", 3],
+    ],
+    [
+      "keyed with a later message moved to the front",
+      [
+        [4, 1],
+        [2, lastQueuePosition(2)],
+        [3, lastQueuePosition(3)],
+      ],
+      [4, 2, "steer", 3],
+    ],
+  ])("places a returning steer among messages %s", (_, queue, expected) => {
+    const runs = queue.map(([ordinal, position]) => queuedRun(ordinal, position));
+    const steer = queuedRun(5, steerQueuePosition(2, 1_000_100), "steer");
+    const keyed = keyQueueForSteer(runs, steer);
+    expect(orderOf([...(keyed.length > 0 ? keyed : runs), steer])).toEqual(expected.map(String));
+
+    const interrupted = queuedRun(1, null, "interrupted");
+    const recovered = queueBehindInterrupted([interrupted, ...runs], [interrupted], runs);
+    expect(keyQueueForSteer(recovered, steer)).toEqual([]);
+    expect(orderOf([...recovered, steer])).toEqual(["interrupted", ...expected.map(String)]);
+  });
 });

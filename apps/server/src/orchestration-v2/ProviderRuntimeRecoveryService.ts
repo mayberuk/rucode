@@ -45,7 +45,7 @@ import {
   isUnreadSteer,
   isAutomaticMessage,
 } from "./NotificationMailbox.ts";
-import { queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
+import { queueBehindInterrupted, queuedRunsInDeliveryOrder } from "./QueuedRunOrder.ts";
 import { isStepNodeItem, STEP_NODE_ITEM_TYPES } from "./threadHistoryPaging.ts";
 import {
   endOrphanedNativeSubagent,
@@ -1051,10 +1051,12 @@ export const make = Effect.gen(function* () {
             ? []
             : stepWaits.filter((run) => run.queueHeld !== true || holdEnds);
       }
-      const heldRuns = [
-        ...retryableRuns,
-        ...queuedRunsInDeliveryOrder({ runs: queuedRuns, messages: queuedMessages }),
-      ];
+      const queueInOrder = queuedRunsInDeliveryOrder({
+        runs: queuedRuns,
+        messages: queuedMessages,
+      });
+      const heldRuns = [...retryableRuns, ...queueInOrder];
+      const placedRuns = queueBehindInterrupted(projection.runs, retryableRuns, queueInOrder);
       for (const [index, run] of heldRuns.entries()) {
         if (
           bufferedMessageIds.has(run.userMessageId) ||
@@ -1088,7 +1090,9 @@ export const make = Effect.gen(function* () {
               : run.queueHeld === true || automaticMessageIds.has(run.userMessageId)
                 ? {}
                 : { queueHeldByRestart: "unsent" as const }),
-            ...(retryableRuns.length === 0 ? {} : { queuePosition: index + 1 }),
+            ...(retryableRuns.length === 0
+              ? {}
+              : { queuePosition: placedRuns[index]!.queuePosition }),
           },
         });
       }
