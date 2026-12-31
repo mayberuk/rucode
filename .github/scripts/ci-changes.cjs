@@ -89,10 +89,11 @@ const DESKTOP_LAUNCH = [
   /^scripts\/(smoke-desktop-app\.ts|fixtures\/desktop-launch\/)/,
 ];
 
-// The mobile suite takes longer than all the other packages the Test job covers together.
 const TEST_GROUPS = {
-  mobile: (name) => name === "@t3tools/mobile",
-  packages: (name) => name !== "@t3tools/mobile",
+  mobile: (pkg) => pkg.name === "@t3tools/mobile",
+  packages: (pkg) => !TEST_GROUPS.mobile(pkg) && !TEST_GROUPS.integrations(pkg),
+  integrations: (pkg) =>
+    /^packages\/(provider-|source-control-|secret-provider-|issue-tracker-)/.test(pkg.dir),
 };
 const OWN_TEST_JOB = new Set(["t3", "@t3tools/web", "@t3tools/monorepo"]);
 // Packages whose `test` task lives in vite.config.ts (for Vite+ caching) rather than package.json scripts.
@@ -101,6 +102,7 @@ const VITE_TASK_TEST_PACKAGES = new Set([
   "@t3tools/desktop",
   "@t3tools/evals",
   "@t3tools/mobile",
+  "@t3tools/mobile-nitro",
   "@t3tools/oxlint-plugin-t3code",
   "@t3tools/provider-core",
   "@t3tools/provider-cursor",
@@ -215,6 +217,12 @@ function decide(files, packages, full) {
   const tested = packages.filter(
     (pkg) => pkg.hasTest && !OWN_TEST_JOB.has(pkg.name) && affected.has(pkg.name),
   );
+  const testGroupPackages = Object.fromEntries(
+    Object.entries(TEST_GROUPS).map(([group, includes]) => [
+      group,
+      tested.filter(includes).map((pkg) => pkg.name),
+    ]),
+  );
   const has = (name) => affected.has(name);
   const desktopLaunch =
     everything ||
@@ -231,15 +239,14 @@ function decide(files, packages, full) {
       // Empty means every package the Test job covers.
       test_packages: everything ? "" : tested.map((pkg) => pkg.name).join(" "),
       test_groups: JSON.stringify(
-        Object.keys(TEST_GROUPS).filter((group) =>
-          tested.some((pkg) => TEST_GROUPS[group](pkg.name)),
-        ),
+        Object.keys(testGroupPackages).filter((group) => testGroupPackages[group].length > 0),
       ),
+      test_group_packages: JSON.stringify(testGroupPackages),
       test_web: has("@t3tools/web"),
       test_server: has("t3"),
       rust: everything || rust,
       release_smoke: scriptsChanged,
-      mobile_native: files === null || files.some((file) => MOBILE_NATIVE.test(file)),
+      mobile_native: full || files === null || files.some((file) => MOBILE_NATIVE.test(file)),
     },
   };
 }
