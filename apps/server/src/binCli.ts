@@ -417,13 +417,9 @@ async function buildCli({
       ),
     ),
     Command.withSubcommands(subcommands),
-<<<<<<< ours
     Command.provide(layerActivationGuard),
-||||||| base
-=======
     // Scripts read a command's result from stdout. runServerCommand switches this back.
     Command.provideSync(References.LogToStderr, true),
->>>>>>> theirs
   );
 }
 

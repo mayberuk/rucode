@@ -12,12 +12,8 @@ import {
 import { DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import type { LaunchFenceHold } from "@t3tools/contracts/launchFence";
 import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
-<<<<<<< ours
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-||||||| base
-=======
 import type { ServerUpdateRefusal } from "@t3tools/contracts/server";
->>>>>>> theirs
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -26,11 +22,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
-<<<<<<< ours
 import * as Logger from "effect/Logger";
-||||||| base
-=======
->>>>>>> theirs
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
@@ -63,19 +55,13 @@ interface HarnessOptions {
   readonly mode?: "web" | "desktop";
   readonly managed?: boolean;
   readonly launcherProtocol?: 3 | typeof SERVICE_LAUNCHER_PROTOCOL;
-<<<<<<< ours
   readonly supportsQuietCheck?: boolean | string;
-  readonly preflight?: "ready" | "blocked";
-||||||| base
-  readonly preflight?: "ready" | "blocked";
-=======
   /** What the staged release's preflight refuses with; null when it is ready. */
   readonly blocked?: (command: string) => {
     readonly version: string;
     readonly reason: string;
     readonly untilRestart?: boolean;
   } | null;
->>>>>>> theirs
   readonly preflightDuration?: Duration.Input;
   readonly preflightStarted?: Deferred.Deferred<void>;
   readonly beforeDownload?: Effect.Effect<void>;
@@ -262,12 +248,8 @@ const makeHarness = Effect.fn("test.make_self_update_harness")(function* (
   yield* secrets.set("environment-uptime", alwaysOnHistory);
   const refusedUpdates = yield* SubscriptionRef.make<ReadonlyArray<ServerUpdateRefusal>>([]);
   const selfUpdate = yield* ServerSelfUpdate.make().pipe(
-<<<<<<< ours
     guard,
-||||||| base
-=======
     Effect.provideService(ServerSelfUpdate.RefusedUpdates, refusedUpdates),
->>>>>>> theirs
     Effect.provideService(ServerSecretStore.ServerSecretStore, secrets),
     Effect.provideService(LaunchFence.LaunchFence, options.fence ?? fenceWith(null, false)),
     Effect.provideService(HostProcess.Environment, {

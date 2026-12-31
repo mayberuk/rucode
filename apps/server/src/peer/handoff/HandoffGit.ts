@@ -21,8 +21,6 @@ import * as VcsProcess from "../../vcs/VcsProcess.ts";
 import * as NodeCrypto from "node:crypto";
 // oxlint-disable effecttsgo/node-builtin-import -- Effect's Digest is effectful; snapshot ids are derived in plain functions.
 
-
-
 /** A bundle larger than one upload can carry is refused; push the branch first. */
 export const MAX_HANDOFF_BUNDLE_BYTES = 50 * 1024 * 1024;
 
@@ -213,12 +211,8 @@ export class HandoffGit extends Context.Service<
     /**
      * Applies a package in `repoRoot`: a new worktree at `worktreePath` on its
      * branch, with the working tree as it was. Nothing is left behind on failure.
-<<<<<<< ours
      * The result's `branch` is `<branch>-<handoffId prefix>` when the branch here can't take the work.
-||||||| base
-=======
      * The returned path has the move's id appended when `worktreePath` was taken.
->>>>>>> theirs
      */
     readonly apply: (input: {
       readonly repoRoot: string;
@@ -1306,6 +1300,28 @@ const make = Effect.gen(function* () {
     } satisfies NestedRepositories;
   });
 
+  /** Stages the whole working tree, leaving out `exclusions` and any file Windows cannot open. */
+  const addAll = Effect.fn("HandoffGit.addAll")(function* (
+    cwd: string,
+    env: NodeJS.ProcessEnv,
+    exclusions: ReadonlyArray<string>,
+  ) {
+    const args = [...NO_HOOKS_ARGS, "add", "--all", "--", ":/", ...exclusions];
+    let nulFile = false;
+    yield* git(cwd, args, {
+      env,
+      classifyFailure: (stderr) => {
+        nulFile = isNulFileFailure(stderr, hostPlatform);
+        return null;
+      },
+    }).pipe(
+      Effect.catchIf(
+        () => nulFile,
+        () => git(cwd, [...args, EXCLUDE_NUL_FILES], { env }),
+      ),
+    );
+  });
+
   /**
    * The working tree as a tree object, built in a private index so the user's staging is
    * untouched. Ignored files stay behind, except the carried documents. Nested repositories
@@ -1323,9 +1339,7 @@ const make = Effect.gen(function* () {
       const nested = yield* findNestedRepositories(cwd);
       yield* git(cwd, [...NO_HOOKS_ARGS, "read-tree", "HEAD"], { env });
       // `:/` is the whole working tree, wherever in it the thread's checkout sits.
-      yield* git(cwd, [...NO_HOOKS_ARGS, "add", "--all", "--", ":/", ...excludeNested(nested)], {
-        env,
-      });
+      yield* addAll(cwd, env, excludeNested(nested));
       yield* addCarriedDocuments(cwd, env, nested);
       return (yield* git(cwd, [...NO_HOOKS_ARGS, "write-tree"], { env })).stdout.trim();
     }).pipe(
@@ -1417,12 +1431,9 @@ const make = Effect.gen(function* () {
       } else {
         yield* git(topLevel, [...NO_HOOKS_ARGS, "read-tree", tip], { env });
       }
-<<<<<<< ours
       // A subagent's checkout keeps upstream's refusal of a nested repository; only the thread's
       // own checkout leaves them out, since only it can show what stayed behind.
       const nested = input.extra ? null : yield* findNestedRepositories(topLevel);
-||||||| base
-=======
       if (indexTree !== tipTree) {
         // With core.filemode=false, add takes executable bits from the index, not the disk.
         const preserveModes =
@@ -1487,31 +1498,8 @@ const make = Effect.gen(function* () {
           });
         }
       }
->>>>>>> theirs
       // `:/` is the whole working tree, wherever in it the thread's checkout sits.
-<<<<<<< ours
-      yield* git(
-        topLevel,
-        [...NO_HOOKS_ARGS, "add", "--all", "--", ":/", ...(nested ? excludeNested(nested) : [])],
-        { env },
-||||||| base
-      yield* git(topLevel, [...NO_HOOKS_ARGS, "add", "--all", "--", ":/"], { env });
-=======
-      const addAll = [...NO_HOOKS_ARGS, "add", "--all", "--", ":/"];
-      let nulFile = false;
-      yield* git(topLevel, addAll, {
-        env,
-        classifyFailure: (stderr) => {
-          nulFile = isNulFileFailure(stderr, hostPlatform);
-          return null;
-        },
-      }).pipe(
-        Effect.catchIf(
-          () => nulFile,
-          () => git(topLevel, [...addAll, EXCLUDE_NUL_FILES], { env }),
-        ),
->>>>>>> theirs
-      );
+      yield* addAll(topLevel, env, nested ? excludeNested(nested) : []);
       // `add --all` skips ignored paths that HEAD lacks, even when the user force-added them.
       // A directory now at a force-added path would pull in every ignored file beneath it.
       const onDisk = yield* Effect.filter(forceAdded, (entry) =>
@@ -2797,25 +2785,9 @@ const make = Effect.gen(function* () {
         ],
         { env: worktreeNoHooksEnv },
       );
-<<<<<<< ours
-      yield* excludeCarried(input.worktreePath, input.snapshot, input.tip);
+      yield* excludeCarried(worktreePath, input.snapshot, input.tip);
       yield* clearRefs;
-      return { branch, undo: repoLocks.withLock(resolvedCommonDir, rollback) };
-||||||| base
-      yield* Effect.forEach(temporaryRefs, (ref) =>
-        git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", "-d", ref], {
-          env: noHooksEnv,
-        }).pipe(Effect.ignore),
-      );
-      return { branch, undo: repoLocks.withLock(resolvedCommonDir, rollback) };
-=======
-      yield* Effect.forEach(temporaryRefs, (ref) =>
-        git(repoRoot, [...NO_HOOKS_ARGS, "update-ref", "-d", ref], {
-          env: noHooksEnv,
-        }).pipe(Effect.ignore),
-      );
       return { worktreePath, branch, undo: repoLocks.withLock(resolvedCommonDir, rollback) };
->>>>>>> theirs
       // An interrupted apply is taken back like a failed one.
     }).pipe(
       Effect.onError(() =>

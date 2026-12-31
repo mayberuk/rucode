@@ -68,7 +68,6 @@ import * as RestartGuard from "./restart/RestartGuard.ts";
 import * as FenceReleaseRecovery from "./launchFence/FenceReleaseRecovery.ts";
 import { LaunchFence } from "./launchFence/LaunchFence.ts";
 
-
 export class ServerRuntimeStartupError extends Schema.TaggedError<ServerRuntimeStartupError>()(
   "ServerRuntimeStartupError",
   {
@@ -549,12 +548,8 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   const legacyV1ThreadImporter = yield* LegacyV1ThreadImporter.LegacyV1ThreadImporter;
   const providerRuntimeRecovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
   const orchestrator = yield* Orchestrator.OrchestratorV2;
-<<<<<<< ours
   const fence = yield* LaunchFence;
-||||||| base
-=======
   const managedFolders = yield* ManagedProjectFolders.ManagedProjectFolders;
->>>>>>> theirs
   const providerSessions = yield* ProviderSessionManager.ProviderSessionManagerV2;
   const devices = yield* DeviceService.DeviceService;
   const agentAwarenessRelay = yield* AgentAwarenessRelay.AgentAwarenessRelay;

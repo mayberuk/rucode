@@ -1,6 +1,10 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2LinkedSender } from "@t3tools/contracts/orchestrationV2";
-import { OrchestratorMcpFailure, type OrchestratorMcpLinkDiagnosis, OrchestratorMcpLinkReason } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpFailure,
+  type OrchestratorMcpLinkDiagnosis,
+  OrchestratorMcpLinkReason,
+} from "@t3tools/contracts/orchestratorMcp";
 import type { PeerLinkError } from "@t3tools/contracts/peerLink";
 import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import * as Context from "effect/Context";
@@ -20,7 +24,6 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as PeerLinks from "./PeerLinks.ts";
 import { CoordinatorError, CoordinatorErrorReason } from "@t3tools/contracts/coordinator";
 import type * as HttpClientError from "effect/http/HttpClientError";
-
 
 /** The only MCP protocol version a RuCode `/mcp` registers. */
 const PROTOCOL_VERSION = "2025-06-18";
@@ -89,103 +92,28 @@ const decodeFailure = Schema.decodeUnknownOption(
   ),
 );
 
-<<<<<<< ours
-const NOTHING_SENT =
-  "The call did not run there. Retry once in a moment; if it fails again, tell the user instead of retrying.";
-const OUTCOME_UNKNOWN =
-  "The call may still have run there. Retry a read once. Do not repeat a send or launch unless reading there shows it did not arrive; if you cannot tell, tell the user the outcome is unknown.";
-
 class PeerCallFailure extends OrchestratorMcpFailure.extend<PeerCallFailure>("PeerCallFailure")({
   reason: Schema.Union([Schema.Literal("transport"), CoordinatorErrorReason]),
 }) {}
 
 export const isPeerCallFailure = Schema.is(PeerCallFailure);
 
-/**
- * A lost transport, as the agent that asked hears it: what kind of failure it
- * was, whether the call can have run there, and whether to retry. All stay
- * `orchestration_error`, which `RemoteDelegation` already follows again.
- */
-export const transportFailure = {
-  /** No address answered as this peer, so the token never left. */
-  unreachable: (didNotAnswer: string) =>
-    new PeerCallFailure({
-      code: "orchestration_error",
-      reason: "transport",
-      message: `${didNotAnswer} It may be offline or asleep, or its address may have changed, and the call did not run there. Retrying right away rarely helps: go on with other work and try again later, or tell the user it is unreachable.`,
-    }),
-  /** The peer answered the reachability check, then no session started. */
-  sessionNotStarted: new PeerCallFailure({
-    code: "orchestration_error",
-    reason: "transport",
-    message: `The linked environment answered a reachability check, then did not start a session. It may be waking up or restarting. ${NOTHING_SENT}`,
-||||||| base
-const NOTHING_SENT =
-  "The call did not run there. Retry once in a moment; if it fails again, tell the user instead of retrying.";
-const OUTCOME_UNKNOWN =
-  "The call may still have run there. Retry a read once. Do not repeat a send or launch unless reading there shows it did not arrive; if you cannot tell, tell the user the outcome is unknown.";
-
-/**
- * A lost transport, as the agent that asked hears it: what kind of failure it
- * was, whether the call can have run there, and whether to retry. All stay
- * `orchestration_error`, which `RemoteDelegation` already follows again.
- */
-export const transportFailure = {
-  /** No address answered as this peer, so the token never left. */
-  unreachable: (didNotAnswer: string) =>
-    new OrchestratorMcpFailure({
-      code: "orchestration_error",
-      message: `${didNotAnswer} It may be offline or asleep, or its address may have changed, and the call did not run there. Retrying right away rarely helps: go on with other work and try again later, or tell the user it is unreachable.`,
-    }),
-  /** The peer answered the reachability check, then no session started. */
-  sessionNotStarted: new OrchestratorMcpFailure({
-    code: "orchestration_error",
-    message: `The linked environment answered a reachability check, then did not start a session. It may be waking up or restarting. ${NOTHING_SENT}`,
-=======
 /** What is known about a lost transport. `unreachable` names the peer and the addresses that stayed silent. */
 const TransportLoss = Schema.Union([
   Schema.Struct({
     kind: Schema.Literal("unreachable"),
     label: Schema.String,
     urls: Schema.Array(Schema.String),
->>>>>>> theirs
+    /** What each address did, when more is known than silence. */
+    said: Schema.optionalKey(Schema.String),
   }),
-<<<<<<< ours
-  /** The tool request left and no reply came back. */
-  replyLost: new PeerCallFailure({
-    code: "orchestration_error",
-    reason: "transport",
-    message: `The connection to the linked environment dropped before its reply arrived. ${OUTCOME_UNKNOWN}`,
-||||||| base
-  /** The tool request left and no reply came back. */
-  replyLost: new OrchestratorMcpFailure({
-    code: "orchestration_error",
-    message: `The connection to the linked environment dropped before its reply arrived. ${OUTCOME_UNKNOWN}`,
-=======
   Schema.Struct({ kind: Schema.Literal("sessionNotStarted") }),
   Schema.Struct({ kind: Schema.Literal("replyLost") }),
   Schema.Struct({
     kind: Schema.Literal("gateway"),
     status: Schema.Number,
     toolRequestSent: Schema.Boolean,
->>>>>>> theirs
   }),
-<<<<<<< ours
-  /** A 5xx is mostly a tunnel or proxy speaking for a peer behind it, such as Cloudflare's 524. */
-  gateway: (status: number, toolRequestSent: boolean) =>
-    new PeerCallFailure({
-      code: "orchestration_error",
-      reason: "transport",
-      message: `The linked environment's address answered HTTP ${status} instead of RuCode. That is usually a tunnel or proxy in front of it reporting that RuCode there is down, restarting, or took too long. ${toolRequestSent ? OUTCOME_UNKNOWN : NOTHING_SENT}`,
-    }),
-||||||| base
-  /** A 5xx is mostly a tunnel or proxy speaking for a peer behind it, such as Cloudflare's 524. */
-  gateway: (status: number, toolRequestSent: boolean) =>
-    new OrchestratorMcpFailure({
-      code: "orchestration_error",
-      message: `The linked environment's address answered HTTP ${status} instead of RuCode. That is usually a tunnel or proxy in front of it reporting that RuCode there is down, restarting, or took too long. ${toolRequestSent ? OUTCOME_UNKNOWN : NOTHING_SENT}`,
-    }),
-=======
 ]);
 type TransportLoss = typeof TransportLoss.Type;
 
@@ -196,7 +124,7 @@ const MAY_HAVE_RUN = "The call may still have run there.";
 const diagnose = (loss: TransportLoss) => {
   switch (loss.kind) {
     case "unreachable":
-      return `${PeerLinks.didNotAnswer(loss)} It may be offline or asleep, or its address may have changed, and the call did not run there.`;
+      return `${loss.said ?? PeerLinks.didNotAnswer(loss)} It may be offline or asleep, or its address may have changed, and the call did not run there.`;
     case "sessionNotStarted":
       return `The linked environment answered a reachability check, then did not start a session. It may be waking up or restarting. ${NOT_RUN}`;
     case "replyLost":
@@ -204,7 +132,6 @@ const diagnose = (loss: TransportLoss) => {
     case "gateway":
       return `The linked environment's address answered HTTP ${loss.status} instead of RuCode. That is usually a tunnel or proxy in front of it reporting that RuCode there is down, restarting, or took too long. ${loss.toolRequestSent ? MAY_HAVE_RUN : NOT_RUN}`;
   }
->>>>>>> theirs
 };
 
 /** What the agent that asked should do next. A user is never shown this. */
@@ -223,7 +150,7 @@ const advise = (loss: TransportLoss) => {
  * the retry advice, for a user. All stay `orchestration_error`, which `RemoteDelegation`
  * already follows again.
  */
-export class PeerTransportFailure extends OrchestratorMcpFailure.extend<PeerTransportFailure>(
+export class PeerTransportFailure extends PeerCallFailure.extend<PeerTransportFailure>(
   "PeerTransportFailure",
 )({ loss: TransportLoss, cause: Schema.optionalKey(Schema.Defect()) }) {
   /** `cause` is the link error behind an unreachable peer; the other losses name no error. */
@@ -231,6 +158,7 @@ export class PeerTransportFailure extends OrchestratorMcpFailure.extend<PeerTran
     return ToolFailures.atStage(
       new PeerTransportFailure({
         code: "orchestration_error",
+        reason: "transport",
         message: `${diagnose(loss)} ${advise(loss)}`,
         loss,
         ...(cause === undefined ? {} : { cause }),
@@ -279,10 +207,13 @@ const credentialRejected = new PeerAnswerRefused({
   }),
 });
 
-const unreadableAnswer = (message: string) =>
+const unreadableAnswer = (
+  message: string,
+  stage: "handshake" | "peer_response" = "peer_response",
+) =>
   new PeerAnswerRefused({
     linkReason: "version_skew",
-    failure: new OrchestratorMcpFailure({ code: "orchestration_error", message }),
+    failure: ToolFailures.orchestrationFailure(stage, message),
   });
 
 /** The check behind each reason, as a diagnosis names it. */
@@ -299,7 +230,7 @@ const fromLinkError = (error: PeerLinkError) =>
   PeerLinks.isLinkedPeerSilent(error)
     ? // No address answered as this peer, so the token never left.
       PeerTransportFailure.from(
-        { kind: "unreachable", label: error.label, urls: error.urls },
+        { kind: "unreachable", label: error.label, urls: error.urls, said: error.message },
         error,
       )
     : ToolFailures.atStage(
@@ -316,27 +247,13 @@ const fromLinkError = (error: PeerLinkError) =>
       );
 
 /** A peer whose links are off, by policy or an older one's Labs beta. Not final: a task there resumes once they are on. */
-<<<<<<< ours
 const linkedEnvironmentsOffThere = new PeerAnswerRefused({
   linkReason: "credential_rejected",
-  failure: new OrchestratorMcpFailure({
-    code: "orchestration_error",
-    message:
-      "The linked environment has linked environments turned off, by its organization's policy or, on an older version, in its Settings → Labs.",
-  }),
-});
-||||||| base
-const linkedEnvironmentsOffThere = new OrchestratorMcpFailure({
-  code: "orchestration_error",
-  message:
+  failure: ToolFailures.orchestrationFailure(
+    "peer_refusal",
     "The linked environment has linked environments turned off, by its organization's policy or, on an older version, in its Settings → Labs.",
+  ),
 });
-=======
-const linkedEnvironmentsOffThere = ToolFailures.orchestrationFailure(
-  "peer_refusal",
-  "The linked environment has linked environments turned off, by its organization's policy or, on an older version, in its Settings → Labs.",
-);
->>>>>>> theirs
 
 /** The body of an MCP response: JSON, or a single server-sent event carrying JSON. */
 const responseJson = (contentType: string | undefined, text: string) =>
@@ -367,16 +284,28 @@ const classify = (
     case "PeerAnswerRefused":
       return { failure: error.failure, reason: error.linkReason };
     case "PeerSessionNotStarted":
-      return { failure: transportFailure.sessionNotStarted, reason: "offline", transient: true };
+      return {
+        failure: PeerTransportFailure.from({ kind: "sessionNotStarted" }),
+        reason: "offline",
+        transient: true,
+      };
     case "PeerGatewayError":
       return {
-        failure: transportFailure.gateway(error.status, error.toolRequestSent),
+        failure: PeerTransportFailure.from({
+          kind: "gateway",
+          status: error.status,
+          toolRequestSent: error.toolRequestSent,
+        }),
         reason: "offline",
         transient: true,
       };
     // Past the handshake, so the tool request left before the transport dropped.
     case "HttpClientError":
-      return { failure: transportFailure.replyLost, reason: "offline", transient: true };
+      return {
+        failure: PeerTransportFailure.from({ kind: "replyLost" }),
+        reason: "offline",
+        transient: true,
+      };
     case "PeerLinkError":
       return {
         failure: fromLinkError(error),
@@ -455,28 +384,9 @@ const make = Effect.gen(function* () {
       }
       if (initialized.status === 401) return yield* credentialRejected;
       if (initialized.status !== 200 || sessionId === undefined) {
-<<<<<<< ours
         return yield* unreadableAnswer(
           `The linked environment refused to start an MCP session (HTTP ${initialized.status}).`,
-||||||| base
-        return yield* new OrchestratorMcpFailure({
-          code: initialized.status === 401 ? "capability_denied" : "orchestration_error",
-          message:
-            initialized.status === 401
-              ? "The linked environment no longer accepts this link. It may have been revoked there; link it again."
-              : `The linked environment refused to start an MCP session (HTTP ${initialized.status}).`,
-        });
-=======
-        return yield* ToolFailures.atStage(
-          new OrchestratorMcpFailure({
-            code: initialized.status === 401 ? "capability_denied" : "orchestration_error",
-            message:
-              initialized.status === 401
-                ? "The linked environment no longer accepts this link. It may have been revoked there; link it again."
-                : `The linked environment refused to start an MCP session (HTTP ${initialized.status}).`,
-          }),
           "handshake",
->>>>>>> theirs
         );
       }
       if (keepExpiry) yield* recordLinkExpiry(link, initialized.headers);
@@ -582,22 +492,7 @@ const make = Effect.gen(function* () {
         responseJson(response.headers["content-type"], yield* response.text),
       ).pipe(
         Effect.mapError(() =>
-<<<<<<< ours
           unreadableAnswer("The linked environment answered in an unexpected shape."),
-||||||| base
-        Effect.mapError(
-          () =>
-            // oxlint-disable-next-line t3code/require-error-cause -- MCP wire failure with no cause field; the peer's malformed answer is not relayed to the agent
-            new OrchestratorMcpFailure({
-              code: "orchestration_error",
-              message: "The linked environment answered in an unexpected shape.",
-            }),
-=======
-          ToolFailures.orchestrationFailure(
-            "peer_response",
-            "The linked environment answered in an unexpected shape.",
-          ),
->>>>>>> theirs
         ),
       );
       if (body.error !== undefined) {
@@ -606,19 +501,7 @@ const make = Effect.gen(function* () {
         );
       }
       if (body.result === undefined) {
-<<<<<<< ours
         return yield* unreadableAnswer("The linked environment returned no result.");
-||||||| base
-        return yield* new OrchestratorMcpFailure({
-          code: "orchestration_error",
-          message: "The linked environment returned no result.",
-        });
-=======
-        return yield* ToolFailures.orchestrationFailure(
-          "peer_response",
-          "The linked environment returned no result.",
-        );
->>>>>>> theirs
       }
       const text = body.result.content.map((part) => part.text ?? "").join("");
       if (body.result.isError === true) {
@@ -653,21 +536,7 @@ const make = Effect.gen(function* () {
       return yield* Schema.decodeEffect(success)(text).pipe(
         Effect.map(Result.succeed),
         Effect.mapError(() =>
-<<<<<<< ours
           unreadableAnswer(
-||||||| base
-        Effect.mapError(
-          () =>
-            // oxlint-disable-next-line t3code/require-error-cause -- MCP wire failure with no cause field; the peer's malformed answer is not relayed to the agent
-            new OrchestratorMcpFailure({
-              code: "orchestration_error",
-              message:
-                "The linked environment's answer did not match this version. Update both environments.",
-            }),
-=======
-          ToolFailures.orchestrationFailure(
-            "peer_response",
->>>>>>> theirs
             "The linked environment's answer did not match this version. Update both environments.",
           ),
         ),
@@ -677,7 +546,6 @@ const make = Effect.gen(function* () {
       effect.pipe(
         // A refusal is still an answer: the link works, so only this call fails.
         Effect.tap(() => links.recordOutcome(input.environmentId, { error: null })),
-<<<<<<< ours
         Effect.mapError(classify),
         Effect.tapError(({ failure, reason, transient }) =>
           Effect.andThen(
@@ -695,28 +563,6 @@ const make = Effect.gen(function* () {
           ),
         ),
         Effect.mapError(({ failure }) => failure),
-||||||| base
-        Effect.catchTags({
-          PeerLinkError: (error) => Effect.fail(fromLinkError(error)),
-          PeerSessionNotStarted: () => Effect.fail(transportFailure.sessionNotStarted),
-          PeerGatewayError: (error) =>
-            Effect.fail(transportFailure.gateway(error.status, error.toolRequestSent)),
-          // Past the handshake, so the tool request left before the transport dropped.
-          HttpClientError: () => Effect.fail(transportFailure.replyLost),
-        }),
-=======
-        Effect.catchTags({
-          PeerLinkError: (error) => Effect.fail(fromLinkError(error)),
-          // The peer answered the reachability check, then no session started.
-          PeerSessionNotStarted: () =>
-            Effect.fail(PeerTransportFailure.from({ kind: "sessionNotStarted" })),
-          // A 5xx is mostly a tunnel or proxy speaking for a peer behind it, such as Cloudflare's 524.
-          PeerGatewayError: ({ status, toolRequestSent }) =>
-            Effect.fail(PeerTransportFailure.from({ kind: "gateway", status, toolRequestSent })),
-          // Past the handshake, so the tool request left before the transport dropped.
-          HttpClientError: () => Effect.fail(PeerTransportFailure.from({ kind: "replyLost" })),
-        }),
->>>>>>> theirs
         Effect.flatMap(Effect.fromResult),
       ),
   );

@@ -2524,33 +2524,25 @@ export class Launcher {
       .catch(() => undefined);
     const retry = () => this.#returnToPrevious(pending, status, reason);
     if (await this.#deferForDiskSpace(retry)) return;
-<<<<<<< ours
-    const problem = await restoreDatabaseBackup(this.#baseDir, pending);
-    if (problem?.kind === "disk-space") {
-      await this.#deferForDiskSpace(retry, problem.reason);
-||||||| base
-    if (await this.#deferForDiskSpace(() => this.#returnToPrevious(pending, status, reason)))
-=======
+    let problem: DatabaseBackupProblem | undefined;
     try {
-      await restoreDatabaseBackup(this.#baseDir, pending);
+      problem = await restoreDatabaseBackup(this.#baseDir, pending);
     } catch (error) {
       if (!isOutOfSpace(error)) throw error;
       this.#waitForDiskSpace(
         `No room to restore the database after a failed update: ${error instanceof Error ? error.message : String(error)}.`,
         retry,
       );
->>>>>>> theirs
       return;
     }
-<<<<<<< ours
+    if (problem?.kind === "disk-space") {
+      await this.#deferForDiskSpace(retry, problem.reason);
+      return;
+    }
     if (problem?.kind === "refused") {
       this.#holdRefusedRestore(pending, problem.reason);
       return;
     }
-||||||| base
-    await restoreDatabaseBackup(this.#baseDir, pending);
-=======
->>>>>>> theirs
     const outcome = terminalUpdate({ pending, status, reason });
     const next: ServiceState = {
       ...this.#state,

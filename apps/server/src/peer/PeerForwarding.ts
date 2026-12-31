@@ -38,7 +38,6 @@ import * as Struct from "effect/Struct";
 import type { CheckedAccountRequest } from "../accounts/switching/accountRequest.ts";
 import { AgentMessageGate } from "../coordinator/AgentMessageGate.ts";
 
-
 type Scope = McpInvocationContext.McpInvocationScope;
 
 /**
@@ -152,12 +151,8 @@ const make = Effect.gen(function* () {
   const links = yield* PeerLinks.PeerLinks;
   const crypto = yield* Digest.Digest;
   const threads = yield* ThreadManagement.ThreadManagementService;
-<<<<<<< ours
   const messageGate = yield* AgentMessageGate;
-||||||| base
-=======
   const environment = yield* ServerEnvironment.ServerEnvironment;
->>>>>>> theirs
 
   /**
    * The caller's own limits and thread, which travel with every forwarded call: the peer sees only the

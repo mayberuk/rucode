@@ -61,7 +61,6 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as ServerSettings from "../serverSettings.ts";
 import { COMPLETION_CONFIRM_MS, finishedInQuietHours, quietWindow } from "./quietHours.ts";
 
-
 export class AgentAwarenessRelay extends Context.Service<
   AgentAwarenessRelay,
   {
@@ -173,21 +172,11 @@ function agentAwarenessPublishIdentity(
   if (state === null) {
     return "null";
   }
-<<<<<<< ours
-  const { updatedAt: _updatedAt, ...meaningfulState } = state;
-  // A publish pause can hide the running phase between two results. The next request of a child, or
-  // the next recorded question, reads the same as the last one but is a new wait.
-||||||| base
-  const { updatedAt: _updatedAt, ...meaningfulState } = state;
-  // A publish pause can hide the running phase between two results, just as
-  // a next request reads the same as the last one but is a new wait.
-=======
   const { updatedAt: _updatedAt, modelTitle, ...rest } = state;
   // The relay alerts on every result or wait it receives, and picking another model is not a new one.
   const meaningfulState = isHeartbeatPhase(state.phase) ? { ...rest, modelTitle } : rest;
-  // A publish pause can hide the running phase between two results, just as
-  // a next request reads the same as the last one but is a new wait.
->>>>>>> theirs
+  // A publish pause can hide the running phase between two results. The next request of a child, or
+  // the next recorded question, reads the same as the last one but is a new wait.
   const id = state.phase === "completed" || state.phase === "failed" ? latestRunId : waitRequestId;
   return JSON.stringify(id === null ? meaningfulState : [meaningfulState, id]);
 }
@@ -227,7 +216,6 @@ function isWaitingPhase(phase: RelayAgentActivityState["phase"] | undefined): bo
   return phase === "waiting_for_approval" || phase === "waiting_for_input";
 }
 
-<<<<<<< ours
 function isTerminalPhase(phase: RelayAgentActivityState["phase"] | undefined): boolean {
   return phase === "completed" || phase === "failed";
 }
@@ -235,12 +223,7 @@ function isTerminalPhase(phase: RelayAgentActivityState["phase"] | undefined): b
 // Timers stop while the computer sleeps, so one long sleep would end quiet hours late.
 const QUIET_HOURS_RECHECK_MS = 60_000;
 
-// The same wait reads the same apart from the project title, which a rename changes.
-||||||| base
-// The same wait reads the same apart from the project title, which a rename changes.
-=======
 // The same wait reads the same apart from the project and thread titles, which a rename changes.
->>>>>>> theirs
 function waitIdentity(state: RelayAgentActivityState, waitRequestId: string | null): string {
   return agentAwarenessPublishIdentity(
     { ...state, projectTitle: "", threadTitle: "" },
@@ -764,6 +747,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     }
     const environmentId = yield* serverEnvironment.getEnvironmentId;
 
+    let heartbeatDue = false;
     const publishState = Effect.fn("relay.agent_activity.publish")(function* (input: {
       readonly projectId: string | null;
       readonly state: RelayAgentActivityState | null;
@@ -894,11 +878,11 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       thread.value.latestRunId !== held.runId &&
       (yield* isCoordinatorWake(thread.value))
     ) {
-<<<<<<< ours
       yield* setPendingRemoval(threadId, true);
       yield* publishState({ ...held, reason: "held-completion" }).pipe(withRelayClientTracing);
       heldCompletions.delete(threadId);
-      publishedWaitByThread.delete(threadId);
+      heartbeatDueByWorkingThread.delete(threadId);
+      publishedWaitsByThread.delete(threadId);
       publishConfirmDeadlines.delete(threadId);
       publishedStateByThread = yield* Ref.updateAndGet(
         publishedStateByThreadRef,
@@ -919,18 +903,12 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
         Option.isNone(thread) ||
         !terminalWorkSinceStart(thread.value, terminalWorkSince()) ||
         overseenRuns.get(threadId) === thread.value.latestRunId
-      )
-        return;
-||||||| base
-      if (Option.isNone(thread) || !terminalWorkSinceStart(thread.value, startedAt)) return;
-=======
-      if (Option.isNone(thread) || !terminalWorkSinceStart(thread.value, startedAt)) {
+      ) {
         publishedWaitsByThread.delete(threadId);
         return;
       }
->>>>>>> theirs
     }
-    const heartbeatDue =
+    heartbeatDue =
       heartbeatDueByWorkingThread.get(threadId) === true &&
       isHeartbeatPhase(snapshot.state?.phase) &&
       publishedStateByThread.get(threadId) === publishIdentity;
@@ -957,20 +935,7 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
     // Confirm tombstones over live state to avoid removing active cards.
     // Confirm completion: a run can end moments before its continuation starts, and the relay
     // alerts on every move into completed.
-<<<<<<< ours
     const isTerminalOrRemoved = snapshot.state === null || isTerminalPhase(snapshot.state.phase);
-    const requiresConfirmation = snapshot.state === null || snapshot.state?.phase === "completed";
-||||||| base
-    const isTerminalOrRemoved =
-      snapshot.state === null ||
-      snapshot.state.phase === "completed" ||
-      snapshot.state.phase === "failed";
-    const requiresConfirmation = snapshot.state === null || snapshot.state?.phase === "completed";
-=======
-    const isTerminalOrRemoved =
-      snapshot.state === null ||
-      snapshot.state.phase === "completed" ||
-      snapshot.state.phase === "failed";
     // A running side chat publishes nothing, so its old result clears at once: the relay alerts
     // only on a move into a result, and a quick next run would otherwise stay silent.
     const sideChatResumed =
@@ -979,7 +944,6 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
       thread.value.activeRunId !== null;
     const requiresConfirmation =
       snapshot.state === null ? !sideChatResumed : snapshot.state.phase === "completed";
->>>>>>> theirs
     if (isTerminalOrRemoved && relayMayHoldRow) yield* setPendingRemoval(threadId, true);
     if (requiresConfirmation) {
       if (snapshot.state?.phase === "completed") {
@@ -1036,17 +1000,9 @@ export const makeWithSource = Effect.fn("AgentAwarenessRelay.makeWithSource")(fu
           reason: unsettled.reason,
         }).pipe(withRelayClientTracing);
         heldCompletions.delete(threadId);
-<<<<<<< ours
-        publishedWaitByThread.delete(threadId);
-        publishConfirmDeadlines.set(threadId, nowMs + COMPLETION_CONFIRM_MS);
-||||||| base
-        publishedWaitByThread.delete(threadId);
-        publishConfirmDeadlines.set(threadId, nowMs + 5_000);
-=======
         heartbeatDueByWorkingThread.delete(threadId);
         publishedWaitsByThread.delete(threadId);
-        publishConfirmDeadlines.set(threadId, nowMs + 5_000);
->>>>>>> theirs
+        publishConfirmDeadlines.set(threadId, nowMs + COMPLETION_CONFIRM_MS);
         yield* Ref.update(publishedStateByThreadRef, (publishedStates) =>
           new Map(publishedStates).set(
             threadId,

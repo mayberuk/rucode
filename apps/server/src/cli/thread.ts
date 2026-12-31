@@ -9,7 +9,20 @@ import {
   TrimmedNonEmptyString,
 } from "@t3tools/contracts/baseSchemas";
 import { ModelSelection } from "@t3tools/contracts/modelSelection";
-import { OrchestratorMcpFailure, OrchestratorMcpThreadListResult, OrchestratorMcpThreadPullRequest, OrchestratorMcpThreadReadResult, OrchestratorMcpThreadSendResult, OrchestratorMcpThreadWaitResult, type OrchestratorMcpThreadDetail, type OrchestratorMcpThreadListRow, type OrchestratorMcpThreadRun, type OrchestratorMcpThreadStatus, type OrchestratorMcpThreadTimelineItem, OrchestratorMcpThreadFreshHandoffResult } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpFailure,
+  OrchestratorMcpThreadListResult,
+  OrchestratorMcpThreadPullRequest,
+  OrchestratorMcpThreadReadResult,
+  OrchestratorMcpThreadSendResult,
+  OrchestratorMcpThreadWaitResult,
+  type OrchestratorMcpThreadDetail,
+  type OrchestratorMcpThreadListRow,
+  type OrchestratorMcpThreadRun,
+  type OrchestratorMcpThreadStatus,
+  type OrchestratorMcpThreadTimelineItem,
+  OrchestratorMcpThreadFreshHandoffResult,
+} from "@t3tools/contracts/orchestratorMcp";
 import { ProjectTrackedFolders } from "@t3tools/contracts/project";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Console from "effect/Console";
@@ -39,8 +52,6 @@ import { unsetInheritedRepositoryEnv } from "../vcs/VcsProcess.ts";
 import { projectLocationFlags, resolveCliAuthConfig } from "./config.ts";
 import { AGENT_SESSION_MARKER } from "@t3tools/provider-core/server/instanceEnvironment";
 import { PERSON_CLI_BROWSER } from "../mcp/personCliBrowser.ts";
-
-
 
 /**
  * Short enough that a run which stops to ask the user something is noticed
@@ -988,19 +999,25 @@ const launchTitle = (title: Option.Option<string>, message: string) =>
     }),
   });
 
-<<<<<<< ours
-const launchWorkspaceStrategy = Effect.fn("cli.thread.launchWorkspaceStrategy")(function* (input: {
-||||||| base
-const launchWorkspaceStrategy = (input: {
-=======
 const launchWorkspaceStrategy = Effect.fnUntraced(function* (input: {
   readonly local: boolean;
->>>>>>> theirs
   readonly worktree: Option.Option<string>;
   readonly existingWorktree: Option.Option<string>;
   readonly branch: Option.Option<string>;
 }) {
-<<<<<<< ours
+  if (input.local) {
+    if (Option.isSome(input.existingWorktree)) {
+      return yield* new ThreadUsageError({
+        detail: "--local can't be combined with --existing-worktree.",
+      });
+    }
+    if (Option.isSome(input.worktree) || Option.isSome(input.branch)) {
+      return yield* new ThreadUsageError({
+        detail: "--local can't be combined with --worktree or --branch.",
+      });
+    }
+    return { type: "root" as const };
+  }
   if (Option.isSome(input.worktree) && Option.isSome(input.existingWorktree)) {
     return yield* new ThreadUsageError({
       detail: "--worktree and --existing-worktree cannot be used together.",
@@ -1054,43 +1071,8 @@ const launchWorkspaceStrategy = Effect.fnUntraced(function* (input: {
       detail: "--branch needs --worktree <base-ref> or --existing-worktree <path>.",
     });
   }
+  // The server applies the project's default for new threads.
   return undefined;
-||||||| base
-}) =>
-  Option.match(input.worktree, {
-    onNone: () =>
-      Option.isSome(input.branch)
-        ? Effect.fail(new ThreadUsageError({ detail: "--branch needs --worktree <base-ref>." }))
-        : Effect.void,
-    onSome: (baseRef) =>
-      Effect.succeed({
-        type: "worktree" as const,
-        baseRef,
-        ...Option.match(input.branch, { onNone: () => ({}), onSome: (branch) => ({ branch }) }),
-      }),
-  });
-=======
-  if (input.local) {
-    if (Option.isSome(input.worktree) || Option.isSome(input.branch)) {
-      return yield* new ThreadUsageError({
-        detail: "--local can't be combined with --worktree or --branch.",
-      });
-    }
-    return { type: "root" as const };
-  }
-  if (Option.isNone(input.worktree)) {
-    if (Option.isSome(input.branch)) {
-      return yield* new ThreadUsageError({ detail: "--branch needs --worktree <base-ref>." });
-    }
-    // The server applies the project's default for new threads.
-    return undefined;
-  }
-  return {
-    type: "worktree" as const,
-    baseRef: input.worktree.value,
-    ...Option.match(input.branch, { onNone: () => ({}), onSome: (branch) => ({ branch }) }),
-  };
->>>>>>> theirs
 });
 
 /**

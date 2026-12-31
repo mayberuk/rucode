@@ -204,13 +204,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.issuesTemplates]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesCandidates]: AuthOrchestrationReadScope,
   [WS_METHODS.issuesLinkedThreads]: AuthOrchestrationReadScope,
-<<<<<<< ours
   [WS_METHODS.accountsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.accountsPoolsSubscribe]: AuthOrchestrationReadScope,
-||||||| base
-=======
   [WS_METHODS.guestShareList]: AuthOrchestrationReadScope,
->>>>>>> theirs
   [WS_METHODS.issueTrackersList]: AuthOrchestrationReadScope,
   [WS_METHODS.issueTrackersConnect]: AuthSettingsWriteScope,
   [WS_METHODS.issueTrackersBindProject]: AuthSettingsWriteScope,

@@ -6,13 +6,9 @@ import {
   type ServerSelfUpdateProgressEvent,
   type ServerSelfUpdateProgressStage,
   type ServerSelfUpdateResult,
-<<<<<<< ours
   type ServerUpdateWait,
   type ServerUpdateWhenIdleInput,
-||||||| base
-=======
   type ServerUpdateRefusal,
->>>>>>> theirs
 } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";

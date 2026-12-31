@@ -1,4 +1,7 @@
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE, DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
+import {
+  DESKTOP_UPDATE_RESTART_MARKER_FILE,
+  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
+} from "@t3tools/contracts/desktopBootstrap";
 import * as NodeSqlite from "node:sqlite";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
@@ -20,7 +23,17 @@ import * as BootService from "./bootService.ts";
 import { pinnedRuntimePaths } from "./pinnedRuntime.ts";
 import { runServicePreflight } from "./servicePreflight.ts";
 import { RESTORE_OOMD_WATCH_SCRIPT } from "./userManagerOom.ts";
-import { decodeServiceUnit, disabledServiceTask, parseServiceState, serviceTaskIsDisabled, SERVICE_ENV_FILE, SERVICE_LAUNCHER_PROTOCOL, SERVICE_RESTART_PENDING_FILE, serviceStateHasPendingUpdate, serviceUnitLogPathOf } from "./serviceProtocol.ts";
+import {
+  decodeServiceUnit,
+  disabledServiceTask,
+  parseServiceState,
+  serviceTaskIsDisabled,
+  SERVICE_ENV_FILE,
+  SERVICE_LAUNCHER_PROTOCOL,
+  SERVICE_RESTART_PENDING_FILE,
+  serviceStateHasPendingUpdate,
+  serviceUnitLogPathOf,
+} from "./serviceProtocol.ts";
 import type { LaunchFenceHold } from "@t3tools/contracts/launchFence";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Cross-process launcher contention uses real filesystem leases and IPC barriers.
 import * as NodeChildProcess from "node:child_process";
@@ -28,7 +41,6 @@ import { vi } from "vite-plus/test";
 import * as RestartGuard from "../restart/RestartGuard.ts";
 import * as ActivationGuard from "../launchFence/ActivationGuard.ts";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
-
 
 const leaseObserver = vi.hoisted(() => ({ contended: (_destination: string) => {} }));
 vi.mock("node:fs", async (importOriginal) => {
@@ -233,14 +245,10 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
     launcher?: { readonly close: () => void };
     /** Task Scheduler's own copy of the task. */
     task?: { xml: string; enabled: boolean };
-<<<<<<< ours
     /** Runs before the next command, once. */
     beforeNextCommand?: Effect.Effect<void, BootService.BootServiceError>;
-||||||| base
-=======
     /** A task whose record is damaged reads as missing, yet fails `/Create /F` until `/Delete`. */
     taskUnloadable?: boolean;
->>>>>>> theirs
     /** What Win32_Process lists for the launcher query. */
     processes?: ReadonlyArray<object>;
   } = {
@@ -289,22 +297,15 @@ const makeHarness = Effect.fn("test.make_boot_service_harness")(function* (
       if (command === control.interruptCommand) return yield* Effect.interrupt;
       invocations.push(input);
       timeouts.set(command, input.timeout);
-<<<<<<< ours
       if (command === "systemctl --user reset-failed t3code.service") control.startLimitHit = false;
       const refusedStart = control.startLimitHit && command.startsWith("systemctl --user restart ");
       // `--no-block` only queues the job, so systemd reports success even when it refuses it.
       const failed =
         command === control.failCommand ||
-        (refusedStart && command === "systemctl --user restart t3code.service");
-||||||| base
-      const failed = command === control.failCommand;
-=======
-      const failed =
-        command === control.failCommand ||
+        (refusedStart && command === "systemctl --user restart t3code.service") ||
         (control.taskUnloadable === true &&
           input.command === SCHTASKS &&
           input.args[0] === "/Create");
->>>>>>> theirs
       if (!failed && command.startsWith("loginctl enable-linger --no-ask-password ")) {
         control.linger = "yes";
         control.managerReachable ||= control.lingerStartsManager;
@@ -1837,78 +1838,9 @@ it.layer(NodeServices.layer)("boot service install", (it) => {
     }),
   );
 
-<<<<<<< ours
   it.effect.each(["linux", "darwin"] as const)(
     "install with start=false rewrites files, preserves service.env, and marks a restart pending on %s",
     (platform) =>
-||||||| base
-  it.effect("preserves a newer version that finishes updating during stop on linux", () =>
-    Effect.gen(function* () {
-      const { service, fs, statePath, commands, control } = yield* makeHarness();
-      const plan = yield* service.install();
-      const unit = yield* fs.readFileString(plan.unitPath);
-      control.stateAfterStop = `{"protocol":${SERVICE_LAUNCHER_PROTOCOL + 1},"activeVersion":"1.2.4"}`;
-      commands.length = 0;
-
-      const error = yield* service.install().pipe(Effect.flip);
-
-      expect(error).toMatchObject({
-        _tag: "BootServiceDowngradeRefusedError",
-        installedVersion: "1.2.4",
-        targetVersion: "1.2.3",
-      });
-      expect(yield* fs.readFileString(statePath)).toBe(control.stateAfterStop);
-      expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
-      expect(
-        commands.filter(
-          (command) => command.startsWith("systemctl ") && !command.includes("show-environment"),
-        ),
-      ).toEqual([
-        "systemctl --user stop t3code.service",
-        "systemctl --user reset-failed t3code.service",
-        "systemctl --user restart t3code.service",
-      ]);
-    }),
-  );
-
-  it.effect(
-    "install with start=false rewrites files, preserves service.env, and marks a restart pending on linux",
-    () =>
-=======
-  it.effect("preserves a newer version that finishes updating during stop on linux", () =>
-    Effect.gen(function* () {
-      const { service, fs, statePath, commands, control } = yield* makeHarness();
-      const plan = yield* service.install();
-      const unit = yield* fs.readFileString(plan.unitPath);
-      control.stateAfterStop = `{"protocol":${SERVICE_LAUNCHER_PROTOCOL + 1},"activeVersion":"1.2.4"}`;
-      commands.length = 0;
-
-      const error = yield* service.install().pipe(Effect.flip);
-
-      expect(error).toMatchObject({
-        _tag: "BootServiceDowngradeRefusedError",
-        installedVersion: "1.2.4",
-        targetVersion: "1.2.3",
-      });
-      expect(CliError.getUserMessage(error)).toBe(error.message);
-      expect(yield* fs.readFileString(statePath)).toBe(control.stateAfterStop);
-      expect(yield* fs.readFileString(plan.unitPath)).toBe(unit);
-      expect(
-        commands.filter(
-          (command) => command.startsWith("systemctl ") && !command.includes("show-environment"),
-        ),
-      ).toEqual([
-        "systemctl --user stop t3code.service",
-        "systemctl --user reset-failed t3code.service",
-        "systemctl --user restart t3code.service",
-      ]);
-    }),
-  );
-
-  it.effect(
-    "install with start=false rewrites files, preserves service.env, and marks a restart pending on linux",
-    () =>
->>>>>>> theirs
       Effect.gen(function* () {
         const { service, fs, baseDir, statePath, commands, makeService } =
           yield* makeHarness(platform);

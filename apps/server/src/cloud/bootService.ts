@@ -1,4 +1,7 @@
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE, DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
+import {
+  DESKTOP_UPDATE_RESTART_MARKER_FILE,
+  DESKTOP_UPDATE_IN_PROGRESS_MARKER_FILE,
+} from "@t3tools/contracts/desktopBootstrap";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -61,8 +64,6 @@ import {
 import * as Result from "effect/Result";
 import * as DesktopUpdateMarker from "../desktopUpdate/DesktopUpdateMarker.ts";
 import * as ActivationGuard from "../launchFence/ActivationGuard.ts";
-
-
 
 export {
   serviceUnitBaseDirOf as bootServiceBaseDirOf,
@@ -1258,8 +1259,7 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
         new BootServiceCommandError({ step: "stopping the installed service", cause }),
     });
   });
-<<<<<<< ours
-  const logPath = path.join(input.logsDir, BOOT_SERVICE_LOG_FILE);
+  const logPath = yield* resolveBootServiceLogPath(input.logsDir);
   // Transient properties reach systemd literally, unlike unit-file specifiers. Type=exec makes
   // systemd-run fail when the log cannot be opened; the default type reports success after fork.
   const transientUnitProperties = [
@@ -1267,11 +1267,6 @@ export const make = Effect.fn("cloud.boot_service.make")(function* (input: {
     `--property=StandardOutput=append:${logPath}`,
     `--property=StandardError=append:${logPath}`,
   ];
-||||||| base
-  const logPath = path.join(input.logsDir, BOOT_SERVICE_LOG_FILE);
-=======
-  const logPath = yield* resolveBootServiceLogPath(input.logsDir);
->>>>>>> theirs
   const resolveTarget = (systemdUnitDir: string | undefined) => {
     const manager = selectBootServiceManager({
       platform,

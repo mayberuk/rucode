@@ -46,7 +46,6 @@ import * as AgentAwarenessRelay from "./AgentAwarenessRelay.ts";
 import { type ServerSettings, ServerSettingsError } from "@t3tools/contracts/settings";
 import { ServerSettingsService } from "../serverSettings.ts";
 
-
 const THREAD_ID = ThreadId.make("relay-thread");
 const SECOND_THREAD_ID = ThreadId.make("relay-thread-2");
 const PROJECT_ID = ProjectId.make("relay-project");
@@ -1060,7 +1059,6 @@ describe("AgentAwarenessRelay", () => {
     }),
   );
 
-<<<<<<< ours
   it.effect.each([
     [
       "publishes a held completion before a coordinator's wake that replaces it",
@@ -1095,8 +1093,10 @@ describe("AgentAwarenessRelay", () => {
       assert.deepEqual(
         publications.map((publication) => publication.state?.phase ?? null),
         [...phases],
-||||||| base
-=======
+      );
+    }),
+  );
+
   it.effect("publishes a side chat's result but not its running state", () =>
     Effect.gen(function* () {
       const { relay, currentShell, publications } = yield* makeTestRelay();
@@ -1137,7 +1137,6 @@ describe("AgentAwarenessRelay", () => {
       assert.deepEqual(
         publications.map((publication) => publication.state?.phase ?? null),
         ["completed", null, "failed"],
->>>>>>> theirs
       );
     }),
   );

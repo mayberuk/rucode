@@ -27,7 +27,6 @@ import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./Peer
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Logger from "effect/Logger";
 
-
 const Result = Schema.Struct({ modes: Schema.String });
 const toolkit = Toolkit.make(
   Tool.make("probe", {
@@ -404,12 +403,7 @@ it.effect.each([
   Effect.gen(function* () {
     const outcomes: Array<Outcome> = [];
     const probe = yield* probeThrough(answering(failure.answers), {
-<<<<<<< ours
       recordOutcome: (_environmentId, outcome) => Effect.sync(() => outcomes.push(outcome)),
-||||||| base
-      recordOutcome: (_environmentId, outcome) => Effect.sync(() => outcomes.push(outcome.error)),
-=======
-      recordOutcome: (_environmentId, outcome) => Effect.sync(() => outcomes.push(outcome.error)),
       ...("silent" in failure
         ? {
             resolve: () =>
@@ -421,7 +415,6 @@ it.effect.each([
               ),
           }
         : {}),
->>>>>>> theirs
     });
     const failed = yield* Effect.flip(probe);
     // Still the code RemoteDelegation follows again, unlike a revoked or expired link.

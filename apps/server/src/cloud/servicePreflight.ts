@@ -15,14 +15,8 @@ import {
   checkMigrationHistory,
   LATEST_DEADLINE_BREAKING_MIGRATION_ID,
 } from "../persistence/Migrations.ts";
-<<<<<<< ours
 import { forkHistoryRefusal } from "../persistence/reconcileForkMigrations.ts";
-import type * as ProcessRunner from "../processRunner.ts";
-||||||| base
-import type * as ProcessRunner from "../processRunner.ts";
-=======
 import * as ProcessRunner from "../processRunner.ts";
->>>>>>> theirs
 import { bootServiceUnitPath } from "./bootService.ts";
 import {
   pinnedRuntimeCommand,
@@ -171,17 +165,13 @@ export function runServicePreflight(input: {
       untilRestart: false,
     };
   }
-<<<<<<< ours
-  if ("message" in recorded) return { status: "blocked", version, reason: recorded.message };
-  const forkRefusal = forkHistoryRefusal(recorded);
-  if (forkRefusal !== null) return { status: "blocked", version, reason: forkRefusal };
-||||||| base
-  if ("message" in recorded) return { status: "blocked", version, reason: recorded.message };
-=======
   if ("message" in recorded) {
     return { status: "blocked", version, reason: recorded.message, untilRestart: false };
   }
->>>>>>> theirs
+  const forkRefusal = forkHistoryRefusal(recorded);
+  if (forkRefusal !== null) {
+    return { status: "blocked", version, reason: forkRefusal, untilRestart: true };
+  }
   const { reason, latest = 0 } = checkMigrationHistory(recorded);
   if (reason) return { status: "blocked", version, reason, untilRestart: true };
 

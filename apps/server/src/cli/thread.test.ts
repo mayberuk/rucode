@@ -19,16 +19,27 @@ import * as TestClock from "effect/testing/TestClock";
 import * as TestConsole from "effect/testing/TestConsole";
 import * as Command from "effect/cli/Command";
 import { vi } from "vite-plus/test";
-import { type McpToolSession, AcpMcpBridgeError, type mcpToolSession } from "../mcp/AcpMcpStdioBridge.ts";
+import {
+  type McpToolSession,
+  AcpMcpBridgeError,
+  type mcpToolSession,
+} from "../mcp/AcpMcpStdioBridge.ts";
 import {
   makePersistedServerRuntimeState,
   persistServerRuntimeState,
 } from "../serverRuntimeState.ts";
-import { launchModelSelection, readLatestMessages, resolveProject, threadCommand, ThreadToolSessionConnector, type ThreadTools, waitForRun, ThreadServerNotRunningError } from "./thread.ts";
+import {
+  launchModelSelection,
+  readLatestMessages,
+  resolveProject,
+  threadCommand,
+  ThreadToolSessionConnector,
+  type ThreadTools,
+  waitForRun,
+  ThreadServerNotRunningError,
+} from "./thread.ts";
 import * as Runtime from "effect/Runtime";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-
-
 
 const provideToolSession = (call: McpToolSession["call"]) =>
   Effect.provideService(ThreadToolSessionConnector, () => Effect.succeed({ call }));
@@ -1005,7 +1016,6 @@ it.effect("start sends each --option as a typed model option", () =>
   }),
 );
 
-<<<<<<< ours
 it.effect("handoff hands off $T3CODE_THREAD_ID or --thread and prints the new thread's id", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -1134,8 +1144,19 @@ it.effect("handoff hands off $T3CODE_THREAD_ID or --thread and prints the new th
       assert.strictEqual(Runtime.getErrorExitCode(error), 1);
     }
     assert.strictEqual(session.mock.calls.length, sessions);
-||||||| base
-=======
+  }).pipe(
+    Effect.scoped,
+    Effect.provide(
+      Layer.mergeAll(
+        NodeServices.layer,
+        NodeCrypto.layer,
+        NetService.layer,
+        ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
+      ),
+    ),
+  ),
+);
+
 it.effect("start --local asks for the project folder and rejects worktree flags", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -1192,7 +1213,6 @@ it.effect("start --local asks for the project folder and rejects worktree flags"
       assert.strictEqual(error.message, "--local can't be combined with --worktree or --branch.");
     }
     assert.deepStrictEqual(strategies, launched);
->>>>>>> theirs
   }).pipe(
     Effect.scoped,
     Effect.provide(
@@ -1278,7 +1298,6 @@ it.effect("configure sets the model, then prints what the thread now uses", () =
   ),
 );
 
-<<<<<<< ours
 it.effect("start rejects usage errors before reaching the server", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -1329,8 +1348,10 @@ it.effect("start rejects usage errors before reaching the server", () =>
     Effect.scoped,
     Effect.provide(
       Layer.mergeAll(NodeServices.layer, NodeCrypto.layer, NetService.layer, TestConsole.layer),
-||||||| base
-=======
+    ),
+  ),
+);
+
 it.effect("settle and unsettle organize the named thread and report its new state", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
@@ -1369,7 +1390,6 @@ it.effect("settle and unsettle organize the named thread and report its new stat
         NetService.layer,
         ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_PORT: "3773" } })),
       ),
->>>>>>> theirs
     ),
   ),
 );

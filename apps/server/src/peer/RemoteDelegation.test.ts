@@ -82,13 +82,18 @@ import * as PeerMcpClient from "./PeerMcpClient.ts";
 import { descriptorOf, layerLinkingEnvironment, linkTo, servePeer } from "./PeerLinks.testkit.ts";
 import * as RemoteDelegation from "./RemoteDelegation.ts";
 import { DEFAULT_KEEP } from "@t3tools/contracts/accountPools";
-import { DEFAULT_ACCOUNT_SWITCHING_SETTINGS, type ThreadAccountChoice } from "@t3tools/contracts/accountSwitching";
+import {
+  DEFAULT_ACCOUNT_SWITCHING_SETTINGS,
+  type ThreadAccountChoice,
+} from "@t3tools/contracts/accountSwitching";
 import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import { LaunchFenceHeldError, type LaunchFenceHold } from "@t3tools/contracts/launchFence";
 import * as LaunchFence from "../launchFence/LaunchFence.ts";
-import { type AccountTurnPlanner, AccountTurnPlannerSlot } from "../accounts/switching/AccountTurnPlanner.ts";
+import {
+  type AccountTurnPlanner,
+  AccountTurnPlannerSlot,
+} from "../accounts/switching/AccountTurnPlanner.ts";
 import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
-
 
 // The laptop's agent delegates a task to the box through a link. The box is
 // its real /mcp behind real OAuth, with one thread the test finishes; the
@@ -1693,7 +1698,6 @@ it.effect.each([
     ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );
 
-<<<<<<< ours
 it.effect("a task that names no model is refused before the box is contacted", () =>
   Effect.gen(function* () {
     const nativeFetch = yield* FetchHttpClient.Fetch;
@@ -1771,12 +1775,7 @@ it.effect("a held launch that names no model hears the hold, not the model refus
   );
 });
 
-it.effect("a task naming another driver there never runs its model on the parent's instance", () =>
-||||||| base
-it.effect("a task naming another driver there never runs its model on the parent's instance", () =>
-=======
 it.effect("a task naming another driver there runs on it with the options saved there", () =>
->>>>>>> theirs
   Effect.scoped(
     Effect.gen(function* () {
       const { thread, a, b } = yield* setupDelegation();
