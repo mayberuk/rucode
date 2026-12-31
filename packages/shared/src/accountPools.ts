@@ -33,12 +33,16 @@ import type {
 import * as DateTime from "effect/DateTime";
 
 import { poolResolver, primaryPools } from "./accountPoolBook.ts";
-import { blockingWindows, resetPeriod, USAGE_STALE_AFTER_MINUTES } from "./usageInsights.ts";
+import { blockingWindows, USAGE_STALE_AFTER_MINUTES } from "./usageInsights.ts";
 import { windowLimitsModel } from "./usageLimits.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const CLAUDE_CACHE_IDLE = 60 * MINUTE;
+/** Weekly resets this close count as the same, so what is left decides between those accounts. */
+const SAME_RESET = 24 * HOUR;
+/** A running chat isn't moved to an account with fewer points than this above its keep amount. */
+const NEARLY_FULL_POINTS = 10;
 const FORECAST_HORIZON = 7 * 24 * HOUR;
 const FORECAST_MAX_STEPS = 2_000;
 const NO_KEEP: AccountKeepAmount = { _tag: "percent", left: 0 };
@@ -90,6 +94,8 @@ export interface PoolCandidate {
   readonly backAt: DateTime.Utc | null;
   /** Null without a reading. */
   readonly limit: AccountLimit | null;
+  /** Points above the keep amount in the tightest limit for the model; null when unknown. */
+  readonly headroom: number | null;
   /** The reading is recent. */
   readonly verified: boolean;
 }
@@ -210,6 +216,7 @@ function allowanceOf(
     resetsAt: ordering?.resetsAt ?? null,
     backAt: known.length > 0 && known.length === ends.length ? utc(Math.max(...known)) : null,
     limit,
+    headroom: windows.length === 0 ? null : Math.min(...windows.map(leftOf)) - keepPercent(keep),
     verified:
       windows.length > 0 &&
       windows.every(
@@ -399,17 +406,21 @@ export function poolCandidates(
 }
 
 export function orderPool(candidates: ReadonlyArray<PoolCandidate>): ReadonlyArray<PoolCandidate> {
+  // Days are counted from the soonest reset: a plain "within a day of each other" cannot sort.
+  const days: number[] = [];
+  const resets = candidates.flatMap((c) => (c.backup || !c.resetsAt ? [] : [millis(c.resetsAt)]));
+  for (const at of resets.sort((left, right) => left - right)) {
+    if (days.length === 0 || at - days[days.length - 1]! > SAME_RESET) days.push(at);
+  }
+  const dayOf = ({ resetsAt }: PoolCandidate) =>
+    resetsAt ? days.filter((start) => start <= millis(resetsAt)).length : Infinity;
   return [...candidates].sort((left, right) => {
     if (left.backup !== right.backup) return left.backup ? 1 : -1;
     const byKey = compareKeys(left.accountKey, right.accountKey);
     if (left.backup) return left.order - right.order || byKey;
-    const leftReset = resetPeriod(left.resetsAt);
-    const rightReset = resetPeriod(right.resetsAt);
-    if (leftReset !== rightReset) {
-      if (leftReset === null) return 1;
-      if (rightReset === null) return -1;
-      return leftReset - rightReset;
-    }
+    const leftDay = dayOf(left);
+    const rightDay = dayOf(right);
+    if (leftDay !== rightDay) return leftDay - rightDay;
     return (
       Number(right.verified) - Number(left.verified) ||
       (right.leftPercent ?? -1) - (left.leftPercent ?? -1) ||
@@ -420,6 +431,29 @@ export function orderPool(candidates: ReadonlyArray<PoolCandidate>): ReadonlyArr
 
 export function choosePoolAccount(candidates: ReadonlyArray<PoolCandidate>): PoolCandidate | null {
   return orderPool(candidates).find((candidate) => candidate.block === null) ?? null;
+}
+
+const nearlyFull = ({ headroom }: PoolCandidate) =>
+  headroom !== null && headroom < NEARLY_FULL_POINTS;
+
+/** Where a running chat moves: the first choice, or a roomier account of its kind. */
+function chooseMoveAccount(
+  book: AccountPoolBook,
+  candidates: ReadonlyArray<PoolCandidate>,
+): PoolCandidate | null {
+  const open = orderPool(candidates).filter((candidate) => candidate.block === null);
+  const first = open[0];
+  if (!first) return null;
+  const ownerOf = ({ accountKey }: PoolCandidate) =>
+    book.accounts.find((account) => account.key === accountKey)?.owner;
+  // Only its own kind, so this never reaches a Backup or another owner's account sooner.
+  const peers = open.filter(
+    (candidate) => candidate.backup === first.backup && ownerOf(candidate) === ownerOf(first),
+  );
+  const roomy = peers.find((candidate) => !nearlyFull(candidate));
+  return (
+    roomy ?? peers.reduce((most, peer) => (peer.headroom! > most.headroom! ? peer : most), first)
+  );
 }
 
 function matchThreadPool(input: ThreadPoolInput) {
@@ -741,7 +775,7 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
   const pickedHere = choice._tag === "picked" && choice.accountKey === currentAccountKey;
   if (here === undefined) {
     const open = switches ? candidates : candidates.filter((candidate) => !candidate.backup);
-    const to = choosePoolAccount(open);
+    const to = currentAccountKey === null ? choosePoolAccount(open) : chooseMoveAccount(book, open);
     if (to === null) return plan(waitForAny(open.length > 0 ? open : candidates));
     if (currentAccountKey === null) return plan(move(to, null));
     const outside = single(currentAccountKey);
@@ -765,8 +799,11 @@ export function planPoolTurn(input: PoolTurnInput): PoolTurnPlan {
   })();
   if (cause === null || best === here) return plan(STAY);
   if (best === null) return plan(runs ? STAY : waitForAny(candidates));
-  if (choice._tag === "returnAtReset" && best.accountKey === choice.accountKey) ends = true;
-  return plan(move(best, cause));
+  const to = chooseMoveAccount(book, candidates)!;
+  // An idle chat moves only to save allowance, so never from a running account to a nearly full one.
+  if (to === here || (cause === "cacheExpired" && nearlyFull(to))) return plan(STAY);
+  if (choice._tag === "returnAtReset" && to.accountKey === choice.accountKey) ends = true;
+  return plan(move(to, cause));
 }
 
 /**
@@ -797,7 +834,8 @@ export function forecastPoolRuns(
     const candidates = pool.settings.switchAutomatically
       ? all
       : all.filter((candidate) => !candidate.backup);
-    const best = choosePoolAccount(candidates);
+    const best: PoolCandidate | null =
+      current === null ? choosePoolAccount(candidates) : chooseMoveAccount(input.book, candidates);
     if (best === null) {
       const back = candidates.flatMap(({ backAt }) => (backAt ? [millis(backAt)] : []));
       if (back.length === 0) break;
@@ -806,7 +844,8 @@ export function forecastPoolRuns(
       continue;
     }
     const here = candidates.find((candidate) => candidate.accountKey === current);
-    const running = here?.block === null && (!here.backup || best.backup) ? here : best;
+    const running: PoolCandidate =
+      here?.block === null && (!here.backup || best.backup) ? here : best;
     if (running.accountKey !== current) {
       runs.push({ accountKey: running.accountKey, from: utc(at) });
       current = running.accountKey;

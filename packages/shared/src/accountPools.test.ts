@@ -183,10 +183,10 @@ const signIn = (accountKey: AccountKey, extra: Partial<AccountSignIn> = {}): Acc
   ...extra,
 });
 
-// Resets: a in 20 hours, b in 40, c (Backup) in 10.
+// Resets: a in 20 hours, b in 60, c (Backup) in 10.
 const healthy = {
   [a]: reading(a, [session(80), weekly(50, 20)]),
-  [b]: reading(b, [session(80), weekly(90, 40)]),
+  [b]: reading(b, [session(80), weekly(90, 60)]),
   [c]: reading(c, [session(80), weekly(90, 10)]),
   [work]: reading(work, [session(80), weekly(90, 5)]),
 };
@@ -353,6 +353,16 @@ describe("orderPool", () => {
         }),
       },
       [a, c, b],
+    ],
+    [
+      "weeks ending within a day of the soonest count as the same, so most left goes first",
+      { readings: readingsWith(low(a, 40, 20), low(b, 90, 44)) },
+      [b, a, c],
+    ],
+    [
+      "a week ending more than a day later waits its turn, however much it has left",
+      { readings: readingsWith(low(a, 40, 20), low(b, 90, 45)) },
+      [a, b, c],
     ],
     [
       "full ties go by key",
@@ -607,6 +617,7 @@ describe("poolCandidates", () => {
       resetsAt: hours(20),
       backAt: null,
       limit: { kind: "weekly", leftPercent: 50, resetsAt: hours(20), state: "open" },
+      headroom: 43,
       verified: true,
     });
   });
@@ -951,6 +962,41 @@ describe("planPoolTurn on Automatic", () => {
       pools: [pool(home, { provider: "codex" })],
     });
     expect(planned({ ...idle(600), book, provider: "codex" })).toStrictEqual(stay);
+  });
+});
+
+describe("a running chat and a nearly full account", () => {
+  // The chat sits on a, which is out, so it has to move; b comes first in today's order.
+  const leaving = (bLeft: number, cLeft: number, members = [member(a), member(b), member(c)]) => ({
+    book: bookOf({ memberships: members }),
+    readings: readingsWith(out(a, 1), low(b, bLeft, 30), low(c, cLeft, 90)),
+  });
+  it.each<[string, Partial<PoolTurnInput>, object]>([
+    ["passes over the nearly full one", leaving(11, 60), moves(c, "limited")],
+    ["takes one with exactly the margin", leaving(12, 60), moves(b, "limited")],
+    ["takes the most left when all are nearly full", leaving(5, 9), moves(c, "limited")],
+    [
+      "still starts a new chat in today's order",
+      { ...leaving(11, 60), currentAccountKey: null },
+      moves(b, null),
+    ],
+    [
+      "never reaches Backup sooner for it",
+      leaving(5, 60, [member(a), member(b), member(c, { backup: true })]),
+      moves(b, "limited"),
+    ],
+    [
+      "stays where it is, nearly full or not, rather than move to a fuller account",
+      {
+        readings: readingsWith(low(a, 5, 20), low(b, 4, 90)),
+        lastRunEndedAt: minutesAgo(90),
+        book: bookOf({ memberships: [member(b), member(a)] }),
+        currentAccountKey: b,
+      },
+      stay,
+    ],
+  ])("%s", (_name, input, expected) => {
+    expect(planned(input)).toStrictEqual(expected);
   });
 });
 
@@ -1400,8 +1446,8 @@ describe("forecastPoolRuns", () => {
       runs({
         readings: [
           reading(a, [paced(26, 20, 4)]),
-          reading(b, [paced(50, 40, 2)]),
-          reading(c, [paced(32, 60, 0)]),
+          reading(b, [paced(50, 50, 2)]),
+          reading(c, [paced(32, 80, 0)]),
           reading(work, [paced(90, 60, 50)]),
         ],
       }).slice(0, 4),
