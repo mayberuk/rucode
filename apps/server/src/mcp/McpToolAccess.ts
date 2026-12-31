@@ -15,7 +15,7 @@ import * as Struct from "effect/Struct";
 import type * as Layer from "effect/Layer";
 import type * as Scope from "effect/Scope";
 import * as McpSchema from "effect/ai/McpSchema";
-import type * as Tool from "effect/ai/Tool";
+import * as Tool from "effect/ai/Tool";
 import type * as Toolkit from "effect/ai/Toolkit";
 import {
   DispatchModeLimit,

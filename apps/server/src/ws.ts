@@ -5901,14 +5901,14 @@ export const layer = Layer.unwrap(
                 ),
               ),
               Layer.provide(
-                Layer.merge(
+                Layer.mergeAll(
                   Layer.succeed(PeerLinks.PeerLinks, peerLinks),
                   Layer.succeed(SameMachineDiscovery.SameMachineDiscovery, sameMachineDiscovery),
+                  Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests),
+                  Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay),
+                  Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing),
                 ),
               ),
-              Layer.provide(Layer.succeed(PeerLinkRequests.PeerLinkRequests, peerLinkRequests)),
-              Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
-              Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(
                 Layer.mergeAll(
                   Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff),

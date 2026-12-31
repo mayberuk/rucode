@@ -312,6 +312,7 @@ import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
 import * as TextGenerators from "./textGeneration/TextGenerators.ts";
 import * as SecretCheck from "./secrets/SecretCheck.ts";
+import * as WrappedService from "./wrapped/WrappedService.ts";
 import { ThreadWorktreeRestore } from "./workspace/restoreMissingWorktree.ts";
 
 it("sameProvidersIgnoringCheckedAt ignores volatile check stamps but catches real and legacy snapshot changes", () => {
@@ -5276,6 +5277,7 @@ const layerUnusedRpcServices = Layer.mergeAll(
   Layer.mock(BootServiceControl.BootServiceControl)({}),
   Layer.mock(UsageService.UsageService)({}),
   Layer.mock(UsageFederation.UsageFederation)({}),
+  Layer.mock(WrappedService.WrappedService)({}),
   Layer.mock(AccountSwitchLog.AccountSwitchLog)({}),
   Layer.mock(VcsProvisioningService.VcsProvisioningService)({}),
   Layer.mock(VcsStatusBroadcaster.VcsStatusBroadcaster)({}),

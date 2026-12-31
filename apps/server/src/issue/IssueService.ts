@@ -330,11 +330,11 @@ export class IssueService extends Context.Service<
     readonly summaries: (
       input: IssueSummariesInput,
     ) => Effect.Effect<ReadonlyArray<IssueSummary>, IssueError>;
-    readonly detail: (input: IssueDetailInput) => Effect.Effect<IssueDetail, IssueError>;
     /** A `brief` detail may lack reactions, events and permissions, for a faster answer. */
     readonly detail: (
       input: IssueDetailInput & { readonly brief?: boolean },
     ) => Effect.Effect<IssueDetail, IssueError>;
+    readonly attachmentFile: (ref: IssueRef, name: string) => Effect.Effect<string, IssueError>;
     readonly linkMetadata: (input: IssueRef) => Effect.Effect<TrackerIssueLink, IssueError>;
     readonly comments: (
       input: IssueCommentsPageInput,

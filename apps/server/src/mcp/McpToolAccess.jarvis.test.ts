@@ -36,6 +36,7 @@ import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as HandoffImport from "../peer/handoff/HandoffImport.ts";
 import * as ThreadHandoff from "../peer/handoff/ThreadHandoff.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Project from "../project/ProjectService.ts";
 import * as ProjectCloneTracker from "../project/ProjectCloneTracker.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -49,6 +50,7 @@ import * as HostResources from "../resourceTelemetry/HostResources.ts";
 import * as Repositories from "../sourceControl/SourceControlRepositoryService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as Workflows from "../workflows/Workflows.ts";
+import * as LaunchNotices from "./LaunchNotices.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
@@ -240,6 +242,8 @@ const withServer = Effect.fn("McpToolAccessJarvisTest.withServer")(function* <A,
     Layer.mock(SecretRequests.SecretRequests)({}),
     Layer.mock(HostResources.HostResources)({}),
     Layer.mock(DocumentText.DocumentText)({}),
+    Layer.mock(LaunchNotices.LaunchNotices)({}),
+    SqlitePersistence.layerMemory,
   );
   return yield* test({ effects, shell }).pipe(
     Effect.provide(

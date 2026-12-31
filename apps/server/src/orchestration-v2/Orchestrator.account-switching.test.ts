@@ -1005,7 +1005,7 @@ it.effect.each([
     assert.deepEqual(projection.thread.modelSelection, mainSelection);
     assert.deepEqual(projection.thread.accountMode, dueReturn);
     assert.isFalse(projection.turnItems.some((item) => item.type === "account_switch"));
-  }).pipe(withPlanner(planner, layerSharedHistory));
+  }).pipe(Effect.scoped, withPlanner(planner, layerSharedHistory));
 });
 
 it.effect(
@@ -1058,7 +1058,7 @@ it.effect(
         switchItem.type === "account_switch" && switchItem.switch.method,
         "summaryHandoff",
       );
-    }).pipe(withPlanner(planner, layerSharedHistory));
+    }).pipe(Effect.scoped, withPlanner(planner, layerSharedHistory));
   },
 );
 
@@ -1118,7 +1118,7 @@ it.effect.each([
         runItems.map((item) => item.type),
         ["handoff", "user_message"],
       );
-    }).pipe(withPlanner(planner, layerSharedHistory));
+    }).pipe(Effect.scoped, withPlanner(planner, layerSharedHistory));
   },
 );
 

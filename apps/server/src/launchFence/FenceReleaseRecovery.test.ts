@@ -68,7 +68,9 @@ import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ExternalLauncher from "../process/externalLauncher.ts";
+import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as AgentAwarenessRelay from "../relay/AgentAwarenessRelay.ts";
 import { ServerActivation } from "../serverActivation.ts";
 import * as ServerLifecycleEvents from "../serverLifecycleEvents.ts";
@@ -360,6 +362,11 @@ const startupLayer = (
     Layer.mock(ThreadManagementService.ThreadManagementService)({
       countThreads: () => Effect.succeed(0),
     }),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      namedProjectsRoot: "/unused",
+      relocateScratchProject: Effect.void,
+    }),
+    ProviderRegistry.layerEmpty,
     Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
     Layer.mock(AnalyticsService.AnalyticsService)({
       record: () => Effect.succeed(false),

@@ -78,8 +78,8 @@ export function mayHaveOpenPullRequest(
 export function landedWithinQuietPeriod(
   pullRequest: {
     readonly state: "open" | "closed" | "merged";
-    readonly closedAt?: string | null;
-    readonly mergedAt?: string | null;
+    readonly closedAt?: string | null | undefined;
+    readonly mergedAt?: string | null | undefined;
   },
   nowMs: number,
 ): boolean {

@@ -78,6 +78,7 @@ import * as DesktopAppUpdate from "../desktopUpdate/DesktopAppUpdate.ts";
 import * as RestartGuard from "../restart/RestartGuard.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
+import * as LaunchNotices from "../mcp/LaunchNotices.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as OrchestratorMcp from "../mcp/OrchestratorMcpService.ts";
@@ -507,6 +508,7 @@ const makeServerUpdate = Effect.fnUntraced(function* (profile: Profile, supports
       Layer.mergeAll(
         ServerConfig.layer(profile.config),
         ManagedPolicy.layerTest(),
+        ServerSelfUpdate.layerRefusedUpdates,
         Layer.succeed(HostProcess.Platform, "linux"),
         Layer.succeed(HostProcess.Architecture, "x64"),
         Layer.succeed(HostProcess.HomeDirectory, profile.root),
@@ -1343,6 +1345,7 @@ function layerLaunchPaths(profile: Effect.Success<ReturnType<typeof makeProfile>
       plan: () => Effect.succeed(null),
       find: () => Effect.succeed(null),
     }),
+    Layer.mock(LaunchNotices.LaunchNotices)({}),
   );
   return Layer.mergeAll(
     ThreadImport.layer.pipe(

@@ -62,9 +62,9 @@ import {
   type OrchestratorMcpThreadListResult,
   type OrchestratorMcpThreadListRow,
   type OrchestratorMcpThreadReadInput,
-  type OrchestratorMcpThreadReadItem,
   type OrchestratorMcpThreadReadPage,
   type OrchestratorMcpThreadReadResult,
+  type OrchestratorMcpThreadReadView,
   type OrchestratorMcpThreadRun,
   type OrchestratorMcpThreadSendInput,
   type OrchestratorMcpThreadSendResult,
@@ -1649,8 +1649,8 @@ function agentReadItem(
     text,
     textTruncated,
     ...item
-  }: OrchestratorMcpThreadReadItem,
-): OrchestratorMcpThreadReadItem {
+  }: OrchestratorMcpThreadReadView["items"][number],
+): OrchestratorMcpThreadReadView["items"][number] {
   return {
     ...item,
     ...(visibility === "local" ? {} : { visibility }),
@@ -1662,6 +1662,11 @@ function agentReadItem(
   };
 }
 
+type ThreadReadPosition = Pick<
+  OrchestratorMcpThreadReadInput,
+  "itemId" | "afterPosition" | "beforePosition" | "include"
+>;
+
 /**
  * A thread read for the caller. As for {@link threadListRowFor}, only a thread's agent gets the
  * short one. A forward read that reaches the end keeps the thread's details: agents catch up on a
@@ -1669,12 +1674,19 @@ function agentReadItem(
  */
 export function threadReadPageFor(
   scope: Pick<McpInvocationScope, "thread">,
-  input: Pick<
-    OrchestratorMcpThreadReadInput,
-    "itemId" | "afterPosition" | "beforePosition" | "include"
-  >,
+  input: ThreadReadPosition,
   read: OrchestratorMcpThreadReadPage,
-): OrchestratorMcpThreadReadPage {
+): OrchestratorMcpThreadReadPage;
+export function threadReadPageFor(
+  scope: Pick<McpInvocationScope, "thread">,
+  input: ThreadReadPosition,
+  read: OrchestratorMcpThreadReadView,
+): OrchestratorMcpThreadReadView;
+export function threadReadPageFor(
+  scope: Pick<McpInvocationScope, "thread">,
+  input: ThreadReadPosition,
+  read: OrchestratorMcpThreadReadPage | OrchestratorMcpThreadReadView,
+): OrchestratorMcpThreadReadPage | OrchestratorMcpThreadReadView {
   if (scope.thread === undefined) return read;
   const { threadId, title, link, itemCount = 0 } = read.thread;
   const askedForThread = input.include?.some((field) => field === "thread" || field === "all");

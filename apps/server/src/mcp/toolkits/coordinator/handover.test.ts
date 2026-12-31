@@ -102,11 +102,11 @@ const messageItem = (
   type: "user_message" | "assistant_message",
   createdBy: "user" | "agent",
   text: string | null,
-  sourceThreadId: ThreadId = coordinatorThread,
+  sourceThreadId?: ThreadId,
 ) => ({
   position,
-  visibility: "local" as const,
-  sourceThreadId,
+  // An agent's own read leaves out the source thread when it is the thread being read.
+  ...(sourceThreadId === undefined ? {} : { sourceThreadId }),
   itemId: `item-${position}`,
   runId: null,
   messageId: null,

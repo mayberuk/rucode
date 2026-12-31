@@ -47,6 +47,7 @@ const start = Effect.fn("start")(function* (
           Layer.succeed(UsageService.UsageService, {
             readSummary: () => Effect.die("unexpected readSummary"),
             refreshRates: Effect.die("unexpected refreshRates"),
+            readRates: Effect.die("unexpected readRates"),
             priceTokens: (input) =>
               Effect.sync(() => {
                 priced.push(input);

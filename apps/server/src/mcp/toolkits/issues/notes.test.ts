@@ -546,7 +546,7 @@ describe("note tools", () => {
           })),
         () => Effect.void,
       );
-      const names = (yield* exposure.search("session", "note")).map((tool) => tool.name);
+      const names = (yield* exposure.search("session", "note")).tools.map((tool) => tool.name);
       expect(names).toContain("create_note");
       expect(names).toContain("edit_note");
       expect(names).toContain("list_notes");

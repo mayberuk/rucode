@@ -1033,6 +1033,7 @@ const recoverWithSurvivors = (input: {
       }),
       Effect.provide(
         Layer.mergeAll(
+          SqlitePersistence.layerMemory,
           ServerSettings.layerTest({ continueThreadsAfterServerUpdate: true }),
           Layer.mock(ProjectionStore.ProjectionStoreV2)({
             getRecoveryThreadIds: () => Effect.succeed([adoptionThreadId]),

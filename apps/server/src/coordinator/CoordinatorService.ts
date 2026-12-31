@@ -1723,7 +1723,8 @@ const make = Effect.gen(function* () {
   }: PendingRemoval) {
     const thread = yield* threads.getThreadShell(threadId);
     if (thread === null || thread.archivedAt !== null) return;
-    yield* threads.settleThread({
+    yield* threads.closeThread({
+      action: "settle",
       threadId,
       // A refusal is stored under its command id and would answer every later attempt.
       commandId: CommandId.make(`${commandId}:${yield* randomUuidV4}`),

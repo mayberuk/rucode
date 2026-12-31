@@ -9298,7 +9298,7 @@ describe("OrchestratorMcpService thread stop", () => {
           mode: "queue",
           clientRequestId: "k1",
         });
-        assert.equal(first.delivery, "queued");
+        if (first.delivery !== "queued") return assert.fail(`sent as ${first.delivery}`);
         assert.include(
           first.next ?? "",
           JSON.stringify({ action: "promote_to_steer", threadId, queuedRunId: first.runId }),

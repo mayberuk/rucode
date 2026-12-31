@@ -478,11 +478,15 @@ const threadLayers = (state: Lifecycle) => {
           state.active = state.failure === "timeout";
           return { threadId: current(), run: null, timedOut: state.active };
         }),
-      settleThread: ({ commandId, ...input }) =>
+      closeThread: ({ commandId, ...input }) =>
         Effect.gen(function* () {
           assert.notInclude(state.settles, commandId);
           state.settles.push(commandId);
-          assert.deepStrictEqual(input, { threadId: current(), byOwnAgent: false });
+          assert.deepStrictEqual(input, {
+            action: "settle",
+            threadId: current(),
+            byOwnAgent: false,
+          });
           state.operations.push("settle");
           if (state.failure === "settle" || state.active) return yield* disabled;
           return { sequence: 1 };
@@ -3402,7 +3406,9 @@ describe("removing a coordinator through the real orchestrator", () => {
       yield* TestClock.setTime(START);
       const { service, store, threads, threadId } = yield* orchestrated;
       const commandId = CommandId.make("coordinator-settle:refused");
-      yield* Effect.flip(threads.settleThread({ threadId, commandId, byOwnAgent: false }));
+      yield* Effect.flip(
+        threads.closeThread({ action: "settle", threadId, commandId, byOwnAgent: false }),
+      );
       yield* service.setCoordinatorThread(person, null);
       yield* threads.dispatch({
         type: "thread.stop",

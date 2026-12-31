@@ -145,7 +145,8 @@ export const layer = Layer.effect(
       const failure = yield* Option.match(policy, {
         onNone: () => Effect.succeedNone,
         onSome: (policy) =>
-          ServerSettings.readServerSettingsFileFailure.pipe(
+          ServerSettings.readServerSettingsFileReport.pipe(
+            Effect.map(Option.filter((report) => report._tag === "Rejected")),
             Effect.provideService(ManagedPolicy.ManagedPolicy, policy),
             Effect.provideContext(files),
           ),

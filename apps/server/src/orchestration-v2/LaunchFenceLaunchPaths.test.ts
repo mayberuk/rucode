@@ -30,6 +30,7 @@ import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as GitWorkflow from "../git/GitWorkflowService.ts";
 import { LaunchFence } from "../launchFence/LaunchFence.ts";
+import * as LaunchNotices from "../mcp/LaunchNotices.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpToolAccess from "../mcp/McpToolAccess.ts";
 import * as OrchestratorMcp from "../mcp/OrchestratorMcpService.ts";
@@ -196,6 +197,7 @@ const withFence = Effect.fnUntraced(function* <A, E, R>(
   });
   const dependencies = Layer.mergeAll(
     node,
+    database,
     config,
     fence,
     projects,
@@ -229,6 +231,7 @@ const withFence = Effect.fnUntraced(function* <A, E, R>(
     Layer.mock(Repositories.SourceControlRepositoryService)({}),
     Layer.mock(HandoffImport.HandoffImport)({}),
     Layer.mock(ThreadImport.ThreadImportService)({}),
+    Layer.mock(LaunchNotices.LaunchNotices)({}),
   );
   const launchDependencies = ThreadLaunch.layer.pipe(Layer.provideMerge(dependencies));
   const mcp = OrchestratorMcp.layer.pipe(Layer.provideMerge(launchDependencies));

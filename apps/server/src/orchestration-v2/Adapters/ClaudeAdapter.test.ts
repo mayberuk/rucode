@@ -228,7 +228,6 @@ interface ClaudeHarnessOptions {
   readonly instanceId?: ModelSelection["instanceId"];
   readonly launchInstanceId?: ModelSelection["instanceId"];
   readonly poolMemory?: ProviderAdapter.ProviderAdapterOpenSessionInput["poolMemory"];
-  readonly onUsageLimits?: ClaudeAdapter.ClaudeAdapterOptions["onUsageLimits"];
   readonly scopedLimitNames?: ClaudeAdapter.ClaudeAdapterOptions["scopedLimitNames"];
   readonly settings?: ClaudeSettings;
   readonly environment?: NodeJS.ProcessEnv;

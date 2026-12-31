@@ -1,7 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
-  type CommandId,
   EnvironmentId,
   GuestMessageId,
   ProjectId,
@@ -458,7 +457,7 @@ it.effect("a lost handoff reply cannot duplicate pending news or forget a told k
 
 it.effect("a moved thread's shell names the thread it came from", () =>
   Effect.gen(function* () {
-    const dispatched = yield* Ref.make<ReadonlyArray<CommandId>>([]);
+    const dispatched = yield* Ref.make<ReadonlyArray<Command>>([]);
     yield* Effect.gen(function* () {
       const imports = yield* ThreadImportService.ThreadImportService;
       const projections = yield* ProjectionStore.ProjectionStoreV2;
@@ -1601,7 +1600,7 @@ it.effect.each([
 
 it.effect("an import whose request is cut finishes once, and a retry gets its outcome", () =>
   Effect.gen(function* () {
-    const dispatched = yield* Ref.make<ReadonlyArray<CommandId>>([]);
+    const dispatched = yield* Ref.make<ReadonlyArray<Command>>([]);
     yield* Effect.gen(function* () {
       const imports = yield* ThreadImportService.ThreadImportService;
       const cutThenRetry = Effect.fnUntraced(function* (

@@ -18,8 +18,8 @@ import * as Semaphore from "effect/Semaphore";
 import { branchNameFromHeadRef } from "../../vcs/gitRefs.ts";
 import { EXCLUDE_NUL_FILES, isNulFileFailure } from "../../vcs/gitNulFiles.ts";
 import * as VcsProcess from "../../vcs/VcsProcess.ts";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Digest is effectful; snapshot ids are derived in plain functions.
 import * as NodeCrypto from "node:crypto";
-// oxlint-disable effecttsgo/node-builtin-import -- Effect's Digest is effectful; snapshot ids are derived in plain functions.
 
 /** A bundle larger than one upload can carry is refused; push the branch first. */
 export const MAX_HANDOFF_BUNDLE_BYTES = 50 * 1024 * 1024;
