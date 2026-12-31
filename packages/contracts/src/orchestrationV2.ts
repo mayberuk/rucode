@@ -955,10 +955,17 @@ function withCopiedFromNote(from: MessageCopiedFrom, text: string): string {
 
 const LEADING_COMMAND = /^\s*(?:\/|\p{Sc}[a-zA-Z0-9:_-]*[a-zA-Z])/u;
 
+/** Whether a provider may read this text as a slash command or a skill mention such as `$deploy`. */
+export const opensWithCommand = (text: string): boolean => LEADING_COMMAND.test(text);
+
+/** Commands matched whole: text after one would change or break it. None holds words of its own. */
+const WHOLE_COMMAND =
+  /^\/(?:compact|logout|init\s+suppress|goal(?:\s+(?:edit|clear|pause|resume))?)$/iu;
+
 /**
- * Who sent a message, in a line the model reads before its text, or the text unchanged when a
- * person typed it. Providers parse slash commands and skill mentions such as `$deploy` from the
- * start of a prompt, so those stay as sent.
+ * Who sent a message, in a line the model reads with its text, or the text unchanged when a
+ * person typed it. The line comes first, except that providers parse a command only from the start
+ * of a prompt, so after one it comes last. `opensPrompt` is false for text placed further down.
  */
 export function withMessageSenderNote(
   message: {
@@ -971,6 +978,7 @@ export function withMessageSenderNote(
     readonly context?: OrchestrationMessageContext | undefined;
   },
   text: string,
+  opensPrompt = true,
 ): string {
   const copiedFrom = message.context?.copiedFrom;
   if (copiedFrom !== undefined) return withCopiedFromNote(copiedFrom, text);
@@ -988,8 +996,13 @@ export function withMessageSenderNote(
           : agent && message.creationSource === "mcp"
             ? "[RuCode: this message came through RuCode's tools, not from the user typing in this chat.]"
             : undefined;
-  if (note === undefined || LEADING_COMMAND.test(text)) return text;
-  return text === "" ? note : `${note}\n\n${text}`;
+  if (note === undefined) return text;
+  if (text === "") return note;
+  if (!opensPrompt || !opensWithCommand(text)) return `${note}\n\n${text}`;
+  const command = text.trim();
+  if (WHOLE_COMMAND.test(command)) return text;
+  // Pi ends a command's name at the first space, not at a line break.
+  return /\s/u.test(command) ? `${text}\n\n${note}` : `${text.trimEnd()} ${note}`;
 }
 
 export type OrchestrationV2GoalCommand =

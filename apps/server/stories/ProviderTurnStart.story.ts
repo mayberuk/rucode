@@ -747,6 +747,16 @@ describe("Regressions: Provider turn startup", () => {
         thread,
         /^(?![\s\S]*MARKER_UPDATE_BODY)[\s\S]*t3_thread_read .*"itemId":"turn-item:message:/,
       ),
+      Story.emit(Provider.turnCompleted(thread)),
+      Story.when(
+        Thread.send(thread, `/review ${body}`, {
+          createdBy: "agent",
+          creationSource: "mcp",
+          senderThreadId: Thread.ref("inter-thread-sender"),
+        }),
+      ),
+      // A command runs only when the prompt starts with it.
+      Story.turnStarts(thread, /^\/review MARKER_UPDATE_BODY [\s\S]*not the user\.\]$/),
     );
   });
 

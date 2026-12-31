@@ -34,6 +34,7 @@ const promptPartText = (
       text: part.text,
       records: part.context?.records ?? [],
     }),
+    previousCreatedBy === undefined,
   );
   return part.createdBy === "user" && previousCreatedBy === "agent"
     ? `User message:\n${text}`
