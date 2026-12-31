@@ -65,6 +65,10 @@ function useWorkspaceIcon() {
       : PROFILE_ICONS[profileForEnvironment(environmentId, profiles).icon];
 }
 
+/** A row's name: two lines where narrow, one that takes all the free room where wide. */
+const ROW_NAME =
+  "line-clamp-2 min-w-0 whitespace-normal wrap-anywhere font-normal text-foreground/90 @xl/birds-eye:line-clamp-1 @xl/birds-eye:flex-1";
+
 function QuestionLine({
   card,
   icon: Icon,
@@ -131,7 +135,7 @@ function BehindLine({ project, when }: { project: ChiefBehindProject; when: stri
     <div className={cn(ROW, "flex h-auto min-h-8 items-start py-1.5 sm:h-auto")}>
       <FolderGit2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon-muted" />
       <span className="flex min-w-0 flex-1 flex-col @xl/birds-eye:flex-row @xl/birds-eye:items-center @xl/birds-eye:gap-3">
-        <span dir="auto" className="min-w-0 flex-1 truncate font-normal text-foreground/90">
+        <span dir="auto" className={ROW_NAME}>
           {project.name}
         </span>
         <span className="flex min-w-0 gap-2 text-xs font-normal text-muted-foreground tabular-nums">
@@ -154,7 +158,7 @@ function WorkLine({
   when: string;
   onOpen: () => void;
 }) {
-  const detail = "truncate empty:hidden @xl/birds-eye:empty:block";
+  const detail = "truncate empty:hidden";
   return (
     <ThreadDetailsControl
       variant="ghost"
@@ -164,13 +168,13 @@ function WorkLine({
     >
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon-muted" />
       <span className="flex min-w-0 flex-1 flex-col @xl/birds-eye:flex-row @xl/birds-eye:items-center @xl/birds-eye:gap-3">
-        <span dir="auto" className="min-w-0 flex-1 truncate font-normal text-foreground/90">
+        <span dir="auto" className={ROW_NAME}>
           {item.title}
         </span>
         <span className="flex min-w-0 gap-2 text-xs font-normal text-muted-foreground tabular-nums @xl/birds-eye:contents">
-          <span className={`${detail} @xl/birds-eye:w-32`}>{item.stage}</span>
-          <span className={`${detail} @xl/birds-eye:w-16`}>{item.pullRequest}</span>
-          <span className={`${detail} @xl/birds-eye:w-28 @xl/birds-eye:text-end`}>{when}</span>
+          <span className={detail}>{item.stage}</span>
+          <span className={detail}>{item.pullRequest}</span>
+          <span className={detail}>{when}</span>
         </span>
       </span>
     </ThreadDetailsControl>
