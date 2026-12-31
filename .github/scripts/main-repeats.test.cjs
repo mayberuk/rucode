@@ -38,7 +38,9 @@ function noteArtifact(name, fields = {}) {
 }
 
 function cleanNotes(count) {
-  return Array.from({ length: count }, (_, i) => noteArtifact("main-repeat-clean", { id: 100 + i }));
+  return Array.from({ length: count }, (_, i) =>
+    noteArtifact("main-repeat-clean", { id: 100 + i }),
+  );
 }
 
 function miss(created_at) {
