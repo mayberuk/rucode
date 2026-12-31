@@ -159,6 +159,7 @@ function Attachments({ environmentId, note: held, readOnly = false, empty }: Not
       { variant: "destructive", confirmLabel: gt`Remove`, initialFocus: "cancel" },
     );
     if (!confirmed) return;
+    setStageError(null);
     const result = await removeNoteFile(environmentId, noteRef(file.key), file.name, note.key);
     if (!result.saved) {
       toastManager.add({

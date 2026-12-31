@@ -87,6 +87,8 @@ export function NoteEditForm(props: {
   environmentId: EnvironmentId;
   pending: boolean;
   error: string | null;
+  /** The note's files as last read; adding or removing one saves at once, during the edit too. */
+  attachments: Note["attachments"];
   onSave: (input: NoteEditInput) => void;
   onCancel: () => void;
 }) {
@@ -106,7 +108,7 @@ export function NoteEditForm(props: {
     input &&
     !props.pending &&
     draft.title.trim() &&
-    (draft.said.trim() || original.attachments.length > 0);
+    (draft.said.trim() || props.attachments.length > 0);
   const save = () => {
     if (canSave) props.onSave(input);
   };

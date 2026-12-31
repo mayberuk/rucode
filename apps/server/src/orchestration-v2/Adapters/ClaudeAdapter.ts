@@ -18195,13 +18195,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                       commitOffer();
                       shellsNote.markSent();
                     };
-                    yield* turnInput.onPromptHandoff ?? Effect.void;
                     yield* Effect.uninterruptibleMask((restore) =>
                       restore(querySession.query.offer(shellsNote.message, commit)).pipe(
                         Effect.tap(() => Effect.sync(commit)),
                       ),
                     );
                   });
+            // A marker that dies after `attachTurn` would leave the turn active for good.
+            if (userMessage !== null) yield* turnInput.onPromptHandoff ?? Effect.void;
             if (userMessage !== null && !turnInput.resume) {
               yield* attachTurn;
               yield* offerUserMessage;

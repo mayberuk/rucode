@@ -16,6 +16,8 @@ import type {
 import type { NoteTab } from "@t3tools/shared/noteList";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { useBlocker, useNavigate, useRouter, useSearch } from "@tanstack/react-router";
+import * as Option from "effect/Option";
+import { AsyncResult } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
@@ -669,6 +671,7 @@ function OpenTicket(props: {
 
   // What the server just answered, until the note is read again after it.
   const note = answer !== null && answer.at > held.readAt ? answer.note : held.note;
+  const read = useAtomValue(noteEnvironment.get({ environmentId, input: { key: note.key } }));
   const canEdit = props.supportsEditing && editPermission && note.status !== "closed";
   const ref: NoteRef = { environmentId, key: note.key };
   const cancel = async () => {
@@ -756,6 +759,7 @@ function OpenTicket(props: {
             environmentId={environmentId}
             pending={step.pending !== null}
             error={step.error}
+            attachments={Option.getOrElse(AsyncResult.value(read), () => note).attachments}
             onCancel={() => void cancel()}
             onSave={(input) =>
               void run("edit", (signal) => actions.edit(environmentId, input, signal))

@@ -5034,6 +5034,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                     );
                     if (Option.isNone(admission) && state.wake === candidate) state.wake = null;
                   }
+                  // A marker that dies after the turn is installed would leave it active for good.
+                  if (!continuation) yield* turnInput.onPromptHandoff ?? Effect.void;
                   yield* eventPermit.withPermit(
                     Effect.gen(function* () {
                       // Do not yield before turn installation; EOF may otherwise finish scanning before registration.
@@ -5118,7 +5120,6 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   return;
                 }
               }
-              yield* turnInput.onPromptHandoff ?? Effect.void;
               if (isCompaction) {
                 yield* sdkCall(
                   "session.summarize",

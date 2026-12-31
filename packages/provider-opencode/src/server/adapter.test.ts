@@ -729,6 +729,27 @@ const openWakeFixture = Effect.fn("openWakeFixture")(function* (
 });
 
 it.layer(testLayer)("OpenCodeAdapter", (it) => {
+  it.effect("sends no prompt when the hand-off marker dies, then takes the next turn", () =>
+    Effect.gen(function* () {
+      const { thread, promptIds } = yield* openHarness({ suffix: "handoff" });
+      const dead = yield* thread
+        .startTurn("First.", {
+          onPromptHandoff: Effect.die("The run moved on."),
+        })
+        .pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(dead));
+      assert.lengthOf(promptIds, 0);
+      let sentAtMarker: number | undefined;
+      yield* thread.startTurn("Second.", {
+        onPromptHandoff: Effect.sync(() => {
+          sentAtMarker = promptIds.length;
+        }),
+      });
+      assert.strictEqual(sentAtMarker, 0);
+      assert.lengthOf(promptIds, 1);
+    }),
+  );
+
   it.effect.each([
     ["empty", "prompt"],
     ["unsupported", "command"],

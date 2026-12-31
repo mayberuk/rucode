@@ -14,8 +14,10 @@ import {
 } from "~/lib/attachmentUploadQueue";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { issueEnvironment, refreshIssueLists } from "~/state/issues";
+import { assetEnvironment } from "~/state/assets";
 import { noteEnvironment } from "~/state/notes";
 
+import { noteAttachmentResource } from "./noteAttachmentAsset";
 import type { StagedNoteFile } from "./noteFiles";
 
 const REREAD_DEADLINE_MS = 5_000;
@@ -103,6 +105,13 @@ async function save(entry: PendingNoteFile, attachmentId: string) {
     return;
   }
   await reread(environmentId, note.key);
+  // Signed URLs are cached by note and name, so one minted for a removed namesake would be reused.
+  appAtomRegistry.refresh(
+    assetEnvironment.createUrl({
+      environmentId,
+      input: { resource: noteAttachmentResource(note, file.name) },
+    }),
+  );
   drop(entry);
 }
 

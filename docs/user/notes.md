@@ -30,6 +30,9 @@ Open a note to paste, drop or **Attach file**. It saves at once. Choose a pictur
 or a file to download it. Removing one deletes it for good, so RuCode asks first. Reopen a closed
 note before changing its files.
 
+In a note's issue panel beside a chat, a paste with no field focused goes to the chat's message
+box. Drop the file on the panel or use **Attach file** there.
+
 ## Open, Picked up and Closed
 
 - **Open** is waiting for someone to take it.
