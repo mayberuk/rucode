@@ -1852,6 +1852,60 @@ const PullRequestWakeSection = Schema.Struct({
   outcome: OrchestrationV2NotificationOutcome,
   summary: TrimmedNonEmptyString,
 });
+export const ThreadNewsItem = Schema.Struct({
+  subject: TrimmedNonEmptyString,
+  happeningKey: TrimmedNonEmptyString,
+  sentence: TrimmedNonEmptyString,
+  link: TrimmedNonEmptyString,
+  happenedAt: IsoDateTime,
+  detail: Schema.Struct({
+    number: PositiveInt,
+    kind: Schema.Literals([
+      "checks-failed",
+      "checks-passed",
+      "checks-finished",
+      "checks-awaiting-approval",
+      "remarks",
+      "no-checks",
+      "checks-stuck",
+      "conflicting",
+      "needs-rebase",
+      "merge-queue-removed",
+      "merged",
+      "closed",
+      "unreadable",
+    ]),
+    outcome: OrchestrationV2NotificationOutcome,
+    summary: TrimmedNonEmptyString,
+    startedAt: IsoDateTime,
+    headSha: Schema.NullOr(TrimmedNonEmptyString),
+    check: Schema.optional(TrimmedNonEmptyString),
+    round: Schema.optional(NonNegativeInt),
+    ended: Schema.optional(Schema.Literal(true)),
+    transferred: Schema.optional(Schema.Literal(true)),
+  }),
+});
+export type ThreadNewsItem = typeof ThreadNewsItem.Type;
+
+export const ThreadNewsTransfer = Schema.Struct({
+  waiting: Schema.Array(
+    Schema.Struct({
+      item: ThreadNewsItem,
+      tries: NonNegativeInt,
+      nextTry: NonNegativeInt,
+      uncertain: Schema.Boolean,
+    }),
+  ),
+  told: Schema.Array(
+    Schema.Struct({
+      subject: TrimmedNonEmptyString,
+      happeningKey: TrimmedNonEmptyString,
+      finishedAt: NonNegativeInt,
+    }),
+  ),
+});
+export type ThreadNewsTransfer = typeof ThreadNewsTransfer.Type;
+
 const MonitorPullRequestStamp = Schema.Struct({
   ...ThreadPullRequestKey.fields,
   watchStartedAt: IsoDateTime,
@@ -4791,7 +4845,8 @@ const OrchestrationV2InternalCommand = Schema.Union([
     pushedAtBefore: Schema.optional(IsoDateTime),
     /** With `watch: null`, the state the ended watch keeps instead of its last saved one. */
     endedWatch: Schema.optional(ThreadPullRequestWatch),
-    /** More watches of this thread recorded together, which `wake` also reports on. */
+    news: Schema.optional(Schema.Array(ThreadNewsItem)),
+    /** More watches of this thread recorded together. */
     others: Schema.optional(
       Schema.Array(
         Schema.Struct({
@@ -4845,6 +4900,7 @@ const OrchestrationV2InternalCommand = Schema.Union([
     threadId: ThreadId,
     expected: Schema.NullOr(Schema.Literals(["pending", "departing", "departed", "failed"])),
     handoff: Schema.NullOr(OrchestrationV2ThreadHandoff),
+    news: Schema.optional(ThreadNewsTransfer),
     acceptRequestId: Schema.optional(TurnItemId),
   }),
   /**

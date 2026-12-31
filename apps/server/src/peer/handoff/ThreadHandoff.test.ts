@@ -72,6 +72,8 @@ import * as CommandReceiptStore from "../../orchestration-v2/CommandReceiptStore
 import * as EventSink from "../../orchestration-v2/EventSink.ts";
 import * as EventStore from "../../orchestration-v2/EventStore.ts";
 import * as Orchestrator from "../../orchestration-v2/Orchestrator.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import { addNews } from "../../orchestration-v2/ThreadNewsStore.ts";
 import * as ProjectStore from "../../orchestration-v2/ProjectStore.ts";
 import * as ProjectionStore from "../../orchestration-v2/ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "../../orchestration-v2/ProviderAdapterRegistry.ts";
@@ -713,6 +715,7 @@ const makeEnvironment = (descriptor: ExecutionEnvironmentDescriptor, options: En
       ...served,
       initiativesDir,
       sink: Context.get(core, EventSink.EventSinkV2),
+      sql: Context.get(core, SqlClient.SqlClient),
       orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
       threads: Context.get(core, ThreadManagement.ThreadManagementService),
       settings: Context.get(core, ServerSettings.ServerSettingsService),
@@ -873,6 +876,34 @@ it.live.each([
         yield* link(a, b, "full-access");
         yield* seedThread(a, laptopRepo);
 
+        const at = "2026-10-02T12:06:00Z";
+        const subject = "example.org/acme/app#7";
+        yield* addNews(a.sql, threadId, [], {
+          waiting: [
+            {
+              item: {
+                subject,
+                happeningKey: "comment-7",
+                sentence: "reviewer commented",
+                link: "https://example.org/acme/app/pull/7",
+                happenedAt: at,
+                detail: {
+                  number: 7,
+                  kind: "remarks",
+                  outcome: "updated",
+                  summary: "new comments",
+                  startedAt: at,
+                  headSha: null,
+                },
+              },
+              tries: 1,
+              nextTry: 0,
+              uncertain: true,
+            },
+          ],
+          told: [{ subject, happeningKey: "comment-1", finishedAt: 100 }],
+        });
+
         // The thread's work on the laptop: an unpushed commit, then uncommitted edits.
         yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
         yield* fileSystem.writeFileString(
@@ -912,6 +943,13 @@ it.live.each([
         expect(moved?.state).toBe("departed");
         if (moved?.state !== "departed") return;
 
+        const rows =
+          yield* b.sql`SELECT happening_key,state,uncertain FROM thread_news WHERE thread_id=${moved.threadId} ORDER BY happening_key`;
+        expect(rows).toEqual([
+          { happening_key: "comment-1", state: "told", uncertain: 0 },
+          { happening_key: "comment-7", state: "waiting", uncertain: 1 },
+        ]);
+        expect(yield* a.sql`SELECT 1 FROM thread_news WHERE thread_id=${threadId}`).toHaveLength(0);
         // On the box: the thread, its history, its first run with that context.
         const there = yield* idle(b.orchestrator, moved.threadId);
         expect(there.thread.historyOrigin).toBe("v1_import");

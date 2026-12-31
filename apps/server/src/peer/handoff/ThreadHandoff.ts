@@ -1085,7 +1085,18 @@ const make = Effect.gen(function* () {
       const subagentBranches = extras.flatMap(({ branch, commit }) =>
         commit === null ? [] : [{ branch, commit }],
       );
+      const news = yield* projections.newsForMove(threadId, thread.pullRequests ?? []).pipe(
+        Effect.mapError(
+          (cause) =>
+            new ThreadHandoffError({
+              reason: "failed",
+              message: "The thread's pending news could not be read.",
+              cause,
+            }),
+        ),
+      );
       const importArgs = {
+        ...(news && { news }),
         ...(account && { account }),
         source,
         ...(scratch === undefined ? { projectId } : {}),

@@ -501,6 +501,7 @@ const make = Effect.gen(function* () {
   const clearDeparted = Effect.fn("ThreadImportService.clearDeparted")(function* (
     threadId: ThreadId,
     handoffId: string,
+    news: OrchestratorMcpThreadImportInput["news"],
   ) {
     yield* threads
       .dispatch({
@@ -509,6 +510,7 @@ const make = Effect.gen(function* () {
         threadId,
         expected: "departed",
         handoff: null,
+        ...(news && { news }),
       })
       .pipe(Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })));
   });
@@ -545,7 +547,7 @@ const make = Effect.gen(function* () {
       const messages = yield* conversationAtDeparture(threadId, input.source.handoffId);
       // Replayed by its receipt once it committed; done now if the first try stopped short.
       if (isDepartedTo(shell, input.source)) {
-        yield* clearDeparted(threadId, input.source.handoffId);
+        yield* clearDeparted(threadId, input.source.handoffId, input.news);
       }
       return {
         _tag: "Returned",
@@ -669,7 +671,7 @@ const make = Effect.gen(function* () {
           ...(input.linkOrigin === undefined ? {} : { linkSessionId: input.linkOrigin.sessionId }),
         }).pipe(
           Effect.mapError((cause) => new ThreadImportWriteError({ threadId, cause })),
-          Effect.andThen(clearDeparted(threadId, input.source.handoffId)),
+          Effect.andThen(clearDeparted(threadId, input.source.handoffId, input.news)),
           // The checkout went back to the thread here, which is still departed: take it back out.
           Effect.tapError(() =>
             Effect.andThen(
@@ -822,6 +824,7 @@ const make = Effect.gen(function* () {
                 ];
           landed = yield* sink
             .write({
+              ...(input.news && { importedNews: input.news }),
               events: [
                 {
                   id: EventId.make(`${IMPORT_EVENT_PREFIX}:thread:${threadId}:created`),
