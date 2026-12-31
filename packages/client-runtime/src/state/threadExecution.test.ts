@@ -33,6 +33,7 @@ import {
   presentRunStop,
   threadRuntimeHasInterruptibleRun,
   deriveThreadPendingBackgroundTasks,
+  presentPendingBackgroundWork,
 } from "./threadExecution.ts";
 
 const now = DateTime.makeUnsafe("2026-07-28T10:00:00.000Z");
@@ -409,6 +410,24 @@ describe("thread execution presentation", () => {
       deriveThreadActivityRun(projection, [{ instanceId, driver, displayName: undefined }])
         ?.providerStartingLabel,
     ).toBe("Starting ACP Registry");
+  });
+});
+
+describe("presentPendingBackgroundWork", () => {
+  it("gives a pull request watch a state word only while it holds the chat", () => {
+    const watch = {
+      taskId: "pull-request-watch:github.com/example/demo-app#42",
+      kind: "monitor" as const,
+      description: "Watching pull request #42",
+    };
+    const title = (task: Parameters<typeof presentPendingBackgroundWork>[0][number]) =>
+      presentPendingBackgroundWork([task])?.title;
+
+    expect(title({ ...watch, awaited: true })).toBe("Waiting · Watching pull request #42");
+    expect(title(watch)).toBe("Watching pull request #42");
+    expect(title({ taskId: "shell-1", kind: "command", description: "vp dev" })).toBe(
+      "Running · vp dev",
+    );
   });
 });
 
