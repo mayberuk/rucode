@@ -129,7 +129,7 @@ export function AnswersPill({
         aria-label={gt`Answers, ${{ count }} of ${{ total }}`}
       >
         <ListChecksIcon />
-        <span>{gt`Answers`}</span>
+        <span className="@max-[30rem]/composer-surface:hidden">{gt`Answers`}</span>
         <span className="font-normal tabular-nums">{gt`${{ count }} of ${{ total }}`}</span>
       </PopoverTrigger>
       <PopoverPopup
