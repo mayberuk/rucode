@@ -28,9 +28,9 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 
 /** Longer than a full check, and short enough that a job stuck in the evening does not cost the night. */
-export const WAIT_DEFAULT_MINUTES = 4 * 60;
+const WAIT_DEFAULT_MINUTES = 4 * 60;
 /** Reviews and merges wait for people, who may answer only the next day. */
-export const PULL_REQUEST_WAIT_DEFAULT_MINUTES = 24 * 60;
+const PULL_REQUEST_WAIT_DEFAULT_MINUTES = 24 * 60;
 const SWEEP_INTERVAL = "1 minute";
 const NAME_MAX = 200;
 /** A task can be missing from the list after a restart; one gone this long will not return. */
