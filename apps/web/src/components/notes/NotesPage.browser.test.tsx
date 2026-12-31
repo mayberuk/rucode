@@ -393,10 +393,16 @@ const row = (key: string) =>
   document.querySelector<HTMLElement>(
     `[data-note-row="${noteId({ environmentId: ENVIRONMENT_ID, key })}"]`,
   );
+// The moving shine draws the words a second time, hidden from screen readers.
+const spokenText = (node: Element) => {
+  const copy = node.cloneNode(true) as Element;
+  for (const hidden of copy.querySelectorAll("[aria-hidden]")) hidden.remove();
+  return copy.textContent;
+};
 const rowTexts = () =>
   [...document.querySelectorAll("[data-note-row]")].map((node) => [
     node.querySelector("[data-note-title]")!.textContent,
-    [...node.querySelectorAll("[data-note-part]")].map((part) => part.textContent).join(" · "),
+    [...node.querySelectorAll("[data-note-part]")].map(spokenText).join(" · "),
   ]);
 const title = (key: string) => page.getByText(`Title of ${key}`, { exact: true });
 const ticket = () => page.getByRole("article");

@@ -424,7 +424,12 @@ it("keeps held items and restores typed text when attachment preparation fails",
   await userEvent.keyboard("{Enter}");
 
   await expect
-    .element(app.getByText("Attachment 'shot.png' failed to upload.", { exact: true }).first())
+    .element(
+      app.getByText(
+        "Attachment 'shot.png' failed to upload. Uploaded attachment could not be verified. Retry when the server reconnects.",
+        { exact: true },
+      ),
+    )
     .toBeVisible();
   expect(messageDispatches()).toEqual([]);
   expect(editor.element().textContent).toBe("Retry with the image");
@@ -953,6 +958,7 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
     loadBalancingEnabled: true,
+    sidebarProjectGroupingMode: "repository",
   });
   const connectionId = "bearer:other";
   await runAtomCommand(

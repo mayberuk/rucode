@@ -142,7 +142,7 @@ it("names the account that can run the model and prevents keyboard selection whe
     midTurnLimit: null,
   };
   await using screen = await render(<Picker accountInput={facts} />);
-  await page.getByRole("button", { name: "Choose model" }).click();
+  await page.getByRole("button", { name: "Fallback model: Original model" }).click();
   const target = page.getByRole("option", { name: /Target model/ });
   await expect.element(target.getByText("runs on Spare", { exact: true })).toBeVisible();
   await screen.rerender(

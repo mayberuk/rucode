@@ -198,13 +198,16 @@ it.each([
   await using screen = await render(picker.ui);
 
   await expect.element(row(checklist.title)).toBeVisible();
-  expect(request).toHaveBeenCalledExactlyOnceWith({
-    projectId: PROJECT_ID,
-    state: "open",
-    host: "notes",
-    limit: 200,
-    sort: "created",
-  });
+  expect(request).toHaveBeenCalledExactlyOnceWith(
+    {
+      projectId: PROJECT_ID,
+      state: "open",
+      host: "notes",
+      limit: 200,
+      sort: "created",
+    },
+    ENVIRONMENT_ID,
+  );
   const groups = screen.getByRole("group").elements();
   expect(
     groups.map((group) => group.querySelector("[data-slot=command-group-label]")?.textContent),
@@ -665,12 +668,10 @@ it("lists another machine's notes beside this project's, marked with its machine
   const remote = row(laptopChecklist.title);
   await expect.element(remote).toBeVisible();
   await expect.element(row(checklist.title)).toBeVisible();
-  expect(laptopList).toHaveBeenCalledExactlyOnceWith({
-    state: "open",
-    host: "notes",
-    limit: 200,
-    sort: "created",
-  });
+  expect(laptopList).toHaveBeenCalledExactlyOnceWith(
+    { state: "open", host: "notes", limit: 200, sort: "created" },
+    LAPTOP_ID,
+  );
   const marked = remote.getByText("Open · Laptop", { exact: true }).element();
   expect(marked.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
   expect(marked.querySelector("svg")?.classList).toContain("lucide-laptop");
@@ -959,11 +960,14 @@ it("reads another machine's note afresh for sending, naming its files", async ()
   });
   attachments = undefined;
   expect((await fetchNoteText(ref, new AbortController().signal)).fileNames).toBeNull();
-  expect(detail).toHaveBeenLastCalledWith({
-    projectId: "laptop-project",
-    tracker: "notes",
-    host: "notes",
-    scope: "notes",
-    key: "checklist",
-  });
+  expect(detail).toHaveBeenLastCalledWith(
+    {
+      projectId: "laptop-project",
+      tracker: "notes",
+      host: "notes",
+      scope: "notes",
+      key: "checklist",
+    },
+    LAPTOP_ID,
+  );
 });

@@ -962,7 +962,7 @@ it.each([
     .element(screen.getByText("The fix is waiting for a decision · 2 min", { exact: true }))
     .toBeVisible();
   expect(screen.getByRole("link").elements()).toEqual([]);
-  await vi.waitFor(() => expect(view.subscribe).toHaveBeenCalledWith({}));
+  await vi.waitFor(() => expect(view.subscribe).toHaveBeenCalledWith({}, ENVIRONMENT_ID));
 });
 
 it("says the fix is stuck when no question could be raised", async () => {

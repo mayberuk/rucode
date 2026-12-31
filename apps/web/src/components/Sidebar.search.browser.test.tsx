@@ -3,6 +3,7 @@ import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import * as primaryAuth from "~/environments/primary/auth";
 import { useSearchQueryHistoryStore } from "~/searchQueryHistoryStore";
 import {
@@ -125,6 +126,10 @@ it("finds threads by the project group's name their rows show", async () => {
     ],
   });
   await using _app = app;
+  __setClientSettingsForTests({
+    ...getClientSettings(),
+    sidebarProjectGroupingMode: "repository",
+  });
   await userEvent.fill(search, "acme");
   await expect.element(results.getByRole("option")).toHaveLength(2);
 });
