@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vite loads this config outside any Effect runtime.
+import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 
 import react from "@vitejs/plugin-react";
@@ -570,6 +572,15 @@ export default defineConfig(({ command, mode }) => {
       reporters: [
         ...configDefaults.reporters,
         ...(process.env.CI ? [stuckBrowserFileReporter()] : []),
+        // By path, because an import would load the test runner into every build.
+        ...(process.env.GITHUB_ACTIONS === "true"
+          ? [
+              [
+                NodePath.join(import.meta.dirname, "../../scripts/lib/test-results-reporter.ts"),
+                {},
+              ] as [string, Record<string, unknown>],
+            ]
+          : []),
       ],
       projects: [
         ...(namesUnitTest === false ? [] : [defineProject(unitTestProject)]),

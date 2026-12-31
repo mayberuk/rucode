@@ -5,23 +5,38 @@ on:
   push:
     branches:
       - main
+  workflow_call:
+    inputs:
+      fresh:
+        type: boolean
+        default: false
+      order_seed:
+        type: string
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.sha }}
+  group: ${{ inputs.fresh && 'night-' || '' }}ci-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  VP_REMOTE_CACHE: ${{ inputs.fresh && 'off' || '' }}
+  VP_NO_CACHE: ${{ inputs.fresh && '--no-cache' || '' }}
 
 jobs:
   # Skips jobs a pull request cannot affect: a web change does not run the
   # server shards, a server change does not run the mobile tests, and the macOS
   # lint (~6.7x a Linux minute) runs only for native mobile sources.
   # .github/scripts/ci-changes.cjs maps changed files to workspace packages and
-  # their dependents. Pushes to main still run every Linux job. Detection fails
-  # open: if the diff cannot be resolved, everything runs.
+  # their dependents. Pushes to main run the full selection, with verified repeats
+  # eligible to skip. If detection fails, everything runs.
   changes:
     name: Changes
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -30,6 +45,9 @@ jobs:
       test: ${{ steps.detect.outputs.test }}
       test_packages: ${{ steps.detect.outputs.test_packages }}
       test_groups: ${{ steps.detect.outputs.test_groups }}
+      test_group_packages: ${{ steps.test_group_packages.outputs.test_group_packages }}
+      repeats: ${{ steps.main_repeats.outputs.repeats || '[]' }}
+      skip: ${{ steps.main_repeats.outputs.skip || '[]' }}
       test_web: ${{ steps.detect.outputs.test_web }}
       test_server: ${{ steps.detect.outputs.test_server }}
       rust: ${{ steps.detect.outputs.rust }}
@@ -45,6 +63,8 @@ jobs:
           sparse-checkout: |
             /pnpm-workspace.yaml
             /.github/scripts/ci-changes.cjs
+            /.github/scripts/main-repeats.cjs
+            /.github/scripts/nightly.cjs
             /.github/actions/ci-changes/
             /*/package.json
             /*/*/package.json
@@ -56,15 +76,38 @@ jobs:
         id: detect
         uses: ./.github/actions/ci-changes
 
+      - name: List packages per test group
+        id: test_group_packages
+        env:
+          TEST_NEEDED: ${{ steps.detect.outputs.test }}
+          TEST_PACKAGES: ${{ steps.detect.outputs.test_packages }}
+        run: |
+          node <<'NODE' >> "$GITHUB_OUTPUT"
+          const { decide, readWorkspace } = require("./.github/scripts/ci-changes.cjs");
+          const selected = process.env.TEST_PACKAGES;
+          const names = new Set(selected.split(" "));
+          const packages = readWorkspace().filter((pkg) => !selected || names.has(pkg.name));
+          const files = process.env.TEST_NEEDED === "false" ? [] : null;
+          console.log("test_group_packages=" + decide(files, packages, false).outputs.test_group_packages);
+          NODE
+
+      - name: Find jobs that passed on the same tree
+        id: main_repeats
+        if: github.event_name == 'push' && !inputs.fresh
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/scripts/main-repeats.cjs plan
+
   # Lint and the desktop build each get a runner so they run side by side.
-  # Lint always runs: it formats every file, docs included, and type checks
-  # the whole workspace. The `Check` job at the end of this file passes only
-  # when every other job passes or was skipped by `changes`.
+  # Lint checks the whole workspace even on documentation-only pull requests.
   lint:
     permissions:
       contents: read
       id-token: write
     name: Lint
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'push' || !contains(fromJSON(needs.changes.outputs.skip || '[]'), 'lint')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -88,7 +131,7 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+          task-cache-read-token: ${{ !inputs.fresh && secrets.T3_TASK_CACHE_READ_TOKEN || '' }}
 
       # electron's install.js (run by ensure:electron) reads this cache before it
       # downloads from GitHub. The key changes only with the Electron version.
@@ -99,30 +142,30 @@ jobs:
           key: electron-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('node_modules/.pnpm/electron@*/node_modules/electron/package.json') }}
 
       - name: Ensure Electron runtime is installed
-        run: vp run --filter @t3tools/desktop ensure:electron
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} --filter @t3tools/desktop ensure:electron
 
       # Files/dependencies are repo-wide; export checks cover clean workspaces only.
       - name: Check unused code
-        run: vp run knip:check
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} knip:check
 
       - name: Check generated GitHub GraphQL operations
-        run: vp run --filter @t3tools/source-control-github generate --check
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} --filter @t3tools/source-control-github generate --check
 
       - name: Check generated Expo GraphQL operations
-        run: vp run --filter t3 generate --check
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} --filter t3 generate --check
 
       - name: Check generated Linear GraphQL operations
-        run: vp run --filter @t3tools/issue-tracker-linear generate --check
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} --filter @t3tools/issue-tracker-linear generate --check
 
       - name: Check generated HTML preview assets
-        run: vp run html-render:generate --check
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} html-render:generate --check
 
       - name: Check i18n catalogs
-        run: vp run i18n:check
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} i18n:check
 
       # Format, lint and type errors in one pass, with the Effect diagnostics.
       - name: Check
-        run: vpr check
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} check
 
   build:
     permissions:
@@ -130,7 +173,7 @@ jobs:
       id-token: write
     name: Build
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.build != 'false' && (github.event_name != 'push' || !contains(fromJSON(needs.changes.outputs.skip || '[]'), 'build')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -172,7 +215,7 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+          task-cache-read-token: ${{ !inputs.fresh && secrets.T3_TASK_CACHE_READ_TOKEN || '' }}
 
       # electron's install.js (run by ensure:electron) reads this cache before it
       # downloads from GitHub. The key changes only with the Electron version.
@@ -184,7 +227,7 @@ jobs:
 
       - name: Ensure Electron runtime is installed
         id: electron
-        run: vp run --filter @t3tools/desktop ensure:electron
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} --filter @t3tools/desktop ensure:electron
 
       - name: Finish installing browser secret helper build libraries
         id: apt
@@ -200,7 +243,7 @@ jobs:
       - name: Build desktop pipeline
         id: build
         if: ${{ !cancelled() && steps.electron.outcome == 'success' && steps.apt.outcome == 'success' && needs.changes.outputs.build != 'false' }}
-        run: vp run build:desktop
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} build:desktop
 
       # Chromium for the built web client's boot check, from the cache Test Web shares.
       - name: Resolve Playwright version
@@ -325,7 +368,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: ${{ fromJSON(needs.changes.outputs.test_groups || '["mobile","packages"]') }}
+        group: ${{ fromJSON(needs.changes.outputs.test_groups || '["mobile","packages","integrations"]') }}
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -365,7 +408,7 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+          task-cache-read-token: ${{ !inputs.fresh && secrets.T3_TASK_CACHE_READ_TOKEN || '' }}
 
       # electron's install.js (run by ensure:electron) reads this cache before it
       # downloads from GitHub. The key changes only with the Electron version.
@@ -378,7 +421,7 @@ jobs:
 
       - name: Ensure Electron runtime is installed
         if: matrix.group == 'packages'
-        run: vp run --filter @t3tools/desktop ensure:electron
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} --filter @t3tools/desktop ensure:electron
 
       - name: Test preview artifact validation
         if: matrix.group == 'packages'
@@ -386,7 +429,7 @@ jobs:
 
       - name: Test release checks
         if: matrix.group == 'packages'
-        run: node --test .github/scripts/asc-next-build-number.test.mjs .github/scripts/check-nightly-release.test.cjs .github/scripts/thread-transfer-report.test.cjs .github/scripts/ui-review.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/workflow-credentials.test.cjs
+        run: node --test .github/scripts/asc-next-build-number.test.mjs .github/scripts/check-nightly-release.test.cjs .github/scripts/main-repeats.test.cjs .github/scripts/nightly.test.cjs .github/scripts/thread-transfer-report.test.cjs .github/scripts/ui-review.test.cjs .github/scripts/vercel-deployment-output.test.cjs .github/scripts/workflow-credentials.test.cjs
 
       - name: Finish installing browser secret helper build libraries
         if: matrix.group == 'packages'
@@ -402,40 +445,39 @@ jobs:
       # cache, so pull requests never evict each other's entries. The lockfile in the key drops
       # results no run can match any more, which Vite Task itself never deletes.
       - name: Restore test results
+        if: ${{ !inputs.fresh }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vite/task-cache
           key: vite-task-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: vite-task-${{ matrix.group }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
 
-      # `changes` lists the affected packages, or nothing when all of them are.
       - name: Test
         env:
           TEST_GROUP: ${{ matrix.group }}
-          TEST_PACKAGES: ${{ needs.changes.outputs.test_packages }}
+          TEST_GROUP_PACKAGES: ${{ needs.changes.outputs.test_group_packages }}
           T3CODE_CLIENT_WIRE_BENCHMARK_REPORT_PATH: ${{ runner.temp }}/t3code-client-wire-benchmark.md
           T3CODE_CLIENT_WIRE_BENCHMARK_RESULT_PATH: ${{ runner.temp }}/client-wire-benchmark.json
         run: |
           set -o pipefail
-          filters=()
-          if [[ "$TEST_GROUP" == mobile ]]; then
-            filters=(--filter @t3tools/mobile)
-          elif [[ -n "$TEST_PACKAGES" ]]; then
-            for package in $TEST_PACKAGES; do
-              if [[ "$package" != @t3tools/mobile ]]; then filters+=(--filter "$package"); fi
-            done
-          else
-            filters=(--filter '!t3' --filter '!@t3tools/monorepo' --filter '!@t3tools/web' --filter '!@t3tools/mobile')
+          if [[ -z "$TEST_GROUP_PACKAGES" ]]; then
+            TEST_GROUP_PACKAGES=$(node -p 'const { decide, readWorkspace } = require("./.github/scripts/ci-changes.cjs"); decide(null, readWorkspace(), true).outputs.test_group_packages')
           fi
+          packages=$(jq -er --arg group "$TEST_GROUP" '.[$group][]' <<< "$TEST_GROUP_PACKAGES")
+          filters=()
+          while IFS= read -r package; do
+            filters+=(--filter "$package")
+          done <<< "$packages"
           # The runner's trace writer can crash on surrogate pairs in test output.
-          vp run --parallel --concurrency-limit 4 "${filters[@]}" test 2>&1 | python3 -u -c '
+          vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} --parallel --concurrency-limit 4 "${filters[@]}" test \
+            --reporter=default --reporter=github-actions --reporter="$GITHUB_WORKSPACE/scripts/lib/test-results-reporter.ts" 2>&1 | python3 -u -c '
           import sys
           for line in sys.stdin:
               sys.stdout.write(line.encode("ascii", "backslashreplace").decode("ascii"))
           '
 
       - name: Save test results
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && !inputs.fresh
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vite/task-cache
@@ -469,24 +511,34 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
-  # The web suite is the largest outside the server. In the shared Test job it
-  # started last and ran alone for about 40s after everything else finished.
-  # Browser tests are bound by the Vite server transforming modules for each
-  # file, not by Chromium, so a second runner (and Vite server) halves the job
-  # that gated every run. release.yml mirrors this test, test_web, and test_server split.
+      - name: Upload test result files
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-${{ matrix.group }}-attempt-${{ github.run_attempt }}
+          path: |
+            */node_modules/.vite/test-results/*.junit.xml
+            */*/node_modules/.vite/test-results/*.junit.xml
+          retention-days: 5
+          if-no-files-found: ignore
+          include-hidden-files: true
+
+  # Separate Vite servers parallelize the per-file transforms for browser tests.
+  # Match the web shard count in release.yml.
   test_web:
     permissions:
       contents: read
       id-token: write
     name: Test Web ${{ matrix.shard }}
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.test_web != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.test_web != 'false' && (github.event_name != 'push' || !contains(fromJSON(needs.changes.outputs.skip || '[]'), 'test_web')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -500,7 +552,7 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+          task-cache-read-token: ${{ !inputs.fresh && secrets.T3_TASK_CACHE_READ_TOKEN || '' }}
 
       # The browser project runs React tests in headless Chromium. Same cache key as
       # test_server, so both jobs share one downloaded browser.
@@ -528,7 +580,29 @@ jobs:
           fi
 
       - name: Test
-        run: vp run --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          ORDER_SEED: ${{ inputs.order_seed }}
+        run: |
+          order=()
+          if [[ -n "$VP_NO_CACHE" ]]; then
+            seed=${ORDER_SEED:-$GITHUB_RUN_ID}
+            echo "Order seed: $seed"
+            order=(--sequence.shuffle.files --sequence.shuffle.tests "--sequence.seed=$seed")
+          fi
+          vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} --filter @t3tools/web test --shard ${{ matrix.shard }}/${{ strategy.job-total }} "${order[@]}"
+
+      - name: Upload test result files
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-web-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: |
+            */node_modules/.vite/test-results/*.junit.xml
+            */*/node_modules/.vite/test-results/*.junit.xml
+          retention-days: 5
+          if-no-files-found: ignore
+          include-hidden-files: true
 
   # apps/server sets `fileParallelism: false`, so its test files run strictly
   # one at a time. Sharding spreads them over separate runners instead of
@@ -571,7 +645,7 @@ jobs:
         if: steps.changes.outputs.test_server != 'false'
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+          task-cache-read-token: ${{ !inputs.fresh && secrets.T3_TASK_CACHE_READ_TOKEN || '' }}
 
       # No Electron setup here: `t3` (apps/server) has no Electron dependency
       # and none of its tests touch the runtime. Only the non-server `test`
@@ -607,7 +681,7 @@ jobs:
       # Vitest's content-keyed module cache empty, so every file re-transformed its imports.
       # Only pushes to main save it, so pull requests never evict each other's entries.
       - name: Restore Vitest module cache
-        if: steps.changes.outputs.test_server != 'false'
+        if: steps.changes.outputs.test_server != 'false' && !inputs.fresh
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vitest-cache
@@ -618,7 +692,7 @@ jobs:
       # cache, so pull requests never evict each other's entries. The lockfile in the key drops
       # results no run can match any more, which Vite Task itself never deletes.
       - name: Restore test results
-        if: steps.changes.outputs.test_server != 'false'
+        if: steps.changes.outputs.test_server != 'false' && !inputs.fresh
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vite/task-cache
@@ -628,27 +702,39 @@ jobs:
       - name: Test
         if: steps.changes.outputs.test_server != 'false'
         env:
+          ORDER_SEED: ${{ inputs.order_seed }}
           T3CODE_TRANSFER_BUDGET_REPORT_PATH: ${{ runner.temp }}/t3code-transfer-budget.md
           T3CODE_TRANSFER_BUDGET_RESULT_PATH: ${{ runner.temp }}/thread-transfer-result.json
           T3CODE_TRANSFER_BUDGET_SCENARIOS_PATH: ${{ runner.temp }}/thread-transfer-scenarios.json
           T3CODE_WIRE_BENCHMARK_REPORT_PATH: ${{ runner.temp }}/t3code-wire-benchmark.md
           T3CODE_WIRE_BENCHMARK_RESULT_PATH: ${{ runner.temp }}/wire-transfer-benchmark.json
-        # One process per file spends ~2s starting before its tests run; one file per vCPU overlaps that.
-        run: >-
-          vp run test:cached -- --shard ${{ matrix.shard }}/${{ strategy.job-total }} --concurrency 4
-          --uncached apps/server/benchmarks/transferBudgetV2.integration.test.ts
-          --uncached apps/server/benchmarks/wireTransferBenchmark.integration.test.ts
-          --verify-hits 1 apps/server
+        run: |
+          shard=${{ matrix.shard }}/${{ strategy.job-total }}
+          if [[ -n "$VP_NO_CACHE" ]]; then
+            seed=${ORDER_SEED:-$GITHUB_RUN_ID}
+            echo "Order seed: $seed"
+            vp run --no-cache --filter t3 test --shard "$shard" --sequence.shuffle.tests "--sequence.seed=$seed"
+          else
+            times=()
+            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+              times=(--times-file "$RUNNER_TEMP/server-test-times.json")
+            fi
+            # One file per vCPU overlaps the cost of starting each file's process.
+            vp run test:cached -- --shard "$shard" --concurrency 4 \
+              --uncached apps/server/benchmarks/transferBudgetV2.integration.test.ts \
+              --uncached apps/server/benchmarks/wireTransferBenchmark.integration.test.ts \
+              --verify-hits 1 "${times[@]}" apps/server
+          fi
 
       - name: Save test results
-        if: github.event_name == 'push' && steps.changes.outputs.test_server != 'false'
+        if: github.event_name == 'push' && steps.changes.outputs.test_server != 'false' && !inputs.fresh
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vite/task-cache
           key: vite-task-server-${{ matrix.shard }}-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Save Vitest module cache
-        if: github.event_name == 'push' && steps.changes.outputs.test_server != 'false'
+        if: github.event_name == 'push' && steps.changes.outputs.test_server != 'false' && !inputs.fresh
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules/.vitest-cache
@@ -716,12 +802,35 @@ jobs:
           if-no-files-found: ignore
           retention-days: 30
 
+      - name: Upload server test times
+        if: always() && github.event_name == 'push' && !inputs.fresh
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: server-test-times-${{ matrix.shard }}
+          path: ${{ runner.temp }}/server-test-times.json
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Upload test result files
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-results-server-${{ matrix.shard }}-attempt-${{ github.run_attempt }}
+          path: |
+            */node_modules/.vite/test-results/*.junit.xml
+            */*/node_modules/.vite/test-results/*.junit.xml
+          retention-days: 5
+          if-no-files-found: ignore
+          include-hidden-files: true
+
   # Split out of Check and Test: both paid ~7-9s to install a Rust toolchain
   # for checks that take under 3s, on the critical path of every PR.
   rust:
     name: Rust
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.rust != 'false' && (github.event_name != 'push' || !contains(fromJSON(needs.changes.outputs.skip || '[]'), 'rust')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -755,7 +864,7 @@ jobs:
   mobile_native_static_analysis:
     name: Mobile Native Static Analysis
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.mobile_native != 'false' && (github.event_name != 'push' || !contains(fromJSON(needs.changes.outputs.skip || '[]'), 'mobile_native')) }}
     # Hosted arm64 macOS jobs go unassigned for capacity while Intel ones start at once.
     runs-on: macos-26-intel
     timeout-minutes: 20
@@ -788,7 +897,7 @@ jobs:
           echo "$(brew --prefix ktlint)/libexec" >> "$GITHUB_PATH"
 
       - name: Lint mobile native sources
-        run: vp run lint:mobile
+        run: vp run ${VP_NO_CACHE:+"$VP_NO_CACHE"} lint:mobile
 
   release_smoke:
     permissions:
@@ -796,7 +905,7 @@ jobs:
       id-token: write
     name: Release Smoke
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.release_smoke != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.release_smoke != 'false' && (github.event_name != 'push' || !contains(fromJSON(needs.changes.outputs.skip || '[]'), 'release_smoke')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -812,7 +921,7 @@ jobs:
       - name: Setup Vite+
         uses: ./.github/actions/setup-ci-deps
         with:
-          task-cache-read-token: ${{ secrets.T3_TASK_CACHE_READ_TOKEN }}
+          task-cache-read-token: ${{ !inputs.fresh && secrets.T3_TASK_CACHE_READ_TOKEN || '' }}
 
       - name: Exercise release-only workflow steps
         run: node scripts/release-smoke.ts
@@ -846,17 +955,19 @@ jobs:
       - name: Require every job to pass
         env:
           RESULTS: ${{ toJSON(needs) }}
+          REPEAT_SKIP: ${{ github.event_name == 'push' && (needs.changes.outputs.skip || '[]') || '[]' }}
         run: |
           echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
-          # A job may skip only when `changes` said every gate it represents was
-          # not needed. Gates are keyed by job name, except merged Build and the
-          # macOS lint.
-          echo "$RESULTS" | jq -e '.changes.outputs as $gates
-            | {build: ["build", "desktop_launch"], mobile_native_static_analysis: ["mobile_native"]} as $renamed
+          echo "$RESULTS" | jq -e --argjson skip "$REPEAT_SKIP" '.changes.outputs as $gates
+            | {mobile_native_static_analysis: "mobile_native"} as $renamed
             | all(to_entries[];
-                .value.result == "success"
-                or (.value.result == "skipped"
-                  and (($renamed[.key] // [.key]) | all(.[]; $gates[.] == "false"))))' > /dev/null
+                ($renamed[.key] // .key) as $job
+                | .value.result == "success"
+                  or (.value.result == "skipped" and (
+                    ($skip | index($job)) != null
+                    or ((if $job == "build" then ["build", "desktop_launch"] else [$job] end)
+                      | all(.[]; $gates[.] == "false"))
+                  )))' > /dev/null
 
       # Here and not in a job of its own: this job runs last and reads the PR text as it is then, and
       # ui-review-text.yml reruns only this job when the text is edited afterwards.
@@ -900,12 +1011,65 @@ jobs:
           name: client-wire-benchmark-results
           path: ${{ runner.temp }}/client-wire-benchmark
 
+      - name: Identify the tested tree and jobs
+        id: tested_tree
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEEDS: ${{ toJSON(needs) }}
+        run: node .github/scripts/main-repeats.cjs tested
+
+      - name: Write the tested job list
+        if: steps.tested_tree.outcome == 'success'
+        continue-on-error: true
+        env:
+          TESTED_JOBS: ${{ steps.tested_tree.outputs.jobs }}
+        run: printf '%s\n' "$TESTED_JOBS" > "$RUNNER_TEMP/jobs.json"
+
+      - name: Upload tested tree
+        if: steps.tested_tree.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-tree-${{ steps.tested_tree.outputs.tree }}
+          path: ${{ runner.temp }}/jobs.json
+          retention-days: 2
+
+      - name: Checkout for main repeat note
+        if: always() && github.event_name == 'push' && !inputs.fresh
+        continue-on-error: true
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Record main repeat outcome
+        id: main_repeat_note
+        if: always() && github.event_name == 'push' && !inputs.fresh
+        continue-on-error: true
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          REPEATS: ${{ needs.changes.outputs.repeats }}
+          SKIP: ${{ needs.changes.outputs.skip }}
+        run: |
+          node .github/scripts/main-repeats.cjs note
+          touch "$RUNNER_TEMP/main-repeat-note"
+
+      - name: Upload main repeat note
+        if: always() && (steps.main_repeat_note.outputs.note == 'clean' || steps.main_repeat_note.outputs.note == 'miss')
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: main-repeat-${{ steps.main_repeat_note.outputs.note }}
+          path: ${{ runner.temp }}/main-repeat-note
+          retention-days: 90
+
   # Every push to main saves these under a new key, which would otherwise push the shared pnpm and
   # Vite+ entries out of the repository's 10 GB.
   # Not in Check's `needs`: a failed cleanup says nothing about the change.
   prune_caches:
     name: Prune superseded caches
-    if: ${{ always() && github.event_name == 'push' }}
+    if: ${{ always() && github.event_name == 'push' && !inputs.fresh }}
     needs: [test, test_server]
     runs-on: ubuntu-24.04
     timeout-minutes: 5

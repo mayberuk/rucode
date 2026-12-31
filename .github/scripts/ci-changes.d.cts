@@ -19,6 +19,7 @@ export function decide(
     test: boolean;
     test_packages: string;
     test_groups: string;
+    test_group_packages: string;
     test_web: boolean;
     test_server: boolean;
     rust: boolean;

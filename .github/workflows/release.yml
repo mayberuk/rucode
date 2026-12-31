@@ -261,8 +261,7 @@ jobs:
       - name: Check
         run: vp run check
 
-  # Keep tests on their own runners, using the same package split and server
-  # shards as CI (test, test_web, test_server in ci.yml). Keep the two in sync.
+  # Keep web and server tests on their own runners. Match their shard counts in ci.yml.
   test:
     name: Release tests
     needs: [preflight]
@@ -308,7 +307,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4]
     steps:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0

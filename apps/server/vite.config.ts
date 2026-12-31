@@ -4,6 +4,7 @@ import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- tsdown needs the asset path when it reads this config.
 import * as NodePath from "node:path";
 import { defineConfig, mergeConfig } from "vite-plus";
+import { configDefaults } from "vite-plus/test/config";
 
 import baseConfig from "../../vite.config.ts";
 import { loadRepoEnv } from "../../scripts/lib/public-config.ts";
@@ -22,13 +23,16 @@ import {
 export { shouldBundleCliDependency };
 
 const sourceDir = NodePath.join(import.meta.dirname, "src");
+// The task runner records listed folders, so listing src in a stored test makes any new file miss.
+const rawAssetFiles =
+  process.env.T3_CACHED_TEST_INCLUDE === "1"
+    ? []
+    : NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir }).sort();
 const serverAssets = Object.fromEntries(
-  NodeFS.globSync("**/*.raw.{html,js,mjs,cjs}", { cwd: sourceDir })
-    .sort()
-    .map((file) => [
-      file.replaceAll("\\", "/"),
-      NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
-    ]),
+  rawAssetFiles.map((file) => [
+    file.replaceAll("\\", "/"),
+    NodeFS.readFileSync(NodePath.join(sourceDir, file), "utf8"),
+  ]),
 );
 
 const repoEnv = loadRepoEnv();
@@ -212,6 +216,18 @@ export default mergeConfig(
       },
     },
     test: {
+      reporters: [
+        ...configDefaults.reporters,
+        // By path, because an import would load the test runner into every build.
+        ...(process.env.GITHUB_ACTIONS === "true"
+          ? [
+              [
+                NodePath.join(import.meta.dirname, "../../scripts/lib/test-results-reporter.ts"),
+                {},
+              ] as [string, Record<string, unknown>],
+            ]
+          : []),
+      ],
       sequence: { sequencer: WeightedShardSequencer },
       setupFiles: [
         "./src/testUtils/isolatedHome.setup.ts",

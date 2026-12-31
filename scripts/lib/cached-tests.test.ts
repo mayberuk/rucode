@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
 import { readRunSummary } from "./cached-tests.ts";
+import { testResultsDirectory } from "./test-results-reporter.ts";
 
 describe("cachedTestTasks", () => {
   it("reuses individual results across unrelated directories, invalidates filesystem inputs, and never caches failures", async () => {
@@ -45,6 +46,22 @@ describe("cachedTestTasks", () => {
       readRunSummary(NodePath.join(directory, "cache"), String(runId))!.tasks.filter(
         (task) => task.result.CacheHit,
       ).length;
+    const reporter = NodePath.join(import.meta.dirname, "test-results-reporter.ts");
+    const resultsDirectory = NodePath.join(directory, testResultsDirectory);
+    const results = async () => {
+      const names = await NodeFSP.readdir(resultsDirectory).catch(() => []);
+      return Promise.all(
+        names.map((name) => NodeFSP.readFile(NodePath.join(resultsDirectory, name), "utf8")),
+      );
+    };
+    const clearResults = () => NodeFSP.rm(resultsDirectory, { recursive: true, force: true });
+    // The reporter names files from the repository root, which the fixture lies outside.
+    const reportedPath = async (file: string) =>
+      NodePath.relative(root, NodePath.join(await NodeFSP.realpath(directory), file)).replaceAll(
+        "\\",
+        "/",
+      );
+    const marker = "console-marker-line";
     try {
       await NodeFSP.mkdir(NodePath.join(directory, "node_modules"));
       await NodeFSP.symlink(
@@ -55,7 +72,7 @@ describe("cachedTestTasks", () => {
       await NodeFSP.writeFile(NodePath.join(directory, "package.json"), '{"type":"module"}');
       await NodeFSP.writeFile(
         NodePath.join(directory, "vite.config.ts"),
-        `import {cachedTestInclude, cachedTestTasks} from ${JSON.stringify(NodeURL.pathToFileURL(NodePath.join(root, "scripts/lib/cached-tests.ts")).href)}; export default {run:{tasks:cachedTestTasks(process.env.T3_CACHED_TESTS_FILE, import.meta.dirname)},test:{include:(await cachedTestInclude()) ?? ["**/*.test.ts"]}};`,
+        `import {cachedTestInclude, cachedTestTasks} from ${JSON.stringify(NodeURL.pathToFileURL(NodePath.join(root, "scripts/lib/cached-tests.ts")).href)}; export default {run:{tasks:cachedTestTasks(process.env.T3_CACHED_TESTS_FILE, import.meta.dirname)},test:{include:(await cachedTestInclude()) ?? ["**/*.test.ts"],reporters:["default",[${JSON.stringify(reporter)},{}]]}};`,
       );
       await NodeFSP.writeFile(
         NodePath.join(directory, "a.test.ts"),
@@ -63,13 +80,26 @@ describe("cachedTestTasks", () => {
       );
       await NodeFSP.writeFile(
         NodePath.join(directory, "b.test.ts"),
-        'import {test,expect} from "vite-plus/test"; test("independent",()=>expect(1).toBe(1));',
+        `import {test,expect} from "vite-plus/test"; test("independent",()=>{console.log(${JSON.stringify(marker.split("-"))}.join("-"));expect(1).toBe(1)});`,
       );
       await NodeFSP.writeFile(NodePath.join(directory, "fixture.txt"), "hello");
       await NodeFSP.mkdir(NodePath.join(directory, "other"));
       expect(await run()).toBe(0);
+      const written = await results();
+      expect(written).toHaveLength(2);
+      for (const [file, title] of [
+        ["a.test.ts", "fixture"],
+        ["b.test.ts", "independent"],
+      ] as const) {
+        const path = await reportedPath(file);
+        const report = written.find((xml) => xml.includes(`<testsuite name="${path}"`));
+        expect(report).toContain(`<testcase classname="${path}" name="${title}"`);
+      }
+      expect(written.join()).not.toContain(marker);
+      await clearResults();
       expect(await run()).toBe(0);
       expect(await summary()).toBe(2);
+      expect(await results()).toEqual([]);
       await NodeFSP.writeFile(NodePath.join(directory, "other/unrelated.ts"), "export {};");
       expect(await run()).toBe(0);
       expect(await summary()).toBe(2);
@@ -81,7 +111,13 @@ describe("cachedTestTasks", () => {
       expect(await run()).toBe(0);
       expect(await summary()).toBe(1);
       await NodeFSP.writeFile(NodePath.join(directory, "fixture.txt"), "broken");
+      await clearResults();
       expect(await run()).toBe(1);
+      const failed = await results();
+      expect(failed).toHaveLength(1);
+      expect(failed[0]).toContain(`classname="${await reportedPath("a.test.ts")}" name="fixture"`);
+      expect(failed[0]).toMatch(/<failure message="expected &apos;broken&apos; to match/);
+      expect(failed.join()).not.toContain(marker);
       expect(await run()).toBe(1);
       expect(await summary()).toBe(1);
       await NodeFSP.writeFile(NodePath.join(directory, "fixture.txt"), "hello again");

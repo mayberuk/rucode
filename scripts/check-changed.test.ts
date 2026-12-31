@@ -82,6 +82,94 @@ describe("check:changed", () => {
       }),
   );
 
+  it("assigns every package test to exactly one CI group in a full run", () => {
+    const packages = readWorkspace();
+    const { outputs } = decide(null, packages, true);
+    const groups = JSON.parse(outputs.test_group_packages) as Record<string, string[]>;
+
+    expect(JSON.parse(outputs.test_groups)).toEqual(["mobile", "packages", "integrations"]);
+    expect(Object.keys(groups).sort()).toEqual(["integrations", "mobile", "packages"]);
+    expect(groups.mobile).toEqual(["@t3tools/mobile"]);
+    expect(groups.packages!.toSorted()).toEqual([
+      "@t3tools/client-runtime",
+      "@t3tools/contracts",
+      "@t3tools/desktop",
+      "@t3tools/evals",
+      "@t3tools/marketing",
+      "@t3tools/mobile-nitro",
+      "@t3tools/oxlint-plugin-t3code",
+      "@t3tools/scripts",
+      "@t3tools/shared",
+      "@t3tools/ssh",
+      "@t3tools/tailscale",
+      "@t3tools/task-cache",
+      "effect-acp",
+      "effect-codex-app-server",
+      "t3code-relay",
+    ]);
+    expect(groups.integrations!.toSorted()).toEqual([
+      "@t3tools/issue-tracker-jira",
+      "@t3tools/issue-tracker-linear",
+      "@t3tools/issue-tracker-notes",
+      "@t3tools/provider-acp",
+      "@t3tools/provider-acp-registry",
+      "@t3tools/provider-core",
+      "@t3tools/provider-cursor",
+      "@t3tools/provider-fx",
+      "@t3tools/provider-kiro",
+      "@t3tools/provider-muse",
+      "@t3tools/provider-opencode",
+      "@t3tools/provider-pi",
+      "@t3tools/provider-testing",
+      "@t3tools/secret-provider-core",
+      "@t3tools/secret-provider-onepassword",
+      "@t3tools/source-control-azure-devops",
+      "@t3tools/source-control-bitbucket",
+      "@t3tools/source-control-core",
+      "@t3tools/source-control-cursor-origin",
+      "@t3tools/source-control-forgejo",
+      "@t3tools/source-control-gitcafe",
+      "@t3tools/source-control-github",
+      "@t3tools/source-control-gitlab",
+      "@t3tools/source-control-tanstack-source",
+    ]);
+    expect(Object.values(groups).flat().sort()).toEqual(
+      packages
+        .filter(
+          ({ hasTest, name }) =>
+            hasTest && !["t3", "@t3tools/web", "@t3tools/monorepo"].includes(name),
+        )
+        .map(({ name }) => name)
+        .sort(),
+    );
+  });
+
+  it.each([
+    {
+      path: "packages/provider-example/src/index.ts",
+      enabled: ["integrations"],
+      groups: { mobile: [], packages: [], integrations: ["custom-integration"] },
+    },
+    {
+      path: "docs/user/ci.md",
+      enabled: [],
+      groups: { mobile: [], packages: [], integrations: [] },
+    },
+  ])("lists only affected package tests for $path", ({ path, enabled, groups }) => {
+    const { outputs } = decide(
+      [path],
+      [
+        { name: "custom-integration", dir: "packages/provider-example", hasTest: true, deps: [] },
+        { name: "@t3tools/provider-named", dir: "packages/shared", hasTest: true, deps: [] },
+        { name: "@t3tools/mobile", dir: "apps/mobile", hasTest: true, deps: [] },
+      ],
+      false,
+    );
+
+    expect(JSON.parse(outputs.test_groups)).toEqual(enabled);
+    expect(JSON.parse(outputs.test_group_packages)).toEqual(groups);
+  });
+
   it("opens the built desktop app only for startup, settlement, and sidebar changes", () => {
     const packages = readWorkspace();
     const launches = (file: string) => decide([file], packages, false).outputs.desktop_launch;
