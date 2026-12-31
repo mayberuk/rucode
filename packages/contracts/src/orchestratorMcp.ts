@@ -43,6 +43,7 @@ import { LastThreadTitleRegeneration, ThreadTitleRegeneration } from "./threadTi
 import {
   ThreadGroup,
   ThreadHandoffAccount,
+  ThreadNewsTransfer,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2DelegatedFrom,
@@ -1013,6 +1014,7 @@ export type OrchestratorMcpImportedMessage = typeof OrchestratorMcpImportedMessa
 export const MAX_HANDOFF_SUBAGENT_BRANCHES = 500;
 
 export const OrchestratorMcpThreadImportInput = Schema.Struct({
+  news: Schema.optional(ThreadNewsTransfer),
   account: Schema.optionalKey(ThreadHandoffAccount),
   group: Schema.optional(ThreadGroup),
   /** Where the conversation comes from; with `handoffId`, this names the import. */

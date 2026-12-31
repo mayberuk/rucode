@@ -44,6 +44,7 @@ import * as Ref from "effect/Ref";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as AccountPoolStore from "../src/accounts/pools/AccountPoolStore.ts";
 import * as PoolConversionRun from "../src/accounts/pools/poolConversionRun.ts";
@@ -66,6 +67,7 @@ import * as ProjectionStore from "../src/orchestration-v2/ProjectionStore.ts";
 import * as ProjectStore from "../src/orchestration-v2/ProjectStore.ts";
 import * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../src/orchestration-v2/ThreadManagementService.ts";
+import type { addNews } from "../src/orchestration-v2/ThreadNewsStore.ts";
 import * as HandoffGit from "../src/peer/handoff/HandoffGit.ts";
 import * as HandoffImport from "../src/peer/handoff/HandoffImport.ts";
 import * as ThreadHandoff from "../src/peer/handoff/ThreadHandoff.ts";
@@ -86,6 +88,38 @@ import * as TaskFolders from "../src/workspace/TaskFolders.ts";
 import { type CapturedTurn, makeCapturingCodexAdapter } from "./CapturingCodexAdapter.ts";
 import * as McpToolkitSupport from "./McpToolkitSupport.ts";
 import * as ProviderReplayHarness from "./ProviderReplayHarness.ts";
+
+export const movedNews = (waiting: boolean): NonNullable<Parameters<typeof addNews>[3]> => {
+  const at = "2026-10-02T12:06:00Z";
+  const subject = "example.org/acme/app#7";
+  return {
+    waiting: waiting
+      ? [
+          {
+            item: {
+              subject,
+              happeningKey: "comment-7",
+              sentence: "reviewer commented",
+              link: "https://example.org/acme/app/pull/7",
+              happenedAt: at,
+              detail: {
+                number: 7,
+                kind: "remarks",
+                outcome: "updated",
+                summary: "new comments",
+                startedAt: at,
+                headSha: null,
+              },
+            },
+            tries: 1,
+            nextTry: 0,
+            uncertain: true,
+          },
+        ]
+      : [],
+    told: [{ subject, happeningKey: "comment-1", finishedAt: 100 }],
+  };
+};
 
 export interface EnvironmentOptions {
   readonly book?: AccountPoolBook;
@@ -415,6 +449,10 @@ export function makeThreadHandoffHarness() {
                   acceptedCrossings: [],
                 },
               });
+              if (firstFailure.message.includes('"news"')) {
+                expect(input).toHaveProperty("news");
+                if (firstFailure.message.includes('"group"')) expect(input).toHaveProperty("group");
+              }
               const failure = firstFailure;
               firstFailure = undefined;
               return Effect.fail(failure);
@@ -734,6 +772,7 @@ export function makeThreadHandoffHarness() {
         ...served,
         initiativesDir,
         sink: Context.get(core, EventSink.EventSinkV2),
+        sql: Context.get(core, SqlClient.SqlClient),
         orchestrator: Context.get(core, Orchestrator.OrchestratorV2),
         threads: Context.get(core, ThreadManagement.ThreadManagementService),
         settings: Context.get(core, ServerSettings.ServerSettingsService),

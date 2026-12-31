@@ -1,8 +1,7 @@
 import {
   CommandId,
   isOrchestrationV2WorkActive,
-  MessageId,
-  type OrchestrationV2Notification,
+  type ThreadNewsItem,
   type PullRequestComment,
   type PullRequestDetail,
   type PullRequestRef,
@@ -24,6 +23,7 @@ import {
 } from "../sourceControl/threadPullRequests.ts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -47,17 +47,17 @@ import {
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as ThreadNews from "./ThreadNews.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
 import {
-  combinePullRequestWatchWakes,
   evaluatePullRequestWatch,
   PUSH_GRACE_MS,
   PULL_REQUEST_WATCH_NO_CHECKS_MS,
   PULL_REQUEST_WATCH_QUIET_CHECKS_MS,
   pullRequestWatchEndMessage,
-  pullRequestWatchMessage,
+  pullRequestWatchNews,
 } from "./pullRequestWatch.ts";
 
 /**
@@ -152,19 +152,13 @@ interface ReadPlan {
   readonly activity: boolean;
 }
 
-interface Wake {
-  readonly text: string;
-  readonly notification: OrchestrationV2Notification;
-  readonly includesRemarks?: boolean;
-}
-
 /** A wake a pass holds back so each thread gets one for everything the pass found. */
 interface HeldWake {
   readonly groupKey: string;
   readonly target: WatchTarget;
   readonly next: ThreadPullRequestWatch | null;
   readonly endedWatch?: ThreadPullRequestWatch;
-  readonly wake: Wake;
+  readonly news: readonly ThreadNewsItem[];
   readonly reason?: WatchEndReason;
 }
 
@@ -214,7 +208,7 @@ const snapshotFingerprint = ({ link }: WatchTarget) => {
 
 const checksFingerprint = (checks: PullRequestDetail["checks"]) =>
   checks
-    .map(({ name, status, required }) => JSON.stringify([name, status, required]))
+    .map(({ name, status, required, url }) => JSON.stringify([name, status, required, url]))
     .sort()
     .join("\n");
 
@@ -270,6 +264,12 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
   return (
     left.startedAt === right.startedAt &&
     left.headSha === right.headSha &&
+    left.checksRound === right.checksRound &&
+    left.quietRound === right.quietRound &&
+    left.approvalRounds?.next === right.approvalRounds?.next &&
+    left.conflictRound === right.conflictRound &&
+    left.rebaseRound === right.rebaseRound &&
+    left.failedRuns?.join("\n") === right.failedRuns?.join("\n") &&
     left.failedChecks.join("\n") === right.failedChecks.join("\n") &&
     left.passed === right.passed &&
     left.passedChecks.join("\n") === right.passedChecks.join("\n") &&
@@ -321,6 +321,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   pullRequests: PullRequestWatchSource["Service"],
 ) {
   const engine = yield* Orchestrator.OrchestratorV2;
+  const delivery = yield* ThreadNews.make;
   const projections = yield* ProjectionStore.ProjectionStoreV2;
   const random = yield* SecureRandom.SecureRandom;
   const bootedAt = yield* Clock.currentTimeMillis;
@@ -372,7 +373,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const ended = (target: WatchTarget, reason: WatchEndReason) =>
     Effect.suspend(() => reportEnd(lifeKey(target), lifeOf(target), reason));
 
-  const readFailures = new Map<string, number>();
+  const readFailures = new Map<string, { count: number; temporary: boolean; retryAt: number }>();
   /** The last sweep's groups, whose pull requests get host change feeds. */
   let currentGroups: ReadonlyArray<WatchGroup> = [];
   // A pass reads watches and records new ones, so passes must not overlap.
@@ -414,7 +415,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const record = Effect.fn("PullRequestWatchReactor.record")(function* (
     target: WatchTarget,
     next: ThreadPullRequestWatch | null,
-    wake?: Wake,
+    news?: readonly ThreadNewsItem[],
     endedWatch?: ThreadPullRequestWatch,
   ) {
     const uuid = yield* random.uuidV4();
@@ -427,9 +428,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       watch: next,
       ...checksBeforeOf(target),
       ...(endedWatch === undefined ? {} : { endedWatch }),
-      ...(wake === undefined
-        ? {}
-        : { wake: { ...wake, messageId: MessageId.make(`message:pr-watch:${uuid}`) } }),
+      ...(news && { news }),
     });
   });
 
@@ -440,19 +439,28 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       error?._tag === "PullRequestUnavailableError" && error.reason !== "provider-unsupported"
         ? error.message
         : null;
-    return record(target, null, {
-      text:
-        unusable === null
-          ? `RuCode stopped watching pull request #${target.link.number} (${target.link.url}) because it failed to read it from the host ${READ_FAILURE_LIMIT} times in a row. Check it yourself, and call watch_pull_request only if it is still open.`
-          : `RuCode stopped watching pull request #${target.link.number} (${target.link.url}) because the RuCode server cannot use the host: ${unusable} Fix that on the server, then call watch_pull_request only if it is still open.`,
-      notification: {
-        source: { kind: "monitor" },
-        outcome: "failed",
-        summary: `#${target.link.number}: stopped watching, ${unusable === null ? "could not read it" : "host not set up on the server"}`,
-      },
-    }).pipe(
+    return Clock.currentTimeMillis.pipe(
+      Effect.flatMap((now) =>
+        record(target, null, [
+          {
+            subject: threadPullRequestKeyOf(target.link),
+            happeningKey: JSON.stringify(["unreadable", target.watch.startedAt]),
+            link: target.link.url,
+            happenedAt: DateTime.formatIso(DateTime.makeUnsafe(now)),
+            sentence: `RuCode stopped watching pull request #${target.link.number} (${target.link.url}) because ${unusable === null ? "the host could not be read" : "the host is not set up"}. Check it before watching it again.`,
+            detail: {
+              kind: "unreadable",
+              outcome: "failed",
+              summary: "stopped watching, could not read it",
+              number: target.link.number,
+              headSha: null,
+              startedAt: target.watch.startedAt,
+              ended: true,
+            },
+          },
+        ]),
+      ),
       Effect.tap(() => woke(target)),
-      Effect.catch(() => record(target, null)),
       Effect.tap(() => ended(target, "unreadable")),
     );
   };
@@ -546,7 +554,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const hold = (wake: HeldWake) => Effect.sync(() => void held.push(wake));
 
   const sendOne = (item: HeldWake) =>
-    record(item.target, item.next, item.wake, item.endedWatch).pipe(
+    record(item.target, item.next, item.news, item.endedWatch).pipe(
       Effect.tap(() => woke(item.target)),
       Effect.tap(() => (item.reason === undefined ? Effect.void : ended(item.target, item.reason))),
       Effect.catchCause((cause) => {
@@ -578,18 +586,8 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         watch: item.next,
         ...checksBeforeOf(item.target),
         ...(item.endedWatch === undefined ? {} : { endedWatch: item.endedWatch }),
-        ...(item.wake.includesRemarks === true ? { includesRemarks: true } : {}),
       })),
-      wake: {
-        ...combinePullRequestWatchWakes([first.wake, ...rest.map((item) => item.wake)]),
-        ...(first.wake.includesRemarks === true ? { includesRemarks: true } : {}),
-        sections: items.map(({ wake }) => ({
-          text: wake.text,
-          outcome: wake.notification.outcome,
-          summary: wake.notification.summary,
-        })),
-        messageId: MessageId.make(`message:pr-watch:${uuid}`),
-      },
+      news: items.flatMap((item) => item.news),
     });
     yield* Effect.forEach(
       items,
@@ -631,6 +629,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       readonly mergedAt?: string | null | undefined;
       readonly closedAt?: string | null | undefined;
     },
+    comments: readonly ThreadNewsItem[] = [],
   ) => {
     const reason = detail.state === "merged" ? "merged" : "closed";
     const endedAt = detail.state === "merged" ? detail.mergedAt : detail.closedAt;
@@ -641,17 +640,42 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       Date.parse(endedAt) < Date.parse(target.watch.startedAt);
     return endedByAgent(target) || endedBeforeFirstRead
       ? record(target, null).pipe(Effect.tap(() => ended(target, reason)))
-      : hold({
-          groupKey,
-          target,
-          next: null,
-          wake: pullRequestWatchEndMessage({
-            number: target.link.number,
-            url: target.link.url,
-            detail,
-          }),
-          reason,
-        });
+      : Clock.currentTimeMillis.pipe(
+          Effect.flatMap((now) =>
+            hold({
+              groupKey,
+              target,
+              next: null,
+              news: [
+                ...comments,
+                {
+                  subject: threadPullRequestKeyOf(target.link),
+                  happeningKey: JSON.stringify([
+                    reason,
+                    detail.mergeCommitSha ?? endedAt ?? target.watch.headSha,
+                  ]),
+                  sentence: pullRequestWatchEndMessage({
+                    number: target.link.number,
+                    url: target.link.url,
+                    detail,
+                  }).text,
+                  link: target.link.url,
+                  happenedAt: endedAt ?? DateTime.formatIso(DateTime.makeUnsafe(now)),
+                  detail: {
+                    kind: reason,
+                    number: target.link.number,
+                    startedAt: target.watch.startedAt,
+                    headSha: null,
+                    ended: true,
+                    outcome: reason === "merged" ? "completed" : "updated",
+                    summary: `${reason}, stopped watching`,
+                  },
+                },
+              ],
+              reason,
+            }),
+          ),
+        );
   };
 
   // A merged snapshot still gets one read, so the wake can name the merge commit.
@@ -714,8 +738,14 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const readGroup = Effect.fn("PullRequestWatchReactor.readGroup")(function* (
     group: WatchGroup,
     fingerprint: ProviderChangeRequestWatchFingerprint | null,
+    triggered = false,
   ) {
     const now = yield* Clock.currentTimeMillis;
+    const previousFailure = readFailures.get(group.key);
+    if (!triggered && (previousFailure?.retryAt ?? 0) > now) {
+      yield* endMergedSnapshots(group);
+      return;
+    }
     const last = lastReads.get(group.key);
     const plan = planRead(group, last, fingerprint, now);
     if (!plan.detail) return;
@@ -753,12 +783,17 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       const reason = providerFailureReason(detailRead.cause);
       if (reason === "rate-limited") return;
       // Transport and host failures can outlast the failure limit; keep the watch for recovery.
-      if (reason === "failed") {
-        readFailures.delete(group.key);
+      const temporary = reason === "failed";
+      const failures = 1 + (previousFailure?.temporary === temporary ? previousFailure.count : 0);
+      if (temporary) {
+        readFailures.set(group.key, {
+          count: failures,
+          temporary,
+          retryAt: failures >= READ_FAILURE_LIMIT ? now + 30 * 60_000 : 0,
+        });
         return yield* Effect.failCause(detailRead.cause);
       }
-      const failures = (readFailures.get(group.key) ?? 0) + 1;
-      readFailures.set(group.key, failures);
+      readFailures.set(group.key, { count: failures, temporary, retryAt: 0 });
       if (
         failures >= READ_FAILURE_LIMIT &&
         (yield* eachTarget(unended, (target) => giveUp(target, detailRead.cause)))
@@ -781,10 +816,6 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
           ? { pushedAt: now, longestQuietMs: Math.max(life.longestQuietMs, now - life.pushedAt) }
           : {}),
       });
-    }
-    if (detail.state !== "open") {
-      lastReads.delete(group.key);
-      return yield* eachTarget(group, (target) => finished(group.key, target, detail));
     }
 
     // A failed comments read leaves remarks incomplete, so the next pass reads them again;
@@ -870,6 +901,23 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         }
       }
     }
+    if (detail.state !== "open") {
+      lastReads.delete(group.key);
+      return yield* eachTarget(group, (target) => {
+        const report = evaluatePullRequestWatch(target.watch, detail, remarks, now);
+        const comments = pullRequestWatchNews(
+          target.link,
+          {
+            ...report,
+            exhausted: false,
+            changes: report.changes.filter((change) => change.kind === "remarks"),
+          },
+          detail,
+          DateTime.formatIso(DateTime.makeUnsafe(now)),
+        );
+        return finished(group.key, target, detail, comments);
+      });
+    }
     // A fresh host read can still show the commit before the push. Leave those watches
     // unread so the next pass also fetches any remarks they missed.
     const targets = group.targets.filter(
@@ -907,16 +955,12 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     yield* eachTarget({ ...group, targets }, (target) => {
       const report = evaluatePullRequestWatch(target.watch, detail, remarks, now);
       if (report.changes.length > 0) {
-        const wake = {
-          ...pullRequestWatchMessage({
-            number: target.link.number,
-            url: target.link.url,
-            baseBranch: detail.baseBranch,
-            headSha: report.next.headSha,
-            report,
-          }),
-          includesRemarks: report.changes.some((change) => change.kind === "remarks"),
-        };
+        const news = pullRequestWatchNews(
+          target.link,
+          report,
+          detail,
+          DateTime.formatIso(DateTime.makeUnsafe(now)),
+        );
         // An ending watch keeps what this pass saw, so watching again starts from it.
         return hold(
           report.exhausted
@@ -925,10 +969,10 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
                 target,
                 next: null,
                 endedWatch: report.next,
-                wake,
+                news,
                 reason: "comment-limit",
               }
-            : { groupKey: group.key, target, next: report.next, wake },
+            : { groupKey: group.key, target, next: report.next, news },
         );
       }
       return watchesEqual(report.next, target.watch) ? Effect.void : record(target, report.next);
@@ -966,7 +1010,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       Effect.provideService(VcsProcess.BackgroundGitWork, true),
     );
   const runPass = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    passes.withPermit(inBackgroundVcs(effect));
+    passes.withPermit(inBackgroundVcs(effect)).pipe(Effect.tap(() => delivery.drain()));
 
   // Each trigger names its own span.
   const pass = Effect.fnUntraced(function* (trigger: "sweep" | "checks" | { pullRequest: string }) {
@@ -994,6 +1038,9 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         { discard: true },
       );
     }
+    const stopped = yield* delivery.stopped([
+      ...new Set(targets.map((target) => target.thread.id)),
+    ]);
     const byPullRequest = new Map<string, Array<WatchTarget>>();
     const ending: Array<readonly [WatchTarget, WatchEndReason]> = [];
     for (const target of targets) {
@@ -1010,7 +1057,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
         continue;
       }
       // The watch must survive a failed handoff, but it cannot wake the source during the move.
-      if (target.thread.handoff?.state === "departing") continue;
+      if (target.thread.handoff?.state === "departing" || stopped.has(target.thread.id)) continue;
       byPullRequest.set(key, [...(byPullRequest.get(key) ?? []), target]);
     }
     const groups = [...byPullRequest].map(([key, members]): WatchGroup => ({
@@ -1079,7 +1126,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
             fingerprint === "paused"
               ? endMergedSnapshots(group).pipe(Effect.asVoid)
               : reads.withPermit(
-                  readGroup(group, fingerprint).pipe(
+                  readGroup(group, fingerprint, typeof trigger === "object").pipe(
                     Effect.catchCause(
                       logFailure("pull request watch check failed", { pullRequest: group.key }),
                     ),
@@ -1131,6 +1178,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
   const start: PullRequestWatchReactor["Service"]["start"] = Effect.fn(
     "PullRequestWatchReactor.start",
   )(function* () {
+    yield* delivery.start();
     // Reading a thread's watches as its agent's merge or close ends lets them end at once.
     const agentReads = yield* FiberMap.make<string>();
     const finished = new Set<string>();

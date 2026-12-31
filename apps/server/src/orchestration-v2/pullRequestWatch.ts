@@ -1,4 +1,3 @@
-import { graphemePrefix } from "@t3tools/shared/graphemes";
 import type {
   OrchestrationV2Notification,
   OrchestrationV2ThreadProjection,
@@ -6,9 +5,12 @@ import type {
   PullRequestComment,
   PullRequestDetail,
   ThreadPullRequestWatch,
+  ThreadPullRequestLink,
+  ThreadNewsItem,
 } from "@t3tools/contracts";
 import {
   threadPullRequestKeysEqual,
+  threadPullRequestKeyOf,
   threadPullRequestsOf,
 } from "../sourceControl/threadPullRequests.ts";
 import * as DateTime from "effect/DateTime";
@@ -26,7 +28,6 @@ export const PUSH_GRACE_MS = 30_000;
 const LISTED_ITEMS = 10;
 /** The finished wake is the only one to name held failures, so it lists far more of them. */
 const LISTED_FAILURES = 100;
-const SNIPPET_LENGTH = 200;
 
 export type PullRequestWatchChange =
   | {
@@ -58,6 +59,8 @@ export interface PullRequestWatchReport {
   readonly next: ThreadPullRequestWatch;
   readonly exhausted: boolean;
 }
+
+const checkIdentity = (check: PullRequestCheck) => check.url ?? check.name;
 
 const isFailedCheck = (check: PullRequestCheck) =>
   check.status === "failure" || check.status === "cancelled";
@@ -154,7 +157,20 @@ export function evaluatePullRequestWatch(
   const checks = detail.checks.filter((check) => check.placeholder !== true);
   const failed = checks.filter(isFailedCheck);
   const failedBefore = failedChecks;
-  const newlyFailed = failed.filter((check) => !failedBefore.includes(check.name));
+  let failedRuns = headMoved ? [] : watch.failedRuns;
+  const newlyFailed = failed.filter((check) =>
+    failedRuns === undefined
+      ? !failedBefore.includes(check.name)
+      : !failedRuns.includes(checkIdentity(check)),
+  );
+  const checksRound =
+    (watch.checksRound ?? 0) +
+    Number(
+      !headMoved &&
+        checks.length > 0 &&
+        !unread &&
+        failedBefore.some((name) => !failed.some((check) => check.name === name)),
+    );
   let toldFailed = false;
   if (checks.length > 0) {
     // A run awaiting approval waits on a person, like a review, so only running checks count.
@@ -183,6 +199,7 @@ export function evaluatePullRequestWatch(
       }
     }
     failedChecks = failed.map((check) => check.name);
+    failedRuns = failed.map(checkIdentity);
 
     // Even the first read can find blocked CI. Runs on one head can appear in separate reads.
     const awaitingNow = new Set<string>();
@@ -410,6 +427,17 @@ export function evaluatePullRequestWatch(
   const mergeQueueRemovalId = removal?.id ?? watch.mergeQueueRemovalId ?? null;
 
   const commentsOnly = changes.length > 0 && changes.every((change) => change.kind === "remarks");
+  const previousApprovals = watch.approvalRounds;
+  const nextRound =
+    (previousApprovals?.next ?? 0) +
+    Number(watch.awaitingApproval?.some((key) => !awaitingApproval.includes(key)) ?? false);
+  const approvalRounds = {
+    next: nextRound,
+    active: awaitingApproval.map((key) => ({
+      key,
+      round: previousApprovals?.active.find((entry) => entry.key === key)?.round ?? nextRound,
+    })),
+  };
   const progress = headMoved || (changes.length > 0 && !commentsOnly);
   const wakes = (progress ? 0 : watch.wakes) + (commentsOnly ? 1 : 0);
   return {
@@ -418,6 +446,14 @@ export function evaluatePullRequestWatch(
       startedAt: watch.startedAt,
       headSha,
       failedChecks,
+      ...(failedRuns !== undefined && { failedRuns }),
+      checksRound,
+      quietRound:
+        (watch.quietRound ?? 0) +
+        Number(quietChecks !== undefined && quietChecks.since !== watch.quietChecks?.since),
+      approvalRounds,
+      conflictRound: (watch.conflictRound ?? 0) + Number(toldConflict && !conflicting),
+      rebaseRound: (watch.rebaseRound ?? 0) + Number(toldRebase && rebaseRequired === false),
       passed,
       passedChecks,
       owedChecks,
@@ -441,91 +477,6 @@ export function evaluatePullRequestWatch(
     },
     exhausted: commentsOnly && wakes >= PULL_REQUEST_WATCH_WAKE_LIMIT,
   };
-}
-
-// GitHub renders these, so in a remark's prose they are presentation, not what the reviewer said.
-// Lowercase only: `Promise<T>` is a type argument.
-const TAG_NAMES =
-  "a|abbr|b|blockquote|br|caption|cite|code|dd|del|details|div|dl|dt|em|h[1-6]|hr|i|img|ins|kbd|li|mark|ol|p|picture|pre|q|s|samp|small|source|span|strike|strong|sub|summary|sup|table|tbody|td|tfoot|th|thead|tr|tt|ul|var";
-// A code span comes first so its tags stay literal; it cannot cross a blank line. A tag stops at
-// the next `<`, which keeps unclosed openers from rescanning the rest of the body.
-const PROSE_MARKUP = new RegExp(
-  "(?<!`)(?<ticks>`+)(?!`)(?:(?!\\n[ \\t\\r]*\\n)[\\s\\S])*?(?<!`)\\k<ticks>(?!`)" +
-    `|<(?<closing>/?)(?<name>${TAG_NAMES})(?=[\\s/>])(?:[^<>"']|"[^"]*"|'[^']*')*>`,
-  "g",
-);
-
-function withoutTags(prose: string): string {
-  // An opener glued to an identifier is a type argument (`Vec<code>`); it and its closer stay.
-  const kept = new Map<string, number>();
-  let text = "";
-  let from = 0;
-  for (const match of prose.matchAll(PROSE_MARKUP)) {
-    const name = match.groups?.name;
-    if (name === undefined) continue;
-    const held = kept.get(name) ?? 0;
-    if (match.groups?.closing === "/") {
-      if (held > 0) {
-        kept.set(name, held - 1);
-        continue;
-      }
-    } else if (/\w/.test(prose.charAt(match.index - 1))) {
-      kept.set(name, held + 1);
-      continue;
-    }
-    text += `${prose.slice(from, match.index)} `;
-    from = match.index + match[0].length;
-  }
-  return text + prose.slice(from);
-}
-
-// Drops HTML tags from Markdown prose. Fenced and indented code blocks pass through untouched.
-function withoutMarkup(body: string): string {
-  const parts: Array<string> = [];
-  let prose: Array<string> = [];
-  let fence: string | undefined;
-  let afterText = false;
-  const code = (line: string) => {
-    if (prose.length > 0) parts.push(withoutTags(prose.join("\n")));
-    prose = [];
-    parts.push(line);
-    afterText = false;
-  };
-  for (const line of body.split("\n")) {
-    if (fence !== undefined) {
-      const closer = /^ {0,3}(`{3,}|~{3,})[ \t]*\r?$/.exec(line)?.[1];
-      if (
-        closer !== undefined &&
-        closer.charAt(0) === fence.charAt(0) &&
-        closer.length >= fence.length
-      ) {
-        fence = undefined;
-      }
-      code(line);
-      continue;
-    }
-    const opener = /^ {0,3}(`{3,}|~{3,})([\s\S]*)$/.exec(line);
-    if (opener?.[1] !== undefined && !(opener[1].startsWith("`") && opener[2]?.includes("`"))) {
-      fence = opener[1];
-      code(line);
-    } else if (!afterText && /^(?: {4}| {0,3}\t)\s*\S/.test(line)) {
-      // Indented code needs a blank line before it; after text the indent is a continuation.
-      code(line);
-    } else {
-      prose.push(line);
-      afterText = line.trim() !== "";
-    }
-  }
-  if (prose.length > 0) parts.push(withoutTags(prose.join("\n")));
-  return parts.join("\n");
-}
-
-function snippet(body: string): string {
-  const text = withoutMarkup(body.replaceAll(/<!--[\s\S]*?-->/g, " "))
-    .replaceAll(/\s+/g, " ")
-    .trim();
-  if (text.length <= SNIPPET_LENGTH) return text;
-  return `${graphemePrefix(text, SNIPPET_LENGTH - 3)}...`;
 }
 
 function listed<T>(
@@ -587,16 +538,16 @@ function changeLines(
       return [
         `- ${change.remarks.length} new ${change.remarks.length === 1 ? "comment" : "comments"}:`,
         ...listed(change.remarks, (remark) => {
-          const where = remark.path === null ? "" : ` on ${remark.path}`;
-          const body = snippet(remark.body);
-          const verdict = remark.reviewState ?? "reviewed";
-          const said =
-            body.length > 0
-              ? `"${body}"`
-              : remark.approvalConfirmed === false
-                ? `${verdict} (not confirmed as current)`
-                : verdict;
-          return `  - ${remark.author?.login ?? "someone"}${where}: ${said}${remark.url ? ` ${remark.url}` : ""}`;
+          const verdict = remark.reviewState?.toUpperCase();
+          const action =
+            verdict === "APPROVED"
+              ? remark.approvalConfirmed === false
+                ? "reviewed (approval not confirmed)"
+                : "approved"
+              : verdict === "CHANGES_REQUESTED"
+                ? "requested changes"
+                : "commented";
+          return `  - ${remark.author?.login ?? "someone"} ${action}${remark.url ? ` ${remark.url}` : ""}`;
         }),
       ];
     case "no-checks":
@@ -613,9 +564,7 @@ function changeLines(
     case "conflicting":
       return [`- The branch now conflicts with ${context.baseBranch}.`];
     case "merge-queue-removed":
-      return [
-        `- It was removed from the merge queue without merging${change.reason === null ? "" : `: ${change.reason}`}.`,
-      ];
+      return ["- It was removed from the merge queue without merging."];
   }
 }
 
@@ -696,6 +645,114 @@ export function pullRequestWatchEndMessage(input: {
   };
 }
 
+export function pullRequestWatchNews(
+  link: ThreadPullRequestLink,
+  report: PullRequestWatchReport,
+  detail: Pick<PullRequestDetail, "baseBranch" | "checks">,
+  readAt: string,
+): ThreadNewsItem[] {
+  const { next, exhausted } = report;
+  const { headSha, startedAt } = next;
+  const rows: ThreadNewsItem[] = [];
+  const add = (
+    change: PullRequestWatchChange,
+    identity: unknown,
+    check?: string,
+    round?: number,
+  ) => {
+    const { kind } = change;
+    const remark = kind === "remarks" ? change.remarks[0] : undefined;
+    const lines = changeLines(change, {
+      baseBranch: detail.baseBranch,
+      commit: headSha === null ? "" : ` on ${headSha.slice(0, 7)}`,
+    });
+    rows.push({
+      subject: threadPullRequestKeyOf(link),
+      happeningKey: JSON.stringify([
+        kind,
+        remark || kind === "merge-queue-removed" ? null : headSha,
+        identity,
+        ...(round === undefined ? [] : [startedAt, round]),
+      ]),
+      sentence: (remark ? lines.slice(1) : lines).join("\n").trim(),
+      link: link.url,
+      happenedAt: remark?.editedAt ?? remark?.createdAt ?? readAt,
+      detail: {
+        kind,
+        headSha,
+        startedAt,
+        number: link.number,
+        summary: SUMMARY[kind],
+        outcome:
+          kind === "checks-passed"
+            ? "completed"
+            : kind === "checks-failed" ||
+                kind === "checks-finished" ||
+                kind === "conflicting" ||
+                kind === "needs-rebase" ||
+                kind === "merge-queue-removed"
+              ? "failed"
+              : "updated",
+        ...(check !== undefined && { check }),
+        ...(round !== undefined && { round }),
+        ...(exhausted && { ended: true }),
+      },
+    });
+  };
+  for (const change of report.changes) {
+    switch (change.kind) {
+      case "remarks":
+        for (const remark of change.remarks)
+          add({ ...change, remarks: [remark] }, [remark.id, remark.editedAt]);
+        break;
+      case "checks-failed":
+        for (const check of change.failed)
+          add(
+            { ...change, failed: [check] },
+            checkIdentity(check),
+            checkIdentity(check),
+            next.checksRound,
+          );
+        break;
+      case "checks-awaiting-approval":
+        for (const check of change.checks) {
+          const key = approvalKey(check);
+          add(
+            { ...change, checks: [check] },
+            key,
+            key,
+            next.approvalRounds?.active.find((entry) => entry.key === key)?.round,
+          );
+        }
+        break;
+      case "conflicting":
+        add(change, null, undefined, next.conflictRound);
+        break;
+      case "needs-rebase":
+        add(change, null, undefined, next.rebaseRound);
+        break;
+      case "merge-queue-removed":
+        add(change, next.mergeQueueRemovalId);
+        break;
+      case "checks-passed":
+        add(
+          change,
+          [change.required, change.count, detail.checks.map(checkIdentity).toSorted()],
+          undefined,
+          next.checksRound,
+        );
+        break;
+      case "checks-stuck":
+        add(change, change.pending.map(checkIdentity).toSorted(), undefined, next.quietRound);
+        break;
+      case "checks-finished":
+      case "no-checks":
+        add(change, detail.checks.map(checkIdentity).toSorted(), undefined, next.checksRound);
+    }
+  }
+  return rows;
+}
+
 function watchText(number: number, url: string, lines: readonly string[], exhausted = false) {
   return [
     `Update on pull request #${number} (${url}), which RuCode is watching for you:`,
@@ -751,46 +808,45 @@ export function extendQueuedApproval(
   }
 }
 
-export function pullRequestWatchMessage(input: {
-  readonly number: number;
-  readonly url: string;
-  readonly baseBranch: string;
-  readonly headSha: string | null;
-  readonly report: PullRequestWatchReport;
-}): { readonly text: string; readonly notification: OrchestrationV2Notification } {
-  const { changes, exhausted } = input.report;
-  const context = {
-    baseBranch: input.baseBranch,
-    commit: input.headSha === null ? "" : ` on ${input.headSha.slice(0, 7)}`,
-  };
-  const only = changes.length === 1 ? changes[0] : undefined;
-  const approvals =
-    only?.kind === "checks-awaiting-approval" ? approvalBatch(only.checks) : undefined;
-  const lines = approvals
-    ? approvalLines(approvals, context.commit)
-    : changes.flatMap((change) => changeLines(change, context));
-  const failed = changes.some(
-    (change) =>
-      change.kind === "checks-failed" ||
-      change.kind === "checks-finished" ||
-      change.kind === "conflicting" ||
-      change.kind === "needs-rebase" ||
-      change.kind === "merge-queue-removed",
-  );
-  const summary = changes.map((change) => SUMMARY[change.kind]);
-  if (exhausted) summary.push("stopped watching");
-  return {
-    text: watchText(input.number, input.url, lines, exhausted),
-    notification: {
-      source: { kind: "monitor", ...(approvals && { approvalBatch: approvals }) },
-      outcome: failed
-        ? "failed"
-        : changes.every((change) => change.kind === "checks-passed")
-          ? "completed"
-          : "updated",
-      summary: `#${input.number}: ${summary.join(", ")}`,
-    },
-  };
+export function pullRequestWatchMessage(items: readonly ThreadNewsItem[], uncertain = false) {
+  const sections: PullRequestWatchWake[] = [];
+  for (const group of Map.groupBy(items, (item) => item.subject).values()) {
+    const first = group[0]!;
+    const ending = group.find((row) => row.detail.ended && row.detail.kind !== "remarks");
+    const remarks = group.filter((row) => row.detail.kind === "remarks");
+    const updates = group.filter((row) => !row.detail.ended && row.detail.kind !== "remarks");
+    const lines = [...new Set(updates.map((row) => row.sentence))];
+    if (remarks.length)
+      lines.push(
+        `- ${remarks.length} new comment${remarks.length === 1 ? "" : "s"}:`,
+        ...remarks.map((row) => `  ${row.sentence}`),
+      );
+    const summary = [...new Set(group.map((row) => row.detail.summary))];
+    const exhausted = remarks.some((row) => row.detail.ended);
+    if (exhausted) summary.push("stopped watching");
+    const at = group
+      .map((row) => row.happenedAt)
+      .toSorted()
+      .at(-1);
+    lines.push(`As of ${at}.`);
+    const text = ending
+      ? [ending.sentence, ...lines].join("\n")
+      : watchText(first.detail.number, first.link, lines, exhausted);
+    sections.push({
+      text,
+      notification: {
+        source: { kind: "monitor" },
+        outcome: group.some((row) => row.detail.outcome === "failed")
+          ? "failed"
+          : group.every((row) => row.detail.outcome === "completed")
+            ? "completed"
+            : "updated",
+        summary: `#${first.detail.number}: ${summary.join(", ")}`,
+      },
+    });
+  }
+  const wake = combinePullRequestWatchWakes([sections[0]!, ...sections.slice(1)]);
+  return uncertain ? { ...wake, text: `You may have had this already.\n\n${wake.text}` } : wake;
 }
 
 /**

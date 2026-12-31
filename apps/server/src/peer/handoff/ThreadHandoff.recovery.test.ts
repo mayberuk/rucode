@@ -3,6 +3,7 @@ import {
   AccountKey,
   CommandId,
   EnvironmentId,
+  EventId,
   MessageId,
   OrchestratorMcpFailure,
   ProjectId,
@@ -19,8 +20,10 @@ import * as Ref from "effect/Ref";
 import type { CapturedTurn } from "../../../testkit/CapturingCodexAdapter.ts";
 import {
   makeThreadHandoffHarness,
+  movedNews,
   type Environment,
 } from "../../../testkit/ThreadHandoffHarness.ts";
+import { addNews } from "../../orchestration-v2/ThreadNewsStore.ts";
 import { descriptorOf } from "../PeerLinks.testkit.ts";
 
 const {
@@ -86,6 +89,62 @@ it.live("finishes the original thread move after disconnecting during packaging"
         ({ thread }) => thread.handoff?.state === "departed",
       );
       expect(after.thread.handoff?.handoffId).toBe(source.thread.handoff?.handoffId);
+    }),
+  ).pipe(Effect.provide(layerTestHost)),
+);
+
+it.live.each([
+  { group: false, waiting: false },
+  { group: true, waiting: false },
+  { group: true, waiting: true },
+])("an older importer refuses news, group $group and pending $waiting", ({ group, waiting }) =>
+  Effect.scoped(
+    Effect.gen(function* () {
+      const { root, laptopRepo, boxRepo } = yield* makeRepos;
+      const captured = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+      const a = yield* makeEnvironment(laptop, {
+        root,
+        repo: laptopRepo,
+        captured,
+        book,
+        lostImportReplies: yield* Ref.make(0),
+        firstImportFailure: new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: `Invalid parameters for tool 't3_thread_import': Unknown argument${group ? 's "group", "news"' : ' "news"'}. Accepted arguments: source.`,
+        }),
+      });
+      const b = yield* makeEnvironment(box, { root, repo: boxRepo, captured, book });
+      yield* link(a, b, "full-access");
+      yield* seedThread(a, laptopRepo);
+      yield* choose(a, { _tag: "automatic" });
+      if (group) {
+        const { thread } = yield* a.orchestrator.getThreadProjection(threadId);
+        yield* a.sink.write({
+          events: [
+            {
+              type: "thread.metadata-updated",
+              id: EventId.make("set-group"),
+              threadId,
+              occurredAt: thread.updatedAt,
+              payload: { ...thread, group: { id: "example", name: "Example" } },
+            },
+          ],
+        });
+      }
+      yield* addNews(a.sql, threadId, [], movedNews(waiting));
+      const start = a.handoff.start({ threadId, environmentId: box.environmentId });
+      if (waiting) {
+        expect((yield* Effect.flip(start)).message).toContain("Update RuCode on the other machine");
+        expect(yield* a.sql`SELECT 1 FROM thread_news WHERE state='waiting'`).toHaveLength(1);
+        expect((yield* b.orchestrator.getShellSnapshot()).threads).toHaveLength(0);
+      } else {
+        const move = yield* start;
+        if (move.state !== "departed") throw new Error("Move did not land");
+        expect(
+          yield* b.sql`SELECT 1 FROM thread_news WHERE thread_id=${move.threadId}`,
+        ).toHaveLength(0);
+        expect((yield* b.orchestrator.getThreadProjection(move.threadId)).thread.group).toBeFalsy();
+      }
     }),
   ).pipe(Effect.provide(layerTestHost)),
 );

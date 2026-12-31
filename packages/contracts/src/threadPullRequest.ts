@@ -90,6 +90,18 @@ export const ThreadPullRequestWatch = Schema.Struct({
   startedAt: IsoDateTime,
   headSha: Schema.NullOr(TrimmedNonEmptyString),
   failedChecks: Schema.Array(TrimmedNonEmptyString),
+  endedWithNews: Schema.optional(Schema.Literal(true)),
+  failedRuns: Schema.optional(Schema.Array(TrimmedNonEmptyString)),
+  checksRound: Schema.optional(NonNegativeInt),
+  quietRound: Schema.optional(NonNegativeInt),
+  approvalRounds: Schema.optional(
+    Schema.Struct({
+      next: NonNegativeInt,
+      active: Schema.Array(Schema.Struct({ key: TrimmedNonEmptyString, round: NonNegativeInt })),
+    }),
+  ),
+  conflictRound: Schema.optional(NonNegativeInt),
+  rebaseRound: Schema.optional(NonNegativeInt),
   passed: Schema.Boolean,
   passedChecks: Schema.Array(TrimmedNonEmptyString).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),

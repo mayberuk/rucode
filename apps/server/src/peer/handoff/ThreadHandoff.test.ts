@@ -20,9 +20,11 @@ import * as Ref from "effect/Ref";
 import type { CapturedTurn } from "../../../testkit/CapturingCodexAdapter.ts";
 import {
   makeThreadHandoffHarness,
+  movedNews,
   type Environment,
   type EnvironmentOptions,
 } from "../../../testkit/ThreadHandoffHarness.ts";
+import { addNews } from "../../orchestration-v2/ThreadNewsStore.ts";
 
 const {
   book,
@@ -78,6 +80,8 @@ it.live.each([
         yield* link(a, b, "full-access");
         yield* seedThread(a, laptopRepo);
 
+        yield* addNews(a.sql, threadId, [], movedNews(true));
+
         // The thread's work on the laptop: an unpushed commit, then uncommitted edits.
         yield* git(laptopRepo, ["checkout", "--quiet", "-b", "fix/login"]);
         yield* fileSystem.writeFileString(
@@ -116,6 +120,14 @@ it.live.each([
         const moved = source.thread.handoff;
         expect(moved?.state).toBe("departed");
         if (moved?.state !== "departed") return;
+
+        const rows =
+          yield* b.sql`SELECT happening_key,state,uncertain FROM thread_news WHERE thread_id=${moved.threadId} ORDER BY happening_key`;
+        expect(rows).toEqual([
+          { happening_key: "comment-1", state: "told", uncertain: 0 },
+          { happening_key: "comment-7", state: "waiting", uncertain: 1 },
+        ]);
+        expect(yield* a.sql`SELECT 1 FROM thread_news WHERE thread_id=${threadId}`).toHaveLength(0);
 
         // On the box: the thread, its history, its first run with that context.
         const there = yield* idle(b.orchestrator, moved.threadId);

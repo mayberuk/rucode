@@ -51,6 +51,7 @@ import {
   type OrchestrationV2Notification,
   OrchestrationV2OpenQuestion,
   type OrchestrationV2ServerCommand,
+  type ThreadNewsItem,
   type ThreadPullRequestLink,
   type ThreadPullRequestWatch,
   type PullRequestWatchUntil,
@@ -141,6 +142,7 @@ import {
   extendQueuedApproval,
   type PullRequestWatchWake,
 } from "./pullRequestWatch.ts";
+import { relevance } from "./ThreadNewsStore.ts";
 import { outputRequestProblem } from "./runOutput.ts";
 import { userFacingDispatchErrorMessage } from "./UserFacingErrors.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
@@ -513,6 +515,11 @@ export class OrchestratorThreadRunActiveError extends Schema.TaggedError<Orchest
     return `Thread ${this.threadId} has an active run. Retry after it ends.`;
   }
 }
+
+export const NewsClaim = Context.Reference<readonly ThreadNewsItem[] | undefined>(
+  "t3/orchestration-v2/Orchestrator/NewsClaim",
+  { defaultValue: () => undefined },
+);
 
 /** Refuse a message the thread would queue, or one written before a turn that ended after this time. */
 export const OnlyIfIdleSince = Context.Reference<DateTime.Utc | undefined>(
@@ -6069,7 +6076,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
           ),
         );
-      const { others = [], wake, ...primary } = command;
+      const { others = [], wake, news: items, ...primary } = command;
+      const reporting = !!wake || !!items?.length;
       const entries = [
         { ...primary, includesRemarks: wake?.includesRemarks },
         ...others.map((other) => ({
@@ -6087,6 +6095,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return { entry, key, link };
       });
       const inactive =
+        thread.deletedAt !== null ||
         thread.archivedAt !== null ||
         thread.settledOverride === "settled" ||
         thread.settledAt !== null ||
@@ -6096,7 +6105,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // An idle thread dispatches immediately, bypassing queued-wake validation.
       const outdated = entries.map(
         ({ entry, link }) =>
-          wake?.notification.source.kind === "monitor" &&
+          reporting &&
           entry.watch !== null &&
           pullRequestSnapshotEndsWatch(link?.snapshot ?? null, entry.startedAt),
       );
@@ -6113,9 +6122,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         entries.some(
           ({ entry, link }) =>
             link?.watch?.startedAt !== entry.startedAt ||
-            (entry.watch !== null && entry.pushedAtBefore !== link.watch.pushedAt),
+            ((entry.watch !== null || items !== undefined) &&
+              entry.pushedAtBefore !== link.watch.pushedAt),
         ) ||
-        (wake && (inactive || raced)) ||
+        (reporting && (inactive || raced)) ||
+        (items !== undefined && outdated.some(Boolean)) ||
+        (items !== undefined &&
+          entries.some(
+            ({ entry, link }) =>
+              entry.checksPendingBefore !== undefined && link?.watch?.checksPending === undefined,
+          )) ||
         // One wake cannot drop the news of just some of its pull requests; the sender splits it.
         (entries.length > 1 && outdated.some(Boolean))
       ) {
@@ -6128,7 +6144,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       // News starts the wait for more news over, or this wake's own turn would end as overdue.
       const news = new Set(
-        wake === undefined
+        !reporting
           ? []
           : entries.flatMap(({ link }) =>
               link === undefined ? [] : [pullRequestWatchTaskId(link)],
@@ -6149,9 +6165,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           payload: { ...thread, waits },
         });
       }
-      for (const { entry } of entries) {
+      for (const { entry, link } of entries) {
         const { includesRemarks: _, ...mutation } = entry;
-        yield* dispatchThreadMutation(mutation, events, effects);
+        const endedWatch = entry.endedWatch ?? link?.watch;
+        yield* dispatchThreadMutation(
+          items && entry.watch === null && endedWatch
+            ? { ...mutation, endedWatch: { ...endedWatch, endedWithNews: true } }
+            : mutation,
+          events,
+          effects,
+        );
       }
       if (wake === undefined || outdated[0]) return;
       const { sections, ...wakeMessage } = wake;
@@ -7624,6 +7647,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                       ...(existing.endedWatch && {
                         headSha: existing.endedWatch.headSha,
                         failedChecks: existing.endedWatch.failedChecks,
+                        failedRuns: existing.endedWatch.failedRuns,
+                        checksRound: existing.endedWatch.checksRound,
+                        quietRound: existing.endedWatch.quietRound,
+                        approvalRounds: existing.endedWatch.approvalRounds,
+                        conflictRound: existing.endedWatch.conflictRound,
+                        rebaseRound: existing.endedWatch.rebaseRound,
                         passed: existing.endedWatch.passed,
                         passedChecks: existing.endedWatch.passedChecks,
                         conflicting: existing.endedWatch.conflicting,
@@ -11254,6 +11283,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     const idleSince = yield* OnlyIfIdleSince;
+    const claim = yield* NewsClaim;
+    if (
+      claim &&
+      (projection.thread.archivedAt !== null ||
+        projection.thread.settledAt !== null ||
+        projection.thread.settledOverride === "settled" ||
+        projection.runs.some((run) => run.status === "queued") ||
+        claim.some((item) => relevance(item, projection.thread.pullRequests ?? []) !== "current") ||
+        !(yield* projectionStore
+          .hasOpenNews(command.threadId, command.commandId)
+          .pipe(mapDispatchError(command))))
+    )
+      return yield* new OrchestratorThreadRunActiveError({
+        commandId: command.commandId,
+        threadId: command.threadId,
+      });
     if (
       idleSince !== undefined &&
       (shouldQueue ||
@@ -20771,7 +20816,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (command.settledAt === undefined ||
               thread.snoozedUntil == null ||
               DateTime.isLessThanOrEqualTo(thread.snoozedUntil, yield* DateTime.now))) ||
-          DateTime.toEpochMillis(thread.updatedAt) > DateTime.toEpochMillis(command.snapshotAt)
+          DateTime.toEpochMillis(thread.updatedAt) > DateTime.toEpochMillis(command.snapshotAt) ||
+          (yield* projectionStore.hasOpenNews(command.threadId).pipe(mapDispatchError(command)))
         ) {
           return yield* new OrchestratorDispatchError({
             commandId: command.commandId,
@@ -21789,6 +21835,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 }).pipe(mapDispatchError(command)),
               ],
         effects: plan.effects,
+        ...(command.type === "thread.pull-request-watch.sync" &&
+          command.news && { news: command.news }),
+        ...(command.type === "thread.handoff.update" &&
+          command.news && { importedNews: command.news }),
         ...(plan.cancelUnsettledEffects === undefined
           ? {}
           : { cancelUnsettledEffects: plan.cancelUnsettledEffects }),
