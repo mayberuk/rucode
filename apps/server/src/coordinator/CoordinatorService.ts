@@ -2672,6 +2672,8 @@ export const inputsLayer = Layer.effect(
             commandRunning: (shell.pendingBackgroundTasks ?? []).some((task) => !task.overdue),
             lastRunEndedAt: endedAt == null ? null : DateTime.formatIso(endedAt),
             settled: shell.settledOverride === "settled" || shell.archivedAt !== null,
+            snoozedUntil:
+              shell.snoozedUntil == null ? null : DateTime.formatIso(shell.snoozedUntil),
           };
         },
         Effect.orElseSucceed(() => null),

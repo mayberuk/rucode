@@ -182,6 +182,7 @@ const quiet: ThreadState = {
   commandRunning: false,
   lastRunEndedAt: null,
   settled: false,
+  snoozedUntil: null,
 };
 
 const NOTHING_WAITS: StopFacts = { resultDelivered: false, willBeWoken: false, lastWords: null };
@@ -277,6 +278,12 @@ const doubles = Layer.unwrap(
     return Layer.mergeAll(
       Layer.mock(CoordinatorRegistry)({
         coordinatorThreadId: Effect.succeed(coordinator),
+        sourceHealth: Effect.succeed({
+          source: "rucode-events",
+          state: "live",
+          lastHeardAt: at(0),
+          budgetSeconds: 3600,
+        }),
         records: Effect.map(Ref.get(rig.records), (records) => [...records.values()]),
         budgetRecords: () => Effect.map(Ref.get(rig.records), (records) => [...records.values()]),
         record: (threadId) =>
@@ -2141,6 +2148,23 @@ describe("dispatch runs", () => {
         (yield* scheduler.pending).map((item) => item.threadId),
         [worker],
       );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a snoozed chat is not reported as left idle until its snooze ends", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      const standstill = Effect.map(rules.budgetWatch, ({ drivers }) =>
+        (drivers ?? []).map(({ kind, subjectId }) => [kind, subjectId]),
+      );
+      yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
+      yield* setState(worker, { lastRunEndedAt: at(-900), snoozedUntil: at(60) });
+      yield* ticks(1);
+      assert.deepStrictEqual(yield* standstill, []);
+      assert.isEmpty(yield* idleSaid);
+      yield* ticks(3);
+      assert.deepStrictEqual(yield* standstill, [["nobody", worker]]);
+      assert.lengthOf(yield* idleSaid, 1);
     }).pipe(Effect.provide(testLayer)),
   );
 

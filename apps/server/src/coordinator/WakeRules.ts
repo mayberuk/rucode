@@ -84,6 +84,7 @@ interface ThreadState {
   readonly commandRunning: boolean;
   readonly lastRunEndedAt: IsoDateTime | null;
   readonly settled: boolean;
+  readonly snoozedUntil: IsoDateTime | null;
 }
 
 export interface StopFacts {
@@ -1612,10 +1613,13 @@ const make = Effect.gen(function* () {
       !state.settled
         ? state.lastRunEndedAt
         : null;
+    const snoozed = state?.snoozedUntil != null && Date.parse(state.snoozedUntil) > nowMs;
     return {
       known: state !== null,
       idleSince,
-      changes: budgetChanges([], [{ ...record, idleSince, watchDueAt }], nowMs),
+      changes: budgetChanges([], [{ ...record, idleSince, watchDueAt }], nowMs).filter(
+        ({ what }) => !(snoozed && what === "nobody"),
+      ),
     };
   });
 

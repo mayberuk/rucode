@@ -750,9 +750,13 @@ it.effect("reads whether a thread is in a turn, waits on its own task or is sett
       commandRunning: false,
       lastRunEndedAt: null,
       settled: false,
+      snoozedUntil: null,
     };
     yield* write("thread.created", thread(driver, "agent"));
     assert.deepStrictEqual(yield* inputs.threadState(driver), quiet);
+    yield* write("thread.metadata-updated", { ...thread(driver, "agent"), snoozedUntil: now });
+    assert.deepStrictEqual(yield* inputs.threadState(driver), { ...quiet, snoozedUntil: START });
+    yield* write("thread.metadata-updated", thread(driver, "agent"));
 
     const runId = RunId.make("run:gate");
     const turn = (status: "running" | "completed") => writeRun(driver, runId, status);
