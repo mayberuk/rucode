@@ -131,6 +131,8 @@ export type TurnStartDecision = {
       readonly clearsMode: boolean;
       /** The turn can run where it is when making the move now would cost the user something. */
       readonly canStay: boolean;
+      /** The chat already ran on the destination's account, so the timeline says nothing. */
+      readonly unmoved?: boolean;
       /** The instance whose launch settings move along; absent when the destination's own apply. */
       readonly launchInstanceId?: ProviderInstanceId;
     }
@@ -1021,6 +1023,13 @@ const make = Effect.gen(function* () {
         },
       };
     const to = plan._tag === "move" ? plan.to.accountKey : account.key;
+    // The message can name an account the chat never ran on, so only its runs say where it was.
+    const ranOn =
+      otherRuns
+        .filter((r) => r.startedAt)
+        .toSorted((a, b) => b.startedAt!.epochMilliseconds - a.startedAt!.epochMilliseconds)[0]
+        ?.providerInstanceId ?? thread.thread.providerInstanceId;
+    const unmoved = binding(snapshot, ranOn).account?.key === to;
     const moveCause = plan._tag === "move" ? (plan.cause ?? "signInLost") : "signInLost";
     const cause = firstPick && moveCause === "pinned" ? "picked" : moveCause;
     const crossedOwner = login && book.accounts.find((a) => a.key === to)?.owner !== login.owner;
@@ -1095,6 +1104,7 @@ const make = Effect.gen(function* () {
       ...assign,
       modelSelection: { ...run.modelSelection, instanceId },
       record,
+      ...(unmoved && { unmoved }),
       clearsMode,
       canStay: !mismatch && ["keepReached", "cacheExpired", "leftBackup"].includes(cause),
       ...launch.carriedTo(instanceId),

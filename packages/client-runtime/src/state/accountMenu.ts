@@ -6,6 +6,7 @@ import {
   type ThreadAccountChoice,
 } from "@t3tools/contracts/accountSwitching";
 import { AccountPoolKey, type AccountKey } from "@t3tools/contracts/accounts";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   crossingAccepted,
   orderPool,
@@ -356,7 +357,28 @@ export function accountMenuModel(input: MenuInput & { readonly preview?: ThreadA
   } as const;
 }
 
-export function modelAccountLine(input: MenuInput) {
+export function modelAccountLine(given: MenuInput & { readonly instanceId?: ProviderInstanceId }) {
+  // A row on another account is judged as the pick it would make, not against the pin it ends.
+  const chosen = threadAccountChoice(given.thread)._tag;
+  const row =
+    given.instanceId && (chosen === "pinned" || chosen === "picked")
+      ? modelPickRow(accountMenuModel(given), given, given.instanceId)
+      : null;
+  const input: MenuInput = row
+    ? {
+        ...given,
+        thread: {
+          ...given.thread,
+          accountChoice: row.choice,
+          ...(row.crossing && {
+            acceptedCrossings: [
+              ...(given.thread.acceptedCrossings ?? []),
+              { ...row.crossing.answer, at: given.now },
+            ],
+          }),
+        },
+      }
+    : given;
   const issue = accountViewIssue(input);
   if (issue) return issue;
   const plan: PoolTurnPlan = poolUnrecorded(input) ? { _tag: "stay" } : planPoolTurn(input);
@@ -376,4 +398,25 @@ export function modelAccountLine(input: MenuInput) {
     name: nameOf(wait.accountKey),
     model: input.model,
   } as const;
+}
+
+/**
+ * The menu row a model-button pick on `instanceId` replaces a pin or an earlier pick with. Null
+ * leaves the chat's choice alone: the same account, or one the menu would not offer.
+ */
+export function modelPickRow(
+  menu: ReturnType<typeof accountMenuModel>,
+  input: Pick<PoolTurnInput, "book" | "signIns" | "environmentId">,
+  instanceId: ProviderInstanceId,
+) {
+  if (menu._tag !== "ready") return null;
+  const { choice } = menu;
+  if (choice._tag !== "pinned" && choice._tag !== "picked") return null;
+  const shares = input.book.instances.find(
+    (row) => row.environmentId === input.environmentId && row.instanceId === instanceId,
+  )?.sharesLoginOf;
+  const key = input.signIns.find((row) => row.instanceId === (shares ?? instanceId))?.accountKey;
+  if (!key || key === choice.accountKey) return null;
+  const rows = menu.sections.flatMap((section) => section.rows);
+  return rows.find((row) => row.accountKey === key && row.selectable) ?? null;
 }

@@ -27,7 +27,9 @@ import {
   isSameModel,
   useComposerDraftStore,
 } from "../../composerDraftStore";
+import type { ComposerAccount } from "./ComposerAccountMenu";
 import { cancelHeldComposerSend } from "./preparingComposerImages";
+import { useReplaceAccountWithModelPick } from "./useReplaceAccountWithModelPick";
 import {
   getStartedThreadModelChangeBlockReason,
   deriveLockedProvider,
@@ -57,6 +59,8 @@ interface ComposerSelectionInput {
     SetStateAction<Record<string, boolean>>
   >;
   readonly scheduleComposerFocus: () => void;
+  /** Null when the chat has no account pool. */
+  readonly account: ComposerAccount | null;
 }
 
 export function rememberedModelOptions(instanceId: ProviderInstanceId, model: string) {
@@ -96,6 +100,10 @@ export function useComposerSelection(input: ComposerSelectionInput) {
   const setComposerDraftRuntimeMode = useComposerDraftStore((store) => store.setRuntimeMode);
   const setDraftThreadContext = useComposerDraftStore((store) => store.setDraftThreadContext);
   const applyThreadModelPick = useApplyThreadModelPick();
+  const replaceAccountWithModelPick = useReplaceAccountWithModelPick(
+    input.account,
+    activeThread?.id,
+  );
 
   const handleRuntimeModeChange = (mode: RuntimeMode) => {
     if (mode === runtimeMode) return;
@@ -198,6 +206,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
         shownSelection.instanceId === instanceId &&
         shownSelection.model === resolvedModel)
     ) {
+      if (resolvedModel) replaceAccountWithModelPick(instanceId);
       // Re-picking the shown model keeps its options and saves it again if that save failed.
       if (resolvedModel && !isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
       if (options?.focusComposer !== false) scheduleComposerFocus();
@@ -248,6 +257,8 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       replaceOptions: true,
     });
     setStickyComposerModelSelection(nextModelSelection);
+    // Another model on the instance already shown is no choice of account.
+    if (instanceId !== shownInstanceId) replaceAccountWithModelPick(instanceId);
     if (!isLocalDraftThread) applyThreadModelPick(composerDraftTarget);
     if (options?.focusComposer !== false) scheduleComposerFocus();
   };
