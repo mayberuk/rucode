@@ -13454,7 +13454,6 @@
   "aa4d3f6dbf0d8f9a": ["Confirmer : ", ["label"]],
   "d468c34ed4d4c170": ["demandé ", ["time"]],
   "088c23b30018b238": "Vérification : est-ce encore utile ?",
-  "4ea45aec51d5bf3c": [["count"], " fichiers modifiés"],
   "8f16e188f3adfece": "commits locaux",
   "a697c568e10f52f3": "sur une autre branche",
   "4b1880f63f27359b": "pas d’upstream",

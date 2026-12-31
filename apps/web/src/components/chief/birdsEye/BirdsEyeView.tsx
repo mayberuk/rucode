@@ -32,6 +32,7 @@ import {
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS as ROW,
   THREAD_DETAILS_PANEL_TEXT_CLASS as TEXT,
 } from "../../chat/threadDetailsPanelStyles";
+import { cn } from "../../../lib/utils";
 import { PROFILE_ICONS } from "../../sidebar/profiles/profileLook";
 import { sidebarProfilesAtom } from "../../sidebar/profiles/useSidebarProfiles";
 import { Button } from "../../ui/button";
@@ -112,21 +113,28 @@ function QuestionLine({
 
 function BehindLine({ project, when }: { project: ChiefBehindProject; when: string }) {
   const gt = useGT();
+  const count = project.files ?? 0;
   const reason = {
-    "changed-files": gt`${{ count: project.files ?? 0 }} changed files`,
+    "changed-files": gt`${plural(
+      { count: count },
+      {
+        one: part`${{ count: count }} changed file`,
+        other: part`${{ count: count }} changed files`,
+      },
+    )}`,
     "local-commits": gt`local commits`,
     "other-branch": gt`on another branch`,
     "no-upstream": gt`no upstream`,
     "not-pulled": gt`not pulled`,
   }[project.reason];
   return (
-    <div className="flex min-h-8 items-start gap-2 border border-transparent px-[calc(--spacing(3)-1px)] py-1.5 text-sm">
+    <div className={cn(ROW, "flex h-auto min-h-8 items-start py-1.5 sm:h-auto")}>
       <FolderGit2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon-muted" />
       <span className="flex min-w-0 flex-1 flex-col @xl/birds-eye:flex-row @xl/birds-eye:items-center @xl/birds-eye:gap-3">
-        <span dir="auto" className="min-w-0 flex-1 truncate text-foreground/90">
+        <span dir="auto" className="min-w-0 flex-1 truncate font-normal text-foreground/90">
           {project.name}
         </span>
-        <span className="flex min-w-0 gap-2 text-xs text-muted-foreground tabular-nums">
+        <span className="flex min-w-0 gap-2 text-xs font-normal text-muted-foreground tabular-nums">
           <span className="truncate">{reason}</span>
           <span className="shrink-0">{when}</span>
         </span>
