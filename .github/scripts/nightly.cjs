@@ -112,7 +112,7 @@ function reproducePart(name, seed) {
 }
 
 function markdownLabel(text) {
-  return text.replace(/[\\\[\]<>*_`]/g, "\\$&").replace(/\s+/g, " ");
+  return text.replace(/[\\[\]<>*_`]/g, "\\$&").replace(/\s+/g, " ");
 }
 
 function renderReport({ repositoryUrl, runId, sha, seed, conclusion, jobs, previousSha }) {

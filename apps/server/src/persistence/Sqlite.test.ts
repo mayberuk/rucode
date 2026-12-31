@@ -42,7 +42,7 @@ it.effect("copies every table, index and migration row without rerunning migrati
     const second = yield* readSchema;
     assert.strictEqual(SqlitePersistence.lastSetup.migrated, false);
     assert.deepStrictEqual(
-      first.migrations.map(({ migration_id, name }) => [migration_id, name]),
+      first.migrations.map(({ migration_id, name }) => [migration_id, name] as const),
       migrationManifest,
     );
     assert.deepStrictEqual(second, first);
@@ -124,7 +124,7 @@ it.effect.each([
 
     const rows = yield* migrationRows.pipe(Effect.provide(layerMemory));
     assert.deepStrictEqual(
-      rows.map(({ migration_id, name }) => [migration_id, name]),
+      rows.map(({ migration_id, name }) => [migration_id, name] as const),
       migrationManifest,
     );
     assert.strictEqual(lastSetup.migrated, true);

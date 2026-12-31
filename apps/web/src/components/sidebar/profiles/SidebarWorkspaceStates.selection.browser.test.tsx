@@ -539,7 +539,7 @@ it.each([
   await vi.waitFor(() => expect(sentTo(at.command)).toEqual(at.swept));
 });
 
-it("stops a sweep at the last row a docked shelf shows", async ({ signal }) => {
+it("stops a sweep at the last row a docked shelf shows", async () => {
   const commands = observeUnsettleCommands();
   const scene = await openScene(BACK, {
     openShelves: ["settled"],
@@ -562,12 +562,8 @@ it("stops a sweep at the last row a docked shelf shows", async ({ signal }) => {
   const receipts = inSendOrder.map(commands.waitFor);
   sweep("release", "Un-settle thread", bottom + 2000).release();
 
-  await Effect.runPromise(
-    Effect.forEach(receipts, (receipt) => Effect.promise(() => receipt), { discard: true }).pipe(
-      Effect.andThen(Effect.promise(pending.drain)),
-    ),
-    { signal },
-  );
+  await Promise.all(receipts);
+  await pending.drain();
   expect(sentTo("thread.unsettle")).toEqual(expected);
 });
 
