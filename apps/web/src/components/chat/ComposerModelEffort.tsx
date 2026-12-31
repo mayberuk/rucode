@@ -155,13 +155,16 @@ export function describeComposerEffort(
     suffix: (
       <span
         className={cn(
-          "flex shrink-0 items-center gap-1.5 text-muted-foreground @max-[12rem]/composer-controls:hidden group-hover/model-trigger:text-foreground group-data-pressed/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground",
+          "flex shrink-0 items-center gap-1.5 text-muted-foreground @max-[9rem]/composer-controls:hidden group-hover/model-trigger:text-foreground group-data-pressed/model-trigger:text-foreground group-data-popup-open/model-trigger:text-foreground",
           // A word space after the model name: the regular trigger's gap is wider than one.
           size === "sm" && "-ms-0.5",
         )}
       >
         {word ? (
-          <span data-composer-control-label className="max-w-24 truncate">
+          <span
+            data-composer-control-label
+            className="max-w-24 truncate @max-[12rem]/composer-controls:hidden"
+          >
             {word}
           </span>
         ) : glyph ? (
