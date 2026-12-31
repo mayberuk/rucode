@@ -45,6 +45,7 @@ import {
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { lastQueuePosition } from "./QueuedRunOrder.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -223,8 +224,8 @@ it.effect(
           run.accountWait,
         ]),
         [
-          [send.messageId, "queued", 1, wait],
-          [later.messageId, "queued", 2, undefined],
+          [send.messageId, "queued", lastQueuePosition(1), wait],
+          [later.messageId, "queued", lastQueuePosition(2), undefined],
         ],
       );
       assert.deepEqual(yield* outbox.listByCommandId(later.commandId), []);
@@ -403,8 +404,8 @@ it.effect(
           run.accountWait,
         ]),
         [
-          [send.messageId, 2, wait],
-          [later.messageId, 1, undefined],
+          [send.messageId, lastQueuePosition(1), wait],
+          [later.messageId, lastQueuePosition(1) - 1, undefined],
         ],
       );
       decide({ _tag: "stay" });

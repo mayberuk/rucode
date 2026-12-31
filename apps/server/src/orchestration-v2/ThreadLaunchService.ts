@@ -164,6 +164,7 @@ export interface ThreadLaunchInput extends Pick<
   readonly handedOffFrom?: OrchestrationV2HandedOffFrom;
   /** The thread whose agent asked for this launch. */
   readonly launchedFrom?: OrchestrationV2ThreadReference;
+  readonly joinLauncherGroup?: false;
   /** The workflow run this thread is an agent step of. */
   readonly workflowRun?: OrchestrationV2WorkflowOrigin;
 }
@@ -1820,6 +1821,9 @@ const make = Effect.gen(function* () {
               ...(input.delegatedFrom === undefined ? {} : { delegatedFrom: input.delegatedFrom }),
               ...(input.handedOffFrom === undefined ? {} : { handedOffFrom: input.handedOffFrom }),
               ...(input.launchedFrom === undefined ? {} : { launchedFrom: input.launchedFrom }),
+              ...(input.joinLauncherGroup === undefined
+                ? {}
+                : { joinLauncherGroup: input.joinLauncherGroup }),
               ...(input.parentThreadId === undefined
                 ? {}
                 : { parentThreadId: input.parentThreadId }),

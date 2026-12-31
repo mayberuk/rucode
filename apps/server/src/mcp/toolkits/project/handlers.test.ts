@@ -1091,6 +1091,7 @@ it.effect(
         filed: true,
         notDoneReason: null,
       });
+      expect(defaulted.launched[0]?.joinLauncherGroup).toBe(false);
       // Exactly one command: the launcher's spawn group is never joined or claimed.
       expect(defaulted.dispatched).toEqual([
         {
@@ -1320,15 +1321,9 @@ it.effect.each([{ provider: "claudeAgent" }, { provider: "codex" }])(
       });
       expect(launch.fact).toEqual({ ...recorded, recordedAt: "1970-01-01T00:00:00.000Z" });
       expect(tidied).toEqual([{ driverId: launch.threadId, record: launch.fact }]);
-      expect(launch.dispatched).toEqual([
-        {
-          type: "thread.group.set",
-          commandId: `spawn-group:child:${launch.threadId}`,
-          threadId: launch.threadId,
-          group: launcherGroup,
-          expectedGroup: null,
-        },
-      ]);
+      expect(launch.dispatched).toEqual([]);
+      expect(launch.launched[0]?.launchedFrom).toEqual({ threadId: "thread:launcher" });
+      expect(launch.launched[0]).not.toHaveProperty("joinLauncherGroup");
     }),
 );
 
@@ -1569,15 +1564,9 @@ it.effect(
         {},
       );
       expect(plain.result).not.toHaveProperty("launchRecord");
-      expect(plain.dispatched).toEqual([
-        {
-          type: "thread.group.set",
-          commandId: `spawn-group:child:${plain.threadId}`,
-          threadId: plain.threadId,
-          group: launcherGroup,
-          expectedGroup: null,
-        },
-      ]);
+      expect(plain.dispatched).toEqual([]);
+      expect(plain.launched[0]?.launchedFrom).toEqual({ threadId: "thread:launcher" });
+      expect(plain.launched[0]).not.toHaveProperty("joinLauncherGroup");
       expect(plain.fact).toBeNull();
     }),
 );

@@ -146,7 +146,7 @@ export const layer = Layer.effect(
         onNone: () => Effect.succeedNone,
         onSome: (policy) =>
           ServerSettings.readServerSettingsFileReport.pipe(
-            Effect.map(Option.filter((report) => report._tag === "Rejected")),
+            Effect.map(Option.filter((report) => report._tag !== "SkippedProviderInstances")),
             Effect.provideService(ManagedPolicy.ManagedPolicy, policy),
             Effect.provideContext(files),
           ),

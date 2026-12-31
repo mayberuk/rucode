@@ -1652,7 +1652,10 @@ it.effect("an import whose request is cut finishes once, and a retry gets its ou
       const failed = yield* cutThenRetry("cut-fails", Effect.fail(failure));
       assert.deepEqual(
         failed.map((outcome) => outcome._tag === "Failure" && outcome.failure.message),
-        [failure.message, failure.message],
+        [
+          `${ThreadImportService.REFUSED_BEFORE_WRITE}${failure.message}`,
+          `${ThreadImportService.REFUSED_BEFORE_WRITE}${failure.message}`,
+        ],
       );
     }).pipe(Effect.provide(layerFor(dispatched)));
   }),

@@ -785,7 +785,7 @@ const launchesThread = McpToolAccess.startsThreads(
           ? {}
           : { handedOffFrom: input.handedOffFrom }),
         ...(launchedFrom === undefined ? {} : { launchedFrom }),
-
+        ...(input.initiative?.initiativeId === undefined ? {} : { joinLauncherGroup: false }),
         ...(workflowRun === undefined ? {} : { workflowRun }),
       });
       const result = yield* (

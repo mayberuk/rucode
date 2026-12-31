@@ -648,7 +648,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       );
   };
 
-  const finished = (
+  const finished = Effect.fn("PullRequestWatchReactor.finished")(function* (
     groupKey: string,
     target: WatchTarget,
     detail: Pick<PullRequestDetail, "state" | "baseBranch" | "mergeCommitSha" | "mergedBy"> & {
@@ -656,7 +656,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
       readonly closedAt?: string | null | undefined;
     },
     comments: readonly ThreadNewsItem[] = [],
-  ) => {
+  ) {
     const reason = detail.state === "merged" ? "merged" : "closed";
     const endedAt = detail.state === "merged" ? detail.mergedAt : detail.closedAt;
     // Linking finished work starts a watch before anything knows it is finished.
@@ -669,8 +669,8 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
     // `--auto` merge does, is news.
     const endedByAgent = agentCommands.some(({ succeeded }) => succeeded);
     // A running command can still fail because someone else ended it first. Its end reads again.
-    if (!endedByAgent && !endedBeforeFirstRead && agentCommands.length > 0) return Effect.void;
-    return endedByAgent || endedBeforeFirstRead
+    if (!endedByAgent && !endedBeforeFirstRead && agentCommands.length > 0) return;
+    yield* endedByAgent || endedBeforeFirstRead
       ? record(target, null).pipe(Effect.tap(() => ended(target, reason)))
       : Clock.currentTimeMillis.pipe(
           Effect.flatMap((now) =>
@@ -708,7 +708,7 @@ export const makeWithSource = Effect.fn("PullRequestWatchReactor.makeWithSource"
             }),
           ),
         );
-  };
+  });
 
   // A merged snapshot still gets one read, so the wake can name the merge commit.
   const endsWithoutRead = ({ thread }: WatchTarget): WatchEndReason | undefined =>

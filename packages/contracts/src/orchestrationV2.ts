@@ -4202,6 +4202,8 @@ export const OrchestrationV2Command = Schema.Union([
     handedOffFrom: Schema.optional(OrchestrationV2HandedOffFrom),
     /** Only the server sets this, for a thread another thread's agent launched. */
     launchedFrom: Schema.optional(OrchestrationV2LaunchedFrom),
+    /** Only the server sets this, when the launch files the thread in another group. */
+    joinLauncherGroup: Schema.optional(Schema.Literal(false)),
     /** Only the server sets this, for a thread that is a workflow run's agent step. */
     workflowRun: Schema.optional(OrchestrationV2WorkflowOrigin),
     importedNativeThread: Schema.optional(
