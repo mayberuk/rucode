@@ -32,7 +32,15 @@ import type {
 } from "@t3tools/contracts/issue";
 import type { PullRequestRef } from "@t3tools/contracts/pullRequest";
 import { formatCount } from "@t3tools/shared/usageFormat";
-import { CheckIcon, ChevronDownIcon, ExternalLinkIcon, TagIcon, UserPlusIcon, UsersIcon, GitBranchIcon } from "lucide-react";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ExternalLinkIcon,
+  TagIcon,
+  UserPlusIcon,
+  UsersIcon,
+  GitBranchIcon,
+} from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
@@ -83,10 +91,12 @@ import { ReactionBar } from "../pullRequest/PullRequestReactions";
 import { PullRequestsUnavailableState } from "../pullRequest/PullRequestsUnavailableState";
 import { IssueGlyph, issueTrackerPresentation, issueStatePresentation } from "./issuePresentation";
 import { NoteAttachments } from "~/components/notes/NoteAttachments";
-import { NOTE_ACTION_DEADLINE_MS, noteChipRefFromEntry, noteStateChoices, settleWithin } from "./noteSelection.logic";
-
-
-
+import {
+  NOTE_ACTION_DEADLINE_MS,
+  noteChipRefFromEntry,
+  noteStateChoices,
+  settleWithin,
+} from "./noteSelection.logic";
 
 function IssueReactionBar({
   reactions,
@@ -1289,8 +1299,8 @@ export function IssueDetailPanel({
                       event={item.event}
                       sentence={issueEventSentence(item.event, messages)}
                       onOpen={openEventSource}
+                      openLink={openLink}
                     />
-<<<<<<< ours
                     <span>
                       <RelativeTime timestamp={item.event.createdAt} />
                     </span>
@@ -1300,52 +1310,6 @@ export function IssueDetailPanel({
             </div>
           </PullRequestSection>
         ) : null}
-||||||| base
-                  ) : null}
-                </article>
-              ) : (
-                <PullRequestMetaLine
-                  key={`e:${item.event.id}`}
-                  className="px-1 text-xs text-muted-foreground"
-                >
-                  <PullRequestActorLabel actor={item.event.actor} />
-                  <IssueEventText
-                    event={item.event}
-                    sentence={issueEventSentence(item.event, messages)}
-                    onOpen={openEventSource}
-                  />
-                  <span>
-                    <RelativeTime timestamp={item.event.createdAt} />
-                  </span>
-                </PullRequestMetaLine>
-              ),
-            )}
-          </div>
-        </PullRequestSection>
-=======
-                  ) : null}
-                </article>
-              ) : (
-                <PullRequestMetaLine
-                  key={`e:${item.event.id}`}
-                  className="px-1 text-xs text-muted-foreground"
-                >
-                  <PullRequestActorLabel actor={item.event.actor} />
-                  <IssueEventText
-                    event={item.event}
-                    sentence={issueEventSentence(item.event, messages)}
-                    onOpen={openEventSource}
-                    openLink={openLink}
-                  />
-                  <span>
-                    <RelativeTime timestamp={item.event.createdAt} />
-                  </span>
-                </PullRequestMetaLine>
-              ),
-            )}
-          </div>
-        </PullRequestSection>
->>>>>>> theirs
       </div>
 
       {detail.capabilities.comment ? (

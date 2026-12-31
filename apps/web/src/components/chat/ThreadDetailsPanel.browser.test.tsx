@@ -29,7 +29,11 @@ import { ThreadDetailsContext, type ThreadDetailsUsageInput } from "./ThreadDeta
 import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import type { CoordinatorProfile } from "@t3tools/contracts/coordinator";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
-import { PluginCardError, type PluginLiveInitiative, type PluginLiveState } from "@t3tools/contracts/pluginCards";
+import {
+  PluginCardError,
+  type PluginLiveInitiative,
+  type PluginLiveState,
+} from "@t3tools/contracts/pluginCards";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
 import type { ServerProvider } from "@t3tools/contracts/server";
@@ -41,15 +45,17 @@ import { emptyPoolBook } from "@t3tools/shared/accountPoolBook";
 import { AtomRegistry } from "effect/reactivity";
 import { useLayoutEffect } from "react";
 import { accountPools } from "../../state/accountPools";
-import { __resetClientSettingsPersistenceForTests, __setClientSettingsForTests, getClientSettings } from "../../hooks/useSettings";
+import {
+  __resetClientSettingsPersistenceForTests,
+  __setClientSettingsForTests,
+  getClientSettings,
+} from "../../hooks/useSettings";
 import appCss from "../../index.css?inline";
 import { ThreadDetailsItemsRow } from "../settings/ThreadDetailsItemsRow";
-
 
 const decodeIssueLink = Schema.decodeUnknownSync(ThreadIssueLink);
 const SCRATCH_ROOT = "/home/user/.t3/scratch";
 
-<<<<<<< ours
 const state = vi.hoisted(() => {
   const listeners = new Set<() => void>();
   return {
@@ -60,8 +66,10 @@ const state = vi.hoisted(() => {
     configLoaded: true,
     configAtom: null as unknown,
     hasServerThread: true,
+    trackedFolders: [] as string[],
     statusAtom: null as unknown,
     refsAtom: null as unknown,
+    commitHook: Promise.withResolvers<{ createdBranch?: string }>(),
     usageNow: "",
     connectionPhase: "connected",
     relationshipShells: [] as OrchestrationV2ThreadShell[],
@@ -155,31 +163,6 @@ vi.mock(import("../coordinator/useCoordinator"), async (original) => ({
     };
   }) as never,
   useCoordinatorHome: () => null,
-||||||| base
-const state = vi.hoisted(() => ({
-  workspaceRoot: "",
-  folder: "",
-  pullRequests: [] as unknown[],
-  issues: [] as unknown[],
-  configLoaded: true,
-  configAtom: null as unknown,
-  hasServerThread: true,
-  statusAtom: null as unknown,
-  refsAtom: null as unknown,
-=======
-const state = vi.hoisted(() => ({
-  workspaceRoot: "",
-  folder: "",
-  pullRequests: [] as unknown[],
-  issues: [] as unknown[],
-  configLoaded: true,
-  configAtom: null as unknown,
-  hasServerThread: true,
-  trackedFolders: [] as string[],
-  statusAtom: null as unknown,
-  refsAtom: null as unknown,
-  commitHook: Promise.withResolvers<{ createdBranch?: string }>(),
->>>>>>> theirs
 }));
 
 vi.mock(import("~/state/environments"), async (importOriginal) => {
@@ -400,7 +383,6 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
     },
   };
 });
-
 
 const threadRef: ScopedThreadRef = {
   environmentId: EnvironmentId.make("environment"),

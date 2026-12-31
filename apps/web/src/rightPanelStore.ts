@@ -21,7 +21,6 @@ import type { ChatFileAttachment } from "./types";
 import { SlackConversationRef } from "@t3tools/contracts/slack";
 import * as Schema from "effect/Schema";
 
-
 const RIGHT_PANEL_KINDS = [
   "diff",
   "files",
@@ -1913,7 +1912,6 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                 : { ...visibility, popoverOpen: !visibility.popoverOpen },
           ),
         })),
-<<<<<<< ours
       closeThreadPanelForVisit: (ref) =>
         set((state) => ({
           threadPanelVisibilityByThreadKey: updateThreadPanelVisibilityMap(
@@ -1937,14 +1935,9 @@ export const useRightPanelStore = create<RightPanelStoreState>()(
                 : chooseInlineOpen(visibility, visibility.savedInlineOpen),
           ),
         })),
-      removeThread: (ref) =>
-||||||| base
-      removeThread: (ref) =>
-=======
       removeThread: (ref) => {
         const threadKey = scopedThreadKey(ref);
         rightPanelStorage.claim(threadKey);
->>>>>>> theirs
         set((state) => {
           if (
             !(threadKey in state.byThreadKey) &&

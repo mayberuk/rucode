@@ -34,7 +34,11 @@ import {
   type RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
-import type { OrchestrationV2Run, OrchestrationV2TurnItem, OrchestrationV2OpenQuestion } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2Run,
+  OrchestrationV2TurnItem,
+  OrchestrationV2OpenQuestion,
+} from "@t3tools/contracts/orchestrationV2";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import { deriveTimelineMinimapItems } from "./timelineMinimapItems";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -52,7 +56,23 @@ import { preserveReadingPosition } from "~/lib/preserveReadingPosition";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { resolveChatListAnchoredEndSpace } from "@t3tools/shared/chatList";
 import { observeVisibleAnimation } from "../../lib/visibleAnimation";
-import { memo, use, useContext, useLayoutEffect, useEffect, useEffectEvent, useId, useImperativeHandle, useRef, useState, type ComponentRef, type ReactNode, type Ref, type SyntheticEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  memo,
+  use,
+  useContext,
+  useLayoutEffect,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type ComponentRef,
+  type ReactNode,
+  type Ref,
+  type SyntheticEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import {
   LegendList,
   type LegendListRef,
@@ -80,14 +100,34 @@ import {
   type RememberedTimelinePosition,
   rememberTimelinePosition,
 } from "./timelineScrollAnchoring";
-import { AssistantSelectionToolbar, type AssistantCommentSelection } from "./AssistantSelectionToolbar";
+import {
+  AssistantSelectionToolbar,
+  type AssistantCommentSelection,
+} from "./AssistantSelectionToolbar";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 import type { ShortcutMatchContext } from "~/keybindings";
 import { type AssistantCitationRequest } from "./AssistantCitationSource";
 import { useAssistantCitationTarget } from "./useAssistantCitationTarget";
 import { worktreeSetupAgentStarted } from "@t3tools/client-runtime/worktree-setup";
 import { resolveCitationPhase, type CitedHistory } from "./citationProcedure";
-import { resolveTimelineIsAtEnd, resolveTimelineMinimapHasPersistentGutter, resolveTimelineMinimapCurrentIndex, isTimelineMinimapTurnVisible, resolveTimelineMinimapVisibleRange, resolveTimelineMinimapHitStrip, TIMELINE_MINIMAP_TARGET_OFFSET, timelineTurnFoldRunIdsByEntryId, timelineRowHistoryEndOrdinal, timelineRowSpanIndices, liveAnswerPreview, type MessagesTimelineRow, type TimelineLatestRun, timelineEntryRunId, type CoordinatorWake, type MessagesTimelineRowsInput } from "./MessagesTimeline.logic";
+import {
+  resolveTimelineIsAtEnd,
+  resolveTimelineMinimapHasPersistentGutter,
+  resolveTimelineMinimapCurrentIndex,
+  isTimelineMinimapTurnVisible,
+  resolveTimelineMinimapVisibleRange,
+  resolveTimelineMinimapHitStrip,
+  TIMELINE_MINIMAP_TARGET_OFFSET,
+  timelineTurnFoldRunIdsByEntryId,
+  timelineRowHistoryEndOrdinal,
+  timelineRowSpanIndices,
+  liveAnswerPreview,
+  type MessagesTimelineRow,
+  type TimelineLatestRun,
+  timelineEntryRunId,
+  type CoordinatorWake,
+  type MessagesTimelineRowsInput,
+} from "./MessagesTimeline.logic";
 import { type ThreadFindMatch } from "./threadFind";
 import { useThreadFindNavigation } from "./useThreadFindNavigation";
 import { TooltipProvider, TooltipScrollDismissArea } from "../ui/tooltip";
@@ -98,10 +138,23 @@ import { cn, randomUUID } from "~/lib/utils";
 import { type TimestampFormat } from "@t3tools/contracts/settings";
 import { TimelineSystemDivider } from "./TimelineSystemDivider";
 import { TimelineMinimap } from "./TimelineMinimap";
-import { type TimelineRowSharedState, type TimelineRowActivityState, SelectedTimelineRowIdsCtx, TimelineRowCtx, TimelineRowActivityCtx, type WorkGroupViewState, type TimelineRow, AfterTimelineMessageCtx } from "./timelineRowContext";
+import {
+  type TimelineRowSharedState,
+  type TimelineRowActivityState,
+  SelectedTimelineRowIdsCtx,
+  TimelineRowCtx,
+  TimelineRowActivityCtx,
+  type WorkGroupViewState,
+  type TimelineRow,
+  AfterTimelineMessageCtx,
+} from "./timelineRowContext";
 import { threadLinkOrigins } from "./MarkdownThreadLink";
 import { McpServerIconsProvider } from "./McpServerIconsContext";
-import { TimelineRowTimestamp, ActivityShimmerOverlay, MESSAGE_HEADING_LEVEL } from "./TimelineRowParts";
+import {
+  TimelineRowTimestamp,
+  ActivityShimmerOverlay,
+  MESSAGE_HEADING_LEVEL,
+} from "./TimelineRowParts";
 import {
   WorkGroupSection,
   WorkingTimelineRow,
@@ -145,22 +198,27 @@ import { formatShortTimestamp } from "../../timestampFormat";
 import { chiefMails, mailReader, splitMails } from "../chief/conversation/chiefMail.logic";
 import { MailContent, MailFold, type MailReader } from "../chief/conversation/MailLines";
 import type { Mail } from "@t3tools/shared/chief/mail";
-import { CompactionKeptMark, CompactionKeptProvider, CompactionKeptText, useCompactionKept } from "./CompactionKept";
+import {
+  CompactionKeptMark,
+  CompactionKeptProvider,
+  CompactionKeptText,
+  useCompactionKept,
+} from "./CompactionKept";
 import { CommandNoteRow } from "./commandViews/CommandNoteRow";
 import type { PluginCard } from "@t3tools/contracts/pluginCards";
-import { TranscriptMarkersContext, useTranscriptCommentMarkers } from "./comments/TranscriptMarkers";
+import {
+  TranscriptMarkersContext,
+  useTranscriptCommentMarkers,
+} from "./comments/TranscriptMarkers";
 import ChatMarkdown from "../ChatMarkdown";
 import { CommandRunTimelineRow } from "./commandViews/CommandRunCard";
 import { PluginCardTimelineRow } from "./PluginCardTimelineRow";
-import type { HandoffTimelineRun } from "./V2LifecycleRow";
 
 const NOOP_USE_ARTIFACT_TEMPLATE = () => {};
 const EMPTY_PENDING_APPROVALS: ReadonlyArray<PendingApproval> = [];
 const EMPTY_RESPONDING_REQUEST_IDS: TimelineRowSharedState["respondingRequestIds"] = [];
 
 const NOOP_OPEN_ATTACHMENT = (_attachment: ChatFileAttachment) => {};
-
-
 
 function timelineListStateFor(identity: string): {
   readonly identity: string;
@@ -255,21 +313,13 @@ interface MessagesTimelineProps {
   onRespondToApproval?: TimelineRowSharedState["onRespondToApproval"];
   citationRequest?: AssistantCitationRequest | null;
   citationHistory?: CitedHistory;
-<<<<<<< ours
   commentsLoading?: boolean;
   optimisticCommentMessages?: ReadonlyArray<ChatMessage>;
   onCommentAssistantText?: (selection: AssistantCommentSelection & { heldId?: string }) => boolean;
-||||||| base
-  onCiteAssistantText?: (
-    citation: AssistantCitation,
-    sourceAnchor: AssistantCitationSourceAnchor,
-  ) => boolean;
-=======
   onCiteAssistantText?: (
     citation: AssistantCitation,
     sourceAnchor?: AssistantCitationSourceAnchor,
   ) => boolean;
->>>>>>> theirs
   getShortcutContext?: (target?: EventTarget | null) => ShortcutMatchContext;
   onAskAssistantTextInSideChat?: (citation: AssistantCitation) => boolean;
   onReplyToResponse?: TimelineRowSharedState["onReplyToResponse"];
@@ -360,13 +410,7 @@ interface MessagesTimelineProps {
   timestampFormat: TimestampFormat;
   workspaceRoot: string | undefined;
   skills?: ReadonlyArray<ProviderMentionSkill>;
-<<<<<<< ours
-  runs: ReadonlyArray<HandoffTimelineRun & { readonly status: TimelineLatestRun["status"] }>;
-||||||| base
-  runs: ReadonlyArray<HandoffTimelineRun>;
-=======
   runs: ReadonlyArray<OrchestrationV2Run>;
->>>>>>> theirs
   anchorMessageId: MessageId | null;
   onAnchorReady: (messageId: MessageId, anchorIndex: number) => void;
   onAnchorSizeChanged: (messageId: MessageId, size: number) => void;
@@ -435,6 +479,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
   optimisticCommentMessages,
   onCommentAssistantText,
   getShortcutContext,
+  onCiteAssistantText,
   onAskAssistantTextInSideChat,
   onReplyToResponse,
   isWorking,

@@ -10,8 +10,16 @@ import {
 } from "~/lib/assistantTextSelection";
 import { toastManager } from "../ui/toast";
 import { observeResize } from "~/lib/observeResize";
-import { ASSISTANT_CITATION_COMMENT_HIGHLIGHT, ASSISTANT_CITATION_HIGHLIGHT, retainAssistantCitationRange } from "~/lib/assistantCitationHighlights";
-import { TranscriptMarkers, type TranscriptCommentMarker, type TranscriptMarkerActions } from "./comments/TranscriptMarkers";
+import {
+  ASSISTANT_CITATION_COMMENT_HIGHLIGHT,
+  ASSISTANT_CITATION_HIGHLIGHT,
+  retainAssistantCitationRange,
+} from "~/lib/assistantCitationHighlights";
+import {
+  TranscriptMarkers,
+  type TranscriptCommentMarker,
+  type TranscriptMarkerActions,
+} from "./comments/TranscriptMarkers";
 
 const CITATION_PULSE_DURATION_MS = 650;
 const CITATION_HIGHLIGHT_HOLD_MS = 1575;
@@ -28,27 +36,14 @@ export function observeAssistantCitationCommentSource({
   onUnavailable,
 }: {
   anchor: AssistantCitationSourceAnchor;
-  anchorName: string;
+  /** Set for a popup placed by CSS anchor positioning. */
+  anchorName?: string;
   citation: AssistantCitation;
   onUnavailable: () => void;
 }): () => void {
-<<<<<<< ours
-  const { source, range, viewport } = anchor;
-  let releaseHighlight: (() => void) | undefined;
-||||||| base
-  const { source, range, viewport } = anchor;
-  const view = source.ownerDocument.defaultView;
-  const registry = view?.CSS?.highlights;
-  const body = source.ownerDocument.body;
-  let highlight: Highlight | null = null;
-=======
   const { source, viewport } = anchor;
   const range = "frame" in anchor.range ? null : anchor.range;
-  const view = source.ownerDocument.defaultView;
-  const registry = view?.CSS?.highlights;
-  const body = source.ownerDocument.body;
-  let highlight: Highlight | null = null;
->>>>>>> theirs
+  let releaseHighlight: (() => void) | undefined;
   let stopped = false;
   const observer = new MutationObserver((records) => {
     if (stopped) return;
@@ -59,27 +54,11 @@ export function observeAssistantCitationCommentSource({
     if (stopped) return;
     stopped = true;
     observer.disconnect();
-<<<<<<< ours
-    releaseHighlight?.();
-||||||| base
-    if (!highlight) return;
-    highlight.delete(range);
-    if (highlight.size === 0 && registry?.get(COMMENT_HIGHLIGHT_NAME) === highlight) {
-      registry.delete(COMMENT_HIGHLIGHT_NAME);
-      body.removeAttribute(COMMENT_HIGHLIGHT_MARKER);
-    }
-=======
     // Another citation of this message may have opened its comment box since.
-    if (source.style.getPropertyValue("anchor-name") === anchorName) {
+    if (anchorName && source.style.getPropertyValue("anchor-name") === anchorName) {
       source.style.removeProperty("anchor-name");
     }
-    if (!highlight || !range) return;
-    highlight.delete(range);
-    if (highlight.size === 0 && registry?.get(COMMENT_HIGHLIGHT_NAME) === highlight) {
-      registry.delete(COMMENT_HIGHLIGHT_NAME);
-      body.removeAttribute(COMMENT_HIGHLIGHT_MARKER);
-    }
->>>>>>> theirs
+    releaseHighlight?.();
   };
   const unavailable = () => {
     if (stopped) return;
@@ -116,34 +95,14 @@ export function observeAssistantCitationCommentSource({
   };
 
   if (!validate(false)) return dispose;
-<<<<<<< ours
-  releaseHighlight ??= retainAssistantCitationRange(
-    source.ownerDocument,
-    ASSISTANT_CITATION_COMMENT_HIGHLIGHT,
-    range,
-  );
-||||||| base
-  if (view?.Highlight && registry) {
-    const existing = registry.get(COMMENT_HIGHLIGHT_NAME);
-    highlight = existing ?? new view.Highlight();
-    highlight.add(range);
-    if (!existing) {
-      registry.set(COMMENT_HIGHLIGHT_NAME, highlight);
-      body.setAttribute(COMMENT_HIGHLIGHT_MARKER, "");
-    }
+  if (anchorName) source.style.setProperty("anchor-name", anchorName);
+  if (range) {
+    releaseHighlight ??= retainAssistantCitationRange(
+      source.ownerDocument,
+      ASSISTANT_CITATION_COMMENT_HIGHLIGHT,
+      range,
+    );
   }
-=======
-  source.style.setProperty("anchor-name", anchorName);
-  if (range && view?.Highlight && registry) {
-    const existing = registry.get(COMMENT_HIGHLIGHT_NAME);
-    highlight = existing ?? new view.Highlight();
-    highlight.add(range);
-    if (!existing) {
-      registry.set(COMMENT_HIGHLIGHT_NAME, highlight);
-      body.setAttribute(COMMENT_HIGHLIGHT_MARKER, "");
-    }
-  }
->>>>>>> theirs
   observer.observe(viewport, { childList: true, subtree: true, characterData: true });
   return dispose;
 }
@@ -425,13 +384,9 @@ export function AssistantCitationSource({
   itemKey,
   request,
   listRef,
-<<<<<<< ours
   commentMarkers,
   markerActions,
-||||||| base
-=======
   textInFrame = false,
->>>>>>> theirs
   children,
 }: {
   messageId: MessageId;
@@ -439,14 +394,10 @@ export function AssistantCitationSource({
   itemKey: string;
   request: AssistantCitationTarget | null;
   listRef: RefObject<LegendListRef | null>;
-<<<<<<< ours
   commentMarkers?: ReadonlyArray<TranscriptCommentMarker> | undefined;
   markerActions?: TranscriptMarkerActions | undefined;
-||||||| base
-=======
   /** The text sits in a sandboxed frame, where a quote can be neither found nor called changed. */
   textInFrame?: boolean;
->>>>>>> theirs
   children: ReactNode;
 }) {
   const m = useMessages();

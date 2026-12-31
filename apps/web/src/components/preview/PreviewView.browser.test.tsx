@@ -24,8 +24,6 @@ import { ComposerHandleContext } from "~/composerHandleContext";
 import type { ChatComposerHandle } from "../chat/ChatComposer";
 import type { ExternalPageRoute } from "~/browser/browserTargetResolver";
 
-
-
 const mocks = vi.hoisted(() => ({
   navigate: vi.fn(async (_tabId: string, _url: string): Promise<void> => undefined),
   rememberPreviewUrl: vi.fn(),
@@ -137,11 +135,6 @@ vi.mock(import("~/previewStateStore"), async (original) => ({
         hasWebContents: true,
         navStatus: mocks.idleDesktopOverlay
           ? { _tag: "Idle" }
-<<<<<<< ours
-          : { _tag: "Success", url: mocks.desktopUrl, title: "Example" },
-||||||| base
-          : { _tag: "Success", url: "http://example.com/", title: "Example" },
-=======
           : mocks.unreachableDesktopOverlay
             ? {
                 _tag: "LoadFailed",
@@ -150,8 +143,7 @@ vi.mock(import("~/previewStateStore"), async (original) => ({
                 code: -2,
                 description: "ERR_FAILED",
               }
-            : { _tag: "Success", url: "http://example.com/", title: "Example" },
->>>>>>> theirs
+            : { _tag: "Success", url: mocks.desktopUrl, title: "Example" },
         canGoBack: false,
         canGoForward: false,
         loading: mocks.loading,
@@ -271,7 +263,6 @@ vi.mock(import("~/browser/ServerBrowserSurface"), async (original) => ({
     <div data-testid="server-browser-surface" className={props.className} />
   )) as never,
 }));
-
 
 const TEST_THREAD_REF = {
   environmentId: EnvironmentId.make("environment-1"),

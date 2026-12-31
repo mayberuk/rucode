@@ -1,30 +1,8 @@
-import { recordServerClock } from "@t3tools/client-runtime/clock";
-import {
-  scopeProjectRef,
-  scopeThreadRef,
-  scopedThreadKey,
-} from "@t3tools/client-runtime/environment";
-import {
-  BearerConnectionCredential,
-  BearerConnectionProfile,
-  BearerConnectionRegistration,
-  BearerConnectionTarget,
-} from "@t3tools/client-runtime/connection";
-import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import {
-  EnvironmentId,
-  EventId,
-  MessageId,
-  ProjectId,
-  ProviderThreadId,
-  RunId,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts/baseSchemas";
+import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EventId, ProviderThreadId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ProviderThread,
-  type OrchestrationV2ThreadLaunchInput,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
@@ -48,7 +26,6 @@ import { cdp, commands, page, userEvent } from "vite-plus/test/browser";
 // takes 6-11s; importing it here keeps that out of the test's timeout.
 import "~/components/ChatView";
 import { deriveTimelineWorking } from "~/components/ChatView.logic";
-import { environmentCatalog } from "~/connection/catalog";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { isModelPickerOpen } from "~/modelPickerVisibility";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -65,21 +42,40 @@ import {
   readVoiceRecording,
   saveVoiceRecording,
 } from "~/lib/voiceRecordingStore";
-import {
-  addPreparingComposerImages,
-  removePreparingComposerImages,
-} from "~/components/chat/preparingComposerImages";
-import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
-import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
-import { CLAUDE_PROVIDER, CODEX_PROVIDER, ENVIRONMENT_ID, PROJECT_ID, answerRpc, dispatchedCommands, installFakeEnvironment, pushThreadEvent, rejectPendingCommand, threadWithHistory, type FakeDriver, dropConnection, fakeDriver } from "../../test/fakeEnvironment";
+import {
+  CLAUDE_PROVIDER,
+  CODEX_PROVIDER,
+  ENVIRONMENT_ID,
+  PROJECT_ID,
+  answerRpc,
+  dispatchedCommands,
+  installFakeEnvironment,
+  pushThreadEvent,
+  rejectPendingCommand,
+  threadWithHistory,
+  type FakeDriver,
+  dropConnection,
+  fakeDriver,
+} from "../../test/fakeEnvironment";
 import { openApp, finishTestAfter } from "../../test/openApp";
-import { trackPendingWorkspaceDefault } from "~/lib/draftWorkspaceDefaults";
 import { act, fakeTimers, stubGlobal } from "../../test/render";
 import * as Option from "effect/Option";
 import { readEnvironment } from "~/state/environments";
 import { environmentShell } from "~/state/shell";
-import { PNG, acceptAttachmentUploads, insertText, threadWithConfirmQuestion, seedHeldComposerItems, messageDispatches, holdRpc, serveLiveState, liveState, mountComposerThread, useViewport } from "../../test/chatViewHarness";
+import {
+  PNG,
+  acceptAttachmentUploads,
+  insertText,
+  threadWithConfirmQuestion,
+  seedHeldComposerItems,
+  messageDispatches,
+  holdRpc,
+  serveLiveState,
+  liveState,
+  mountComposerThread,
+  useViewport,
+} from "../../test/chatViewHarness";
 
 vi.mock("../../../../packages/client-runtime/src/connection/driver.ts", async (importOriginal) => {
   const [actual, { fakeDriver }, Layer] = await Promise.all([
@@ -129,466 +125,6 @@ it("a new draft does not load its reserved thread before the server lists it", a
   expect(threadRequests).toEqual([]);
 });
 
-<<<<<<< ours
-||||||| base
-it("a first New worktree send reaches launch while Git status is pending", async () => {
-  using _environment = installFakeEnvironment([]);
-  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
-    Effect.succeed({
-      refs: [],
-      isRepo: true,
-      hasPrimaryRemote: false,
-      nextCursor: null,
-      totalCount: 0,
-    }),
-  );
-  using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
-    Effect.succeed({ commands: [] }),
-  );
-  using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
-    ORCHESTRATION_V2_WS_METHODS.launchThread,
-    Effect.fail(new LaunchRefused()),
-  );
-  const draftId = DraftId.make("draft-git-status-pending");
-  useComposerDraftStore
-    .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-      threadId: ThreadId.make("thread-git-status-pending"),
-      envMode: "worktree",
-      workspaceExplicit: true,
-    });
-  await using _app = await openApp(`/draft/${draftId}`);
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor).toBeVisible();
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
-  await userEvent.click(editor);
-  await insertText("Start without waiting for status");
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
-  expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
-  const projectCheck = page.getByText("Check project and base branch", { exact: true }).first();
-  await expect.element(projectCheck).toBeVisible();
-  const setup = page.getByRole("region", { name: "Worktree setup" });
-  await expect.element(setup.getByText("Check out files")).toBeVisible();
-  await expect.element(setup.getByText("Start agent")).toBeVisible();
-  await userEvent.click(setup.getByRole("button", { name: "Details" }));
-  await expect.element(setup.getByText("Project", { exact: true })).toBeVisible();
-  launch.release();
-  await expect.element(projectCheck).not.toBeInTheDocument();
-  await expect.element(editor).toHaveTextContent("Start without waiting for status");
-});
-
-it.each(["image only", "text with an image"] as const)(
-  "a failed first send (%s) keeps the new draft and lets the user copy any failed message text",
-  async (kind) => {
-    using _environment = installFakeEnvironment([]);
-    const slug = kind.replaceAll(" ", "-");
-    const draftId = DraftId.make(`draft-${slug}-refused`);
-    useComposerDraftStore
-      .getState()
-      .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-        threadId: ThreadId.make(`thread-${slug}-refused`),
-      });
-    // A refusal fails at once; an interrupted launch would wait for a reconnect and be resent.
-    using launch = holdRpc(
-      ORCHESTRATION_V2_WS_METHODS.launchThread,
-      Effect.fail(new LaunchRefused()),
-    );
-    await using _app = await openApp(`/draft/${draftId}`);
-    using _uploads = acceptAttachmentUploads();
-    const editor = page.getByTestId("composer-editor");
-    await expect.element(editor).toBeVisible();
-    // The send needs the project, which arrives with the shell snapshot.
-    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
-
-    // Each case starts blank, so the pasted image sits beside the text rather than inline.
-    expect(editor.element().textContent).toBe("");
-    await userEvent.click(editor);
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
-    editor
-      .element()
-      .dispatchEvent(
-        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
-      );
-    await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
-    if (kind === "text with an image") await insertText("Describe this");
-    await userEvent.keyboard("{Enter}");
-    await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
-    await userEvent.keyboard("next draft");
-    await expect.element(editor).toHaveTextContent("next draft");
-    launch.release();
-
-    await expect.element(page.getByText("Message not sent")).toBeVisible();
-    await expect.element(editor).toHaveTextContent("next draft");
-    if (kind === "image only") {
-      // With no text there is nothing to copy.
-      expect(page.getByText("Copy message", { exact: true }).query()).toBeNull();
-      return;
-    }
-
-    const copied = new DataTransfer();
-    using _copyText = vi
-      .spyOn(navigator.clipboard, "writeText")
-      .mockImplementation(async (text) => {
-        copied.setData("text/plain", text);
-      });
-    using _copy = vi.spyOn(navigator.clipboard, "write").mockImplementation(async (items) => {
-      for (const item of items) {
-        for (const type of item.types) {
-          const blob = await item.getType(type);
-          if (type.startsWith("image/")) copied.items.add(new File([blob], "shot.png", { type }));
-          else copied.setData(type, await blob.text());
-        }
-      }
-    });
-    await page.getByRole("button", { name: "Copy message", exact: true }).click();
-    await vi.waitFor(() => expect(copied.getData("text/plain")).toContain("Describe this"));
-    await editor.click();
-    await act(() =>
-      editor
-        .element()
-        .dispatchEvent(
-          new ClipboardEvent("paste", { clipboardData: copied, bubbles: true, cancelable: true }),
-        ),
-    );
-    expect(editor.element().textContent).toContain("Describe this");
-    await vi.waitFor(() =>
-      expect(page.getByRole("img", { name: "shot.png" }).elements()).toHaveLength(1),
-    );
-  },
-);
-
-=======
-function hostClockAhead(aheadMs: number): Disposable {
-  recordServerClock(ENVIRONMENT_ID, {
-    serverTimeMs: aheadMs,
-    requestedAtMs: 0,
-    receivedAtMs: 0,
-  });
-  return {
-    [Symbol.dispose]: () =>
-      recordServerClock(ENVIRONMENT_ID, {
-        serverTimeMs: undefined,
-        requestedAtMs: 0,
-        receivedAtMs: 0,
-      }),
-  };
-}
-
-it("a first New worktree send reaches launch while Git status is pending", async () => {
-  using _environment = installFakeEnvironment([]);
-  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
-    Effect.succeed({
-      refs: [],
-      isRepo: true,
-      hasPrimaryRemote: false,
-      nextCursor: null,
-      totalCount: 0,
-    }),
-  );
-  using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
-    Effect.succeed({ commands: [] }),
-  );
-  using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
-    ORCHESTRATION_V2_WS_METHODS.launchThread,
-    Effect.fail(new LaunchRefused()),
-  );
-  const draftId = DraftId.make("draft-git-status-pending");
-  useComposerDraftStore
-    .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-      threadId: ThreadId.make("thread-git-status-pending"),
-      envMode: "worktree",
-      workspaceExplicit: true,
-    });
-  await using _app = await openApp(`/draft/${draftId}`);
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor).toBeVisible();
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
-  using _hostClock = hostClockAhead(120_000);
-  await userEvent.click(editor);
-  await insertText("Start without waiting for status");
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
-  expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
-  const projectCheck = page.getByText("Check project and base branch", { exact: true }).first();
-  await expect.element(projectCheck).toBeVisible();
-  const setup = page.getByRole("region", { name: "Worktree setup" });
-  await expect.element(setup.getByText("Check out files")).toBeVisible();
-  await expect.element(setup.getByText("Start agent")).toBeVisible();
-  await expect.element(setup.getByText(/^\d\.\ds$/).first()).toBeVisible();
-  await userEvent.click(setup.getByRole("button", { name: "Details" }));
-  await expect.element(setup.getByText("Project", { exact: true })).toBeVisible();
-  launch.release();
-  await expect.element(projectCheck).not.toBeInTheDocument();
-  await expect.element(editor).toHaveTextContent("Start without waiting for status");
-});
-
-it("reports a first send that stopped because the user left, and keeps the draft", async () => {
-  using _environment = installFakeEnvironment([]);
-  const workspace = Promise.withResolvers<{
-    envMode: "local" | "worktree";
-    startFromOrigin: boolean;
-  }>();
-  // A worktree launch waits for the project's layout commands.
-  using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
-    Effect.succeed({ commands: [] }),
-  );
-  const draftId = DraftId.make("draft-leave-after-send");
-  const projectRef = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
-  const other = threadWithHistory("leave-after-send-other", 1);
-  useComposerDraftStore.getState().setProjectDraftThreadId(projectRef, draftId, {
-    threadId: ThreadId.make("thread-leave-after-send"),
-    envMode: "local",
-  });
-  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
-    Effect.succeed({
-      refs: [],
-      isRepo: true,
-      hasPrimaryRemote: false,
-      nextCursor: null,
-      totalCount: 0,
-    }),
-  );
-  const launch = vi.fn(() => Effect.never);
-  using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, launch);
-  await using app = await openApp(`/draft/${draftId}`);
-  trackPendingWorkspaceDefault(
-    draftId,
-    projectRef,
-    { envMode: "local", startFromOrigin: false },
-    workspace.promise,
-  );
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor).toBeVisible();
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
-  await userEvent.click(editor);
-  await insertText("send after leaving");
-  await userEvent.keyboard("{Enter}");
-  await app.router.navigate({ to: `/${ENVIRONMENT_ID}/${other.id}` });
-  await vi.waitFor(() =>
-    expect(app.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${other.id}`),
-  );
-  workspace.resolve({ envMode: "worktree", startFromOrigin: false });
-  await expect.element(page.getByText("Message not sent")).toBeVisible();
-  await userEvent.click(page.getByRole("button", { name: "Open draft", exact: true }));
-  await expect.element(editor).toHaveTextContent("send after leaving");
-  expect(launch).not.toHaveBeenCalled();
-
-  await userEvent.click(editor);
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(launch).toHaveBeenCalledOnce());
-  await expect.element(page.getByText("Message not sent")).not.toBeInTheDocument();
-});
-
-it("a waiting send follows Auto balance to another machine, but not a project switch", async () => {
-  const other = EnvironmentId.make("environment-render-other");
-  using _environment = installFakeEnvironment([], {
-    extraProjects: [{ id: ProjectId.make("project-docs"), title: "docs" }],
-    repositoryIdentity: {
-      canonicalKey: "github.com/render/render",
-      locator: {
-        source: "git-remote",
-        remoteName: "origin",
-        remoteUrl: "https://github.com/render/render",
-      },
-    },
-  });
-  let busy = other;
-  let reading: Promise<unknown> = Promise.resolve();
-  using _resources = answerRpc(WS_METHODS.serverGetHostResources, (_input, environmentId) =>
-    Effect.promise(() => reading).pipe(
-      Effect.as({
-        sampledAt: 0,
-        cpuUtilization: environmentId === busy ? 0.9 : 0.1,
-        cpuCount: 8,
-        availableMemoryBytes: 8_000,
-        totalMemoryBytes: 16_000,
-      }),
-    ),
-  );
-  const launchedOn: EnvironmentId[] = [];
-  using _launch = answerRpc(ORCHESTRATION_V2_WS_METHODS.launchThread, (_input, environmentId) => {
-    launchedOn.push(environmentId);
-    return Effect.never;
-  });
-  const draftId = DraftId.make("draft-auto-moves");
-  useComposerDraftStore
-    .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-      threadId: ThreadId.make("thread-auto-moves"),
-      envMode: "local",
-      workspaceExplicit: true,
-    });
-  await using cleanup = new AsyncDisposableStack();
-  cleanup.defer(async () => {
-    await runAtomCommand(appAtomRegistry, environmentCatalog.remove, other);
-  });
-  await using app = await openApp(`/draft/${draftId}`);
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-    loadBalancingEnabled: true,
-  });
-  const connectionId = "bearer:other";
-  await runAtomCommand(
-    appAtomRegistry,
-    environmentCatalog.register,
-    new BearerConnectionRegistration({
-      target: new BearerConnectionTarget({ environmentId: other, label: "Other", connectionId }),
-      profile: new BearerConnectionProfile({
-        connectionId,
-        environmentId: other,
-        label: "Other",
-        httpBaseUrl: "http://other.test",
-        wsBaseUrl: "ws://other.test",
-      }),
-      credential: new BearerConnectionCredential({ token: "token" }),
-    }),
-  );
-  const draft = () => useComposerDraftStore.getState().getDraftSession(draftId);
-  await vi.waitFor(() => expect(draft()?.loadBalancedEnvironmentId).toBe(ENVIRONMENT_ID));
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await insertText("run where there is room");
-  busy = ENVIRONMENT_ID;
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(launchedOn).toEqual([other]));
-  expect(page.getByText("Message not sent").query()).toBeNull();
-
-  using _files = answerRpc(WS_METHODS.projectsReadFile, () =>
-    Effect.succeed({
-      relativePath: "t3.json",
-      contents: "",
-      byteLength: 0,
-      truncated: false,
-      exists: false,
-    }),
-  );
-  const projectRef = scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID);
-  const store = useComposerDraftStore.getState();
-  const changedNotice = page.getByText(/^Draft changed while preparing this message/);
-  for (const wait of ["pick", "base"] as const) {
-    const switched = DraftId.make(`draft-project-switch-${wait}`);
-    const loaded = Promise.withResolvers<void>();
-    store.setProjectDraftThreadId(projectRef, switched, {
-      threadId: ThreadId.make(`thread-project-switch-${wait}`),
-      envMode: "worktree",
-      workspaceExplicit: true,
-      environmentSelection: "auto",
-      loadBalancedEnvironmentId: ENVIRONMENT_ID,
-    });
-    // A model picked by hand moves along, so the switch itself is no edit.
-    store.setModelSelection(
-      switched,
-      { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" },
-      { explicit: true },
-    );
-    const listRefs = vi.fn((_input: never, _environmentId: EnvironmentId) =>
-      Effect.promise(() => loaded.promise).pipe(Effect.as({ refs: [] })),
-    );
-    using _refs = answerRpc(WS_METHODS.vcsListRefs, listRefs);
-    if (wait === "pick") reading = loaded.promise;
-    await app.router.navigate({ to: "/draft/$draftId", params: { draftId: switched } });
-    await expect.element(editor).toHaveTextContent("");
-    await userEvent.click(editor);
-    await insertText("start in the right place");
-    await userEvent.keyboard("{Enter}");
-    if (wait === "base")
-      await vi.waitFor(() => expect(listRefs).toHaveBeenCalledWith(expect.anything(), other));
-    await userEvent.click(page.getByRole("combobox", { name: "render" }));
-    await userEvent.click(page.getByRole("option", { name: /docs\s*On / }));
-    await vi.waitFor(() => expect(store.getDraftSession(switched)?.environmentId).toBe(other));
-    loaded.resolve();
-    // The message was meant for the first project, so nothing may start in the picked one.
-    await expect.element(changedNotice).toBeVisible();
-    expect(launchedOn).toEqual([other]);
-  }
-});
-
-it.each(["image only", "text with an image"] as const)(
-  "a failed first send (%s) keeps the new draft and lets the user copy any failed message text",
-  async (kind) => {
-    using _environment = installFakeEnvironment([]);
-    const slug = kind.replaceAll(" ", "-");
-    const draftId = DraftId.make(`draft-${slug}-refused`);
-    useComposerDraftStore
-      .getState()
-      .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-        threadId: ThreadId.make(`thread-${slug}-refused`),
-      });
-    // A refusal fails at once; an interrupted launch would wait for a reconnect and be resent.
-    using launch = holdRpc(
-      ORCHESTRATION_V2_WS_METHODS.launchThread,
-      Effect.fail(new LaunchRefused()),
-    );
-    await using _app = await openApp(`/draft/${draftId}`);
-    using _uploads = acceptAttachmentUploads();
-    const editor = page.getByTestId("composer-editor");
-    await expect.element(editor).toBeVisible();
-    // The send needs the project, which arrives with the shell snapshot.
-    await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
-
-    // Each case starts blank, so the pasted image sits beside the text rather than inline.
-    expect(editor.element().textContent).toBe("");
-    await userEvent.click(editor);
-    const clipboardData = new DataTransfer();
-    clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
-    editor
-      .element()
-      .dispatchEvent(
-        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
-      );
-    await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
-    if (kind === "text with an image") await insertText("Describe this");
-    await userEvent.keyboard("{Enter}");
-    await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
-    await userEvent.keyboard("next draft");
-    await expect.element(editor).toHaveTextContent("next draft");
-    launch.release();
-
-    await expect.element(page.getByText("Message not sent")).toBeVisible();
-    await expect.element(editor).toHaveTextContent("next draft");
-    if (kind === "image only") {
-      // With no text there is nothing to copy.
-      expect(page.getByText("Copy message", { exact: true }).query()).toBeNull();
-      return;
-    }
-
-    const copied = new DataTransfer();
-    using _copyText = vi
-      .spyOn(navigator.clipboard, "writeText")
-      .mockImplementation(async (text) => {
-        copied.setData("text/plain", text);
-      });
-    using _copy = vi.spyOn(navigator.clipboard, "write").mockImplementation(async (items) => {
-      for (const item of items) {
-        for (const type of item.types) {
-          const blob = await item.getType(type);
-          if (type.startsWith("image/")) copied.items.add(new File([blob], "shot.png", { type }));
-          else copied.setData(type, await blob.text());
-        }
-      }
-    });
-    await page.getByRole("button", { name: "Copy message", exact: true }).click();
-    await vi.waitFor(() => expect(copied.getData("text/plain")).toContain("Describe this"));
-    await editor.click();
-    await act(() =>
-      editor
-        .element()
-        .dispatchEvent(
-          new ClipboardEvent("paste", { clipboardData: copied, bubbles: true, cancelable: true }),
-        ),
-    );
-    expect(editor.element().textContent).toContain("Describe this");
-    await vi.waitFor(() =>
-      expect(page.getByRole("img", { name: "shot.png" }).elements()).toHaveLength(1),
-    );
-  },
-);
-
->>>>>>> theirs
 it.each(["new", "existing"] as const)(
   "Enter while an image compresses shows a cancellable banner, cancels on edit or Esc, and still sends after leaving a %s thread",
   async (kind) => {
@@ -683,344 +219,6 @@ it.each(["new", "existing"] as const)(
   },
 );
 
-<<<<<<< ours
-||||||| base
-it("a file picked after the phone composer collapses still attaches", async () => {
-  const thread = threadWithHistory("thread-40993", 1);
-  using _environment = installFakeEnvironment([thread]);
-  await page.viewport(390, 844);
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  using _uploads = acceptAttachmentUploads();
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-  await userEvent.click(editor);
-  await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
-  const input = document.querySelector<HTMLInputElement>(
-    'form[data-chat-composer-form] input[type="file"]',
-  );
-  expect(input).not.toBeNull();
-
-  // Opening the native picker blurs the editor, which collapses the phone composer.
-  (editor.element() as HTMLElement).blur();
-  await expect.element(page.getByRole("button", { name: "Attach files" })).not.toBeInTheDocument();
-  const files = new DataTransfer();
-  files.items.add(new File([PNG], "picked.png", { type: "image/png" }));
-  input!.files = files.files;
-  input!.dispatchEvent(new Event("change", { bubbles: true }));
-
-  await expect.element(page.getByRole("img", { name: "picked.png" })).toBeVisible();
-});
-
-it("a stashed prompt ending in a file chip restores with the chip", async () => {
-  using _environment = installFakeEnvironment([]);
-  const draftId = DraftId.make("draft-28338");
-  const drafts = useComposerDraftStore.getState();
-  drafts.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-    threadId: ThreadId.make("thread-28338"),
-  });
-  drafts.setPrompt(draftId, "Check [package.json](package.json) ");
-  await using _app = await openApp(`/draft/${draftId}`);
-  const chip = page.getByRole("button", { name: "Preview package.json" });
-  await expect.element(chip).toBeVisible();
-  // The stash shortcut is a no-op until the shell snapshot lists the project.
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
-
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
-  await expect.element(chip).not.toBeInTheDocument();
-  await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
-
-  await vi.waitFor(() => expect(editor.element().textContent).toContain("Check"));
-  expect(editor.element().textContent).not.toContain("[package.json](package.json)");
-  await expect.element(chip).toBeVisible();
-});
-
-// regression: #52584 "Ask a question" left the caret before the pull request chip, so `/` opened no menu
-it("a draft opened with a pull request chip starts with the caret after the chip", async () => {
-  using _environment = installFakeEnvironment([]);
-  await using app = await openApp("/");
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
-
-  // Mirrors "Ask a question": open a new draft, then write the handoff once navigation resolves.
-  const draftId = DraftId.make("draft-52584");
-  useComposerDraftStore
-    .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-      threadId: ThreadId.make("thread-52584"),
-    });
-  await act(async () => {
-    await app.router.navigate({ to: "/draft/$draftId", params: { draftId } });
-    writeHandoffToComposer(
-      draftId,
-      buildAskAboutPullRequestHandoff({
-        number: 7,
-        title: "Change README",
-        url: "https://github.com/acme/widgets/pull/7",
-        headBranch: "feature",
-        baseBranch: "main",
-        state: "open",
-        isDraft: false,
-      }),
-    );
-  });
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor.getByRole("button", { name: /#7/ })).toBeVisible();
-  await expect.element(editor).toHaveFocus();
-
-  await insertText("/");
-  // Typed text belongs after the chip; before it, `/` touches the chip's link and reads as a path.
-  await vi.waitFor(() => expect(editor.element().textContent?.trimEnd().endsWith("/")).toBe(true));
-});
-
-it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
-  const thread = threadWithHistory("rejected-send", 1);
-  using _environment = installFakeEnvironment([thread], {
-    acceptCommands: true,
-    holdCommand: (command) => command.type === "message.dispatch",
-  });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await userEvent.keyboard("Failed prompt{Enter}");
-  await vi.waitFor(() =>
-    expect(dispatchedCommands().map((command) => command.type)).toContain("message.dispatch"),
-  );
-  await expect.element(page.getByText("Failed prompt")).toBeVisible();
-  await userEvent.keyboard("Next draft");
-
-  await rejectPendingCommand("Attachment 'sample.png' cannot be sent.");
-
-  await expect.element(page.getByText("Attachment 'sample.png' cannot be sent.")).toBeVisible();
-  await expect.element(page.getByText("Failed prompt")).not.toBeInTheDocument();
-  expect(editor.element().textContent).toContain("Next draft");
-});
-
-it("a send leaves a queued message alone that was opened for an edit before it ended", async () => {
-  const history = threadWithHistory("rejected-send-edit", 1);
-  const queuedRun = {
-    ...history.runs[0]!,
-    id: RunId.make("queued-run"),
-    ordinal: 2,
-    userMessageId: MessageId.make("queued-user"),
-    status: "queued" as const,
-    startedAt: null,
-    completedAt: null,
-  };
-  const thread = { ...history, runs: [...history.runs, queuedRun] };
-  using _environment = installFakeEnvironment([thread], {
-    acceptCommands: true,
-    holdCommand: (command) => command.type === "message.dispatch",
-  });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await userEvent.keyboard("Failed prompt");
-  // The send waits for this image, so it clears its draft after the edit opened.
-  const image = { id: "image", name: "shot.png", file: new File([PNG], "shot.png"), hidden: false };
-  const draftKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
-  addPreparingComposerImages(draftKey, [image]);
-  await userEvent.keyboard("{Enter}");
-  await userEvent.click(page.getByLabelText("Edit queued message"));
-  // The placeholder of a queued run whose message is not loaded.
-  await expect.element(editor).toHaveTextContent("Queued message");
-  removePreparingComposerImages(draftKey, new Set([image.id]));
-  await vi.waitFor(() =>
-    expect(dispatchedCommands().map((command) => command.type)).toContain("message.dispatch"),
-  );
-
-  await rejectPendingCommand("The message was refused.");
-  await expect.element(page.getByText("The message was refused.")).toBeVisible();
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() =>
-    expect(dispatchedCommands()).toContainEqual(
-      expect.objectContaining({ type: "queued-run.edit", text: "Queued message" }),
-    ),
-  );
-});
-
-=======
-it("a file picked after the phone composer collapses still attaches", async () => {
-  const thread = threadWithHistory("thread-40993", 1);
-  using _environment = installFakeEnvironment([thread]);
-  await page.viewport(390, 844);
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  using _uploads = acceptAttachmentUploads();
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-  await userEvent.click(editor);
-  await expect.element(page.getByRole("button", { name: "Attach files" })).toBeVisible();
-  const input = document.querySelector<HTMLInputElement>(
-    'form[data-chat-composer-form] input[type="file"]',
-  );
-  expect(input).not.toBeNull();
-
-  // Opening the native picker blurs the editor, which collapses the phone composer.
-  (editor.element() as HTMLElement).blur();
-  await expect.element(page.getByRole("button", { name: "Attach files" })).not.toBeInTheDocument();
-  const files = new DataTransfer();
-  files.items.add(new File([PNG], "picked.png", { type: "image/png" }));
-  input!.files = files.files;
-  input!.dispatchEvent(new Event("change", { bubbles: true }));
-
-  await expect.element(page.getByRole("img", { name: "picked.png" })).toBeVisible();
-});
-
-it("a stashed prompt ending in a file chip restores with the chip", async () => {
-  using _environment = installFakeEnvironment([]);
-  const draftId = DraftId.make("draft-28338");
-  const drafts = useComposerDraftStore.getState();
-  drafts.setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-    threadId: ThreadId.make("thread-28338"),
-  });
-  drafts.setPrompt(draftId, "Check [package.json](package.json) ");
-  await using _app = await openApp(`/draft/${draftId}`);
-  const chip = page.getByRole("button", { name: "Preview package.json" });
-  await expect.element(chip).toBeVisible();
-  // The stash shortcut is a no-op until the shell snapshot lists the project.
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
-
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
-  await expect.element(chip).not.toBeInTheDocument();
-  await userEvent.keyboard("{ControlOrMeta>}s{/ControlOrMeta}");
-
-  await vi.waitFor(() => expect(editor.element().textContent).toContain("Check"));
-  expect(editor.element().textContent).not.toContain("[package.json](package.json)");
-  await expect.element(chip).toBeVisible();
-});
-
-// regression: #52584 "Ask a question" left the caret before the pull request chip, so `/` opened no menu
-it("a draft opened with a pull request chip starts with the caret after the chip", async () => {
-  using _environment = installFakeEnvironment([]);
-  await using app = await openApp("/");
-  await expect.element(page.getByText("render", { exact: true }).first()).toBeVisible();
-
-  // Mirrors "Ask a question": open a new draft, then write the handoff once navigation resolves.
-  const draftId = DraftId.make("draft-52584");
-  useComposerDraftStore
-    .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-      threadId: ThreadId.make("thread-52584"),
-    });
-  await act(async () => {
-    await app.router.navigate({ to: "/draft/$draftId", params: { draftId } });
-    writeHandoffToComposer(
-      draftId,
-      buildAskAboutPullRequestHandoff({
-        number: 7,
-        title: "Change README",
-        url: "https://github.com/acme/widgets/pull/7",
-        headBranch: "feature",
-        baseBranch: "main",
-        state: "open",
-        isDraft: false,
-      }),
-    );
-  });
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor.getByRole("button", { name: /#7/ })).toBeVisible();
-  await expect.element(editor).toHaveFocus();
-
-  await insertText("/");
-  // Typed text belongs after the chip; before it, `/` touches the chip's link and reads as a path.
-  await vi.waitFor(() => expect(editor.element().textContent?.trimEnd().endsWith("/")).toBe(true));
-});
-
-it("a message sends in browsers without Promise.withResolvers, such as Safari before 17.4", async () => {
-  const thread = threadWithHistory("send-old-safari", 1);
-  using _environment = installFakeEnvironment([thread], { acceptCommands: true });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await insertText("Hi?");
-
-  const withResolvers = Object.getOwnPropertyDescriptor(Promise, "withResolvers")!;
-  using _oldSafari = {
-    [Symbol.dispose]: () => Object.defineProperty(Promise, "withResolvers", withResolvers),
-  };
-  Reflect.deleteProperty(Promise, "withResolvers");
-  await userEvent.keyboard("{Enter}");
-
-  await vi.waitFor(() =>
-    expect(dispatchedCommands().map((command) => command.type)).toContain("message.dispatch"),
-  );
-  await expect.element(editor).not.toHaveTextContent("Hi?");
-});
-
-it("a rejected send leaves the timeline when a new draft was typed meanwhile", async () => {
-  const thread = threadWithHistory("rejected-send", 1);
-  using _environment = installFakeEnvironment([thread], {
-    acceptCommands: true,
-    holdCommand: (command) => command.type === "message.dispatch",
-  });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await userEvent.keyboard("Failed prompt{Enter}");
-  await vi.waitFor(() =>
-    expect(dispatchedCommands().map((command) => command.type)).toContain("message.dispatch"),
-  );
-  await expect.element(page.getByText("Failed prompt")).toBeVisible();
-  await userEvent.keyboard("Next draft");
-
-  await rejectPendingCommand("Attachment 'sample.png' cannot be sent.");
-
-  await expect.element(page.getByText("Attachment 'sample.png' cannot be sent.")).toBeVisible();
-  await expect.element(page.getByText("Failed prompt")).not.toBeInTheDocument();
-  expect(editor.element().textContent).toContain("Next draft");
-});
-
-it("a send leaves a queued message alone that was opened for an edit before it ended", async () => {
-  const history = threadWithHistory("rejected-send-edit", 1);
-  const queuedRun = {
-    ...history.runs[0]!,
-    id: RunId.make("queued-run"),
-    ordinal: 2,
-    userMessageId: MessageId.make("queued-user"),
-    status: "queued" as const,
-    startedAt: null,
-    completedAt: null,
-  };
-  const thread = { ...history, runs: [...history.runs, queuedRun] };
-  using _environment = installFakeEnvironment([thread], {
-    acceptCommands: true,
-    holdCommand: (command) => command.type === "message.dispatch",
-  });
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
-  const editor = page.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  await userEvent.keyboard("Failed prompt");
-  // The send waits for this image, so it clears its draft after the edit opened.
-  const image = { id: "image", name: "shot.png", file: new File([PNG], "shot.png"), hidden: false };
-  const draftKey = scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, thread.id));
-  addPreparingComposerImages(draftKey, [image]);
-  await userEvent.keyboard("{Enter}");
-  await userEvent.click(page.getByLabelText("Edit queued message"));
-  // The placeholder of a queued run whose message is not loaded.
-  await expect.element(editor).toHaveTextContent("Queued message");
-  removePreparingComposerImages(draftKey, new Set([image.id]));
-  await vi.waitFor(() =>
-    expect(dispatchedCommands().map((command) => command.type)).toContain("message.dispatch"),
-  );
-
-  await rejectPendingCommand("The message was refused.");
-  await expect.element(page.getByText("The message was refused.")).toBeVisible();
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() =>
-    expect(dispatchedCommands()).toContainEqual(
-      expect.objectContaining({ type: "queued-run.edit", text: "Queued message" }),
-    ),
-  );
-});
-
->>>>>>> theirs
 it("Enter on an empty prompt resumes an interrupted thread", async () => {
   await using _width = await useViewport(390, 844);
   const history = threadWithHistory("interrupted", 1);
@@ -1040,14 +238,52 @@ it("Enter on an empty prompt resumes an interrupted thread", async () => {
   );
 });
 
-<<<<<<< ours
 it("Escape in the empty composer shows Stop as Stopping, like a click", async () => {
   await using _width = await useViewport(390, 844);
-||||||| base
-it("Escape in the empty composer shows Stop as Stopping, like a click", async () => {
-=======
+  const history = threadWithHistory("stopping", 1);
+  const runningRun = { ...history.runs[0]!, status: "running" as const, completedAt: null };
+  const thread = { ...history, runs: [runningRun] };
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [
+      {
+        ...CODEX_PROVIDER,
+        usageLimits: {
+          checkedAt: "2026-01-01T00:00:00.000Z",
+          windows: [{ id: "five_hour", kind: "session", label: "Session", usedPercent: 40 }],
+        },
+      },
+    ],
+  });
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
+
+  await userEvent.click(page.getByTestId("composer-editor"));
+  await insertText("/usage-limits");
+  await userEvent.keyboard("{Enter}");
+  const dismissUsage = page.getByRole("button", { name: "Dismiss usage limits" });
+  await expect.element(dismissUsage).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dismissUsage).not.toBeInTheDocument();
+  expect(
+    dispatchedCommands().some(({ type }) => /^(thread\.stop|run\.interrupt)$/.test(type)),
+  ).toBe(false);
+
+  await userEvent.keyboard("{Escape}");
+
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ type: expect.stringMatching(/^(thread\.stop|run\.interrupt)$/) }),
+    ),
+  );
+  // The accepted interrupt's events never arrive, so the run stays active, as it does while
+  // the provider is still stopping.
+  await expect
+    .element(page.getByRole("button", { name: "Stopping" }), { timeout: 2_000 })
+    .toBeDisabled();
+});
+
 it("Escape in the empty composer dismisses usage limits before stopping the turn", async () => {
->>>>>>> theirs
   const history = threadWithHistory("stopping", 1);
   const runningRun = { ...history.runs[0]!, status: "running" as const, completedAt: null };
   const thread = { ...history, runs: [runningRun] };
@@ -1613,7 +849,37 @@ it("sends a Codex follow-up on a cold Claude thread without compacting first", a
   expect(messages()).toEqual([sent]);
 });
 
-<<<<<<< ours
+it("the context meter drops Claude's limit when Codex is picked, before any message is sent", async () => {
+  const thread = coldClaudeThread("thread-context-meter");
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
+  });
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`, () =>
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      threadDetailsItems: { context: true },
+    }),
+  );
+  const toggleDetails = page.getByRole("button", { name: "Toggle thread details panel" });
+  await toggleDetails.click();
+  const claudeContext = page.getByText("250k / 1m", { exact: true });
+  await expect.element(claudeContext).toBeVisible();
+
+  await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
+  await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
+  await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
+  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
+  // Using the picker dismissed the details popover.
+  await userEvent.keyboard("{Escape}");
+  await expect.element(toggleDetails).toHaveAttribute("aria-pressed", "false");
+  await toggleDetails.click();
+  await expect.element(page.getByText("Local checkout", { exact: true })).toBeVisible();
+  await expect.element(claudeContext).not.toBeInTheDocument();
+});
+
 it("a long chat starts a fresh one without touching the draft, and gets its offer back when closing it fails", async () => {
   const thread = coldClaudeThread("thread-long");
   using _environment = installFakeEnvironment([thread], {
@@ -1657,38 +923,6 @@ it("a long chat starts a fresh one without touching the draft, and gets its offe
     ]),
   );
   await expect.element(editor).toHaveTextContent("half a thought");
-||||||| base
-=======
-it("the context meter drops Claude's limit when Codex is picked, before any message is sent", async () => {
-  const thread = coldClaudeThread("thread-context-meter");
-  using _environment = installFakeEnvironment([thread], {
-    acceptCommands: true,
-    providers: [CLAUDE_PROVIDER, CODEX_PROVIDER],
-  });
-  await page.viewport(1400, 900);
-  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`, () =>
-    __setClientSettingsForTests({
-      ...DEFAULT_CLIENT_SETTINGS,
-      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-      threadDetailsItems: { context: true },
-    }),
-  );
-  const toggleDetails = page.getByRole("button", { name: "Toggle thread details panel" });
-  await toggleDetails.click();
-  const claudeContext = page.getByText("250k / 1m", { exact: true });
-  await expect.element(claudeContext).toBeVisible();
-
-  await page.getByRole("button", { name: "Claude Opus 4.6", exact: true }).click();
-  await userEvent.type(page.getByPlaceholder("Search models..."), "GPT-5.4");
-  await page.getByRole("option", { name: "GPT-5.4", exact: false }).click();
-  await expect.element(page.getByRole("button", { name: "GPT-5.4", exact: true })).toBeVisible();
-  // Using the picker dismissed the details popover.
-  await userEvent.keyboard("{Escape}");
-  await expect.element(toggleDetails).toHaveAttribute("aria-pressed", "false");
-  await toggleDetails.click();
-  await expect.element(page.getByText("Local checkout", { exact: true })).toBeVisible();
-  await expect.element(claudeContext).not.toBeInTheDocument();
->>>>>>> theirs
 });
 
 async function openBootstrapThread(codex: Record<string, unknown>) {

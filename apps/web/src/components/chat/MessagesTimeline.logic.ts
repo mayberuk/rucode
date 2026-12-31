@@ -77,7 +77,16 @@ import {
   type TurnItemId,
   RunId,
 } from "@t3tools/contracts/baseSchemas";
-import { idleCompactionOf, isCompactionCommandMessage, isOrchestrationV2WorkActive, type OrchestrationV2IdleCompaction, type OrchestrationV2ThreadReference, type OrchestrationV2ProjectedTurnItem, ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES, type OrchestrationV2OpenQuestion } from "@t3tools/contracts/orchestrationV2";
+import {
+  idleCompactionOf,
+  isCompactionCommandMessage,
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2IdleCompaction,
+  type OrchestrationV2ThreadReference,
+  type OrchestrationV2ProjectedTurnItem,
+  ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
+  type OrchestrationV2OpenQuestion,
+} from "@t3tools/contracts/orchestrationV2";
 import type { WorktreeSetupSnapshot } from "@t3tools/contracts/worktreeSetup";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/shell";
 import type { ThreadHistoryGapSeam } from "@t3tools/client-runtime/state/threads";
@@ -96,12 +105,21 @@ import {
   formatSearchToolLabel,
 } from "@t3tools/shared/toolActivityCopy";
 import { isHostPath } from "@t3tools/shared/path";
-import { commandNoteDisplayText, commandRecordOfEntry, localCommandParts, type LocalCommandParts } from "./commandViews/commandNote.logic";
+import {
+  commandNoteDisplayText,
+  commandRecordOfEntry,
+  localCommandParts,
+  type LocalCommandParts,
+} from "./commandViews/commandNote.logic";
 import type { ChiefWakeClass } from "@t3tools/contracts/chief";
 import { isCoordinatorWakeMessageId } from "@t3tools/contracts/coordinator";
 import type { PluginCard } from "@t3tools/contracts/pluginCards";
 import { replyAsks } from "./confirmBlock/confirmBlock.logic";
-import { cardPresence, cardRendersAsLine, type CardPresence } from "../../pluginCards/core/cardPresence.logic";
+import {
+  cardPresence,
+  cardRendersAsLine,
+  type CardPresence,
+} from "../../pluginCards/core/cardPresence.logic";
 
 export function timelineEntryRunId(entry: TimelineEntry): RunId | null {
   if (entry.kind === "message") {
@@ -850,7 +868,6 @@ export interface StableMessagesTimelineRowsState {
   result: MessagesTimelineRow[];
 }
 
-<<<<<<< ours
 function commandRunKey(entry: WorkLogEntry) {
   const summary =
     entry.structuredPayload?.type === "command_execution"
@@ -861,8 +878,8 @@ function commandRunKey(entry: WorkLogEntry) {
     program: summary.discovery?.program ?? summary.view.slice(0, summary.view.indexOf(".")),
     discovery: summary.discovery !== undefined,
   };
-||||||| base
-=======
+}
+
 // Rows between the selected ones are covered too, even if not mounted right now.
 export function timelineRowSpanIndices(
   rows: ReadonlyArray<{ readonly id: string }>,
@@ -874,7 +891,6 @@ export function timelineRowSpanIndices(
   const last = rows.findLastIndex((row) => selected.has(row.id));
   if (first < 0) return [];
   return Array.from({ length: last - first + 1 }, (_, i) => first + i);
->>>>>>> theirs
 }
 
 function workGroupId(timelineEntryId: string): string {
@@ -1350,13 +1366,9 @@ function groupTimelineEntriesByTurn(
     responseKey: RunId | null,
   ) => RunId | null = timelineEntryFoldRunId,
   separateWakeRunIds: ReadonlySet<RunId> = new Set(),
-<<<<<<< ours
   chiefQuietRuns?: MessagesTimelineRowsInput["chiefQuietRuns"],
-||||||| base
-=======
   foldBackgroundUpdates = false,
   foldTargets?: ReadonlyMap<RunId, RunId>,
->>>>>>> theirs
 ) {
   const promptIndexByRunId = new Map<RunId, number>();
   for (const [index, entry] of timelineEntries.entries()) {
@@ -1382,18 +1394,13 @@ function groupTimelineEntriesByTurn(
       wake?.runId != null &&
       wake.runId !== previousKey &&
       !separateWakeRunIds.has(wake.runId) &&
-<<<<<<< ours
+      // A Chief run folds into its own quiet line, so it never also folds into earlier work.
       !chiefQuietRuns?.has(previousKey) &&
       !chiefQuietRuns?.has(wake.runId) &&
-      wakes.matches(wake.projectedItem?.item, previousKey)
-||||||| base
-      wakes.matches(wake.projectedItem?.item, previousKey)
-=======
       (wakes.matches(wake.projectedItem?.item, previousKey) ||
         (foldBackgroundUpdates &&
           groupsByRunId.has(previousKey) &&
           isMonitorWake(wake.projectedItem?.item)))
->>>>>>> theirs
     ) {
       wakeTargetByRunId.set(wake.runId, previousKey);
       // Only a wake folded into earlier work duplicates the result on the launch card.
@@ -1491,6 +1498,8 @@ function deriveFoldReplies(
   separateWakeRunIds?: ReadonlySet<RunId>,
   answerIds?: ReadonlySet<string>,
   foldBackgroundUpdates = false,
+  chiefQuietRuns?: MessagesTimelineRowsInput["chiefQuietRuns"],
+  openQuestions?: ReadonlyArray<OrchestrationV2OpenQuestion>,
 ) {
   // Cards and events that never fold are still work in the response they sit in.
   const { groupsByRunId } = groupTimelineEntriesByTurn(
@@ -1500,10 +1509,11 @@ function deriveFoldReplies(
       timelineEntryFoldRunId(entry, runlessKey) ??
       (entry.kind === "work" || entry.kind === "message" ? null : responseKey),
     separateWakeRunIds,
+    chiefQuietRuns,
     foldBackgroundUpdates,
   );
   const retained = new Set(answerIds);
-  for (const group of groupsByRunId.values()) {
+  for (const [runId, group] of groupsByRunId) {
     if (turnGroupIsStreaming(group)) continue;
     const steerIndexes = new Set(group.steerSegments.map((segment) => segment.startIndex));
     const wakeIndexes = foldBackgroundUpdates
@@ -1519,12 +1529,25 @@ function deriveFoldReplies(
       const reply = entry === undefined ? null : timelineEntryToTurnFoldReplyEntry(entry);
       if (reply !== null) replies.push(reply);
     }
-    const superseded = foldBackgroundUpdates
-      ? selectSupersededTurnFoldUpdateIds(replies)
-      : undefined;
+    // A Chief quiet run already folds into its own line.
+    const superseded =
+      foldBackgroundUpdates && !chiefQuietRuns?.has(runId)
+        ? selectSupersededTurnFoldUpdateIds(replies)
+        : undefined;
     for (const id of superseded ?? []) retained.delete(id);
     for (const id of selectRetainedTurnFoldAssistantIds(replies, undefined, superseded)) {
       retained.add(id);
+    }
+    if (foldBackgroundUpdates && openQuestions?.length) {
+      // A reply asking the person something stays in view, however brief.
+      for (const reply of replies) {
+        if (
+          reply.kind === "assistant" &&
+          openQuestions.some(({ text }) => replyAsks(reply.text, text))
+        ) {
+          retained.add(reply.id);
+        }
+      }
     }
   }
   return {
@@ -2095,16 +2118,8 @@ function timelineRowEntries(
     const answeringFrom = answering ? lastResponseBoundaryIndex(entries) + 1 : entries.length;
     const terminalIds = deriveTerminalAssistantMessageIds(entries);
     const steerAnswerIds = deriveInFlightSteerAnswerIds(entries);
-<<<<<<< ours
     const retainedReplyIds = retainedAssistantReplyEntryIds(entries, input.chiefQuietRuns);
-    const foldRetainedIds = deriveFoldRetainedAssistantEntryIds(entries);
-||||||| base
-    const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
-    const foldRetainedIds = deriveFoldRetainedAssistantEntryIds(entries);
-=======
-    const retainedReplyIds = retainedAssistantReplyEntryIds(entries);
     const foldRetainedIds = deriveFoldReplies(entries).retained;
->>>>>>> theirs
     shown = entries.filter((entry, index) => {
       if (entry.kind !== "message") {
         return workShownAsFinalAnswerOnly(entry, input.pendingApprovalRequestIds);
@@ -2143,6 +2158,8 @@ function deriveTimelineTurnFolds(
     | "toolCallVisibility"
     | "foldBackgroundUpdates"
     | "revealedMessageId"
+    | "chiefQuietRuns"
+    | "openQuestions"
   >,
   m: M,
 ) {
@@ -2164,8 +2181,10 @@ function deriveTimelineTurnFolds(
     replies: deriveFoldReplies(
       input.timelineEntries,
       separateSubagentWakeRunIds(input.latestRun ?? null, activeVisualResponseRunIds),
-      retainedAssistantReplyEntryIds(timelineEntries),
+      retainedAssistantReplyEntryIds(timelineEntries, input.chiefQuietRuns),
       input.foldBackgroundUpdates,
+      input.chiefQuietRuns,
+      input.openQuestions,
     ),
     foldBackgroundUpdates: input.foldBackgroundUpdates === true,
     resolve: m,
@@ -2283,20 +2302,13 @@ export function deriveMessagesTimelineRows(
   const replies =
     input.toolCallVisibility === "zen"
       ? null
-<<<<<<< ours
-      : groupTimelineEntriesByTurn(
-          timelineEntries,
-          undefined,
-          separateWakeRunIds,
-          input.chiefQuietRuns,
-||||||| base
-      : groupTimelineEntriesByTurn(timelineEntries, undefined, separateWakeRunIds);
-=======
       : deriveFoldReplies(
           input.timelineEntries,
           separateWakeRunIds,
           retainedAssistantReplyIds,
           input.foldBackgroundUpdates,
+          input.chiefQuietRuns,
+          input.openQuestions,
         );
   const turnGroups =
     replies === null
@@ -2305,9 +2317,9 @@ export function deriveMessagesTimelineRows(
           timelineEntries,
           undefined,
           separateWakeRunIds,
+          input.chiefQuietRuns,
           input.foldBackgroundUpdates,
           replies.foldTargets,
->>>>>>> theirs
         );
   const foldsByAnchorEntryId =
     turnGroups === null || replies === null
@@ -4000,6 +4012,15 @@ function updateTimelineRows(
       if (timelineEntryOwnRunId(entry) !== runId || timelineEntryStartsResponse(entry)) return null;
     }
   }
+  // Time-placed cards, open questions and folded wakes are laid out from the whole history.
+  if (
+    input.pluginCards?.length ||
+    input.openQuestions?.length ||
+    input.chiefQuietRuns?.size ||
+    isCoordinatorWakeMessageId(prompt.message.id)
+  ) {
+    return null;
+  }
   const rowStart = previous.rows.findLastIndex(
     (row) => row.kind === "message" && row.message === prompt.message,
   );
@@ -4231,16 +4252,10 @@ export function deriveMessagesTimelineRowsWithState(
   return {
     input,
     rows:
-<<<<<<< ours
       (previous === null
         ? null
         : (replacePluginCardRows(input, previous) ??
-          replaceStreamingMessageRows(input, previous))) ??
-||||||| base
-      (previous === null ? null : replaceStreamingMessageRows(input, previous)) ??
-=======
-      (previous === null ? null : updateTimelineRows(input, previous, resolve)) ??
->>>>>>> theirs
+          updateTimelineRows(input, previous, resolve))) ??
       deriveMessagesTimelineRows(input, resolve),
   };
 }

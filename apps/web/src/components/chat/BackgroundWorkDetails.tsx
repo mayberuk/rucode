@@ -31,7 +31,6 @@ import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { codexRunThreadId, parseCodexExecCommand } from "@t3tools/shared/codexExecRun";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 
-
 const CODEX_DRIVER = ProviderDriverKind.make("codex");
 
 /**
@@ -234,6 +233,7 @@ function BackgroundTaskRow({
   const waiting = item?.status === "waiting" || backgroundWorkHoldsCompletion([task]);
   const status = (
     <BackgroundWorkStatus
+      environmentId={environmentId}
       label={
         waiting
           ? gt({ context: "status of background work" })`Waiting`
@@ -460,7 +460,6 @@ function BackgroundWorkDetailsContent(
                 other.every((row) => row.task.kind === "command") ? gt`Commands` : gt`Tasks`
               }
             >
-<<<<<<< ours
               {other.map((section, index) => (
                 <BackgroundWorkBranchRow
                   key={section.task.taskId}
@@ -472,48 +471,6 @@ function BackgroundWorkDetailsContent(
                     section={section}
                     outputSize={props.tasks.length > 1 ? "compact" : "full"}
                     onOpenThread={props.onOpenThread}
-||||||| base
-              {other.map(({ task, title, command, commandAsTitle, outputItemId, item }, index) => {
-                const isLast = index === other.length - 1 && watches.length === 0;
-                const waiting = item?.status === "waiting" || backgroundWorkHoldsCompletion([task]);
-                const status = (
-                  <BackgroundWorkStatus
-                    label={
-                      waiting
-                        ? gt({ context: "status of background work" })`Waiting`
-                        : gt({ context: "status of background work" })`Running`
-                    }
-                    timing={
-                      item?.startedAt
-                        ? {
-                            status: waiting && item.status === "running" ? "waiting" : item.status,
-                            startedAt: DateTime.formatIso(item.startedAt),
-                            completedAt: null,
-                          }
-                        : null
-                    }
-=======
-              {other.map(({ task, title, command, commandAsTitle, outputItemId, item }, index) => {
-                const isLast = index === other.length - 1 && watches.length === 0;
-                const waiting = item?.status === "waiting" || backgroundWorkHoldsCompletion([task]);
-                const status = (
-                  <BackgroundWorkStatus
-                    environmentId={props.environmentId}
-                    label={
-                      waiting
-                        ? gt({ context: "status of background work" })`Waiting`
-                        : gt({ context: "status of background work" })`Running`
-                    }
-                    timing={
-                      item?.startedAt
-                        ? {
-                            status: waiting && item.status === "running" ? "waiting" : item.status,
-                            startedAt: DateTime.formatIso(item.startedAt),
-                            completedAt: null,
-                          }
-                        : null
-                    }
->>>>>>> theirs
                   />
                 </BackgroundWorkBranchRow>
               ))}

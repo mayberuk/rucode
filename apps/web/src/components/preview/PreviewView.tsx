@@ -25,7 +25,14 @@ import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { normalizePreviewUrl, isPreviewUrlNormalizationError, resolveAddressBarInput, previewPdfAssetUrl, resolveSearchUrlTemplate, iter8PageAddress } from "@t3tools/shared/preview";
+import {
+  normalizePreviewUrl,
+  isPreviewUrlNormalizationError,
+  resolveAddressBarInput,
+  previewPdfAssetUrl,
+  resolveSearchUrlTemplate,
+  iter8PageAddress,
+} from "@t3tools/shared/preview";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import {
@@ -47,10 +54,18 @@ import {
   updatePreviewServerSnapshot,
   useThreadPreviewState,
 } from "~/previewStateStore";
-import { resolveDiscoveredServerUrl, resolveExternalServerUrl, resolveIter8PageExternalUrl } from "~/browser/browserTargetResolver";
+import {
+  resolveDiscoveredServerUrl,
+  resolveExternalServerUrl,
+  resolveIter8PageExternalUrl,
+} from "~/browser/browserTargetResolver";
 import { environmentCatalog } from "~/connection/catalog";
 import { isElectron } from "~/env";
-import { useEnvironmentSupportsServerBrowser, useProject, useQuietThreadShell } from "~/state/entities";
+import {
+  useEnvironmentSupportsServerBrowser,
+  useProject,
+  useQuietThreadShell,
+} from "~/state/entities";
 import {
   useEnvironmentHttpBaseUrl,
   useEnvironmentMachine,
@@ -122,9 +137,6 @@ import { isEditableFocused } from "~/lib/editableFocus";
 import { useOwnerWindow } from "~/lib/ownerWindow";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
 import { type Iter8ComposeTarget, Iter8ReviewFrame } from "~/iter8/Iter8ReviewFrame";
-
-
-
 
 type SavedCaptureArtifact = Pick<
   DesktopPreviewScreenshotArtifact | SavedBrowserRecording,
@@ -1301,6 +1313,7 @@ export function PreviewView({
               configuredUrls={configuredUrls}
               recentEntries={recentHistoryEntries}
               onRemoveRecent={(url) => removeUrlForThread(threadRef, url)}
+              openDisabled={serverInputDisabled}
               onOpenUrl={(next) => void handleOpenServerUrl(next)}
             />
           ) : null}
@@ -1329,92 +1342,9 @@ export function PreviewView({
                   : {})}
               />
             </div>
-<<<<<<< ours
           ) : null}
         </div>
       </Iter8ReviewFrame>
-||||||| base
-          )
-        ) : null}
-        {showEmptyState ? (
-          <PreviewEmptyState
-            threadRef={threadRef}
-            environmentId={threadRef.environmentId}
-            configuredUrls={configuredUrls}
-            recentEntries={recentHistoryEntries}
-            onRemoveRecent={(url) => removeUrlForThread(threadRef, url)}
-            onOpenUrl={(next) => void handleOpenServerUrl(next)}
-          />
-        ) : null}
-        {snapshot && desktopOverlay ? (
-          <ZoomIndicator zoomFactor={desktopOverlay.zoomFactor} />
-        ) : null}
-        {desktopSlotShown ? null : pageOverlays}
-        {navStatus._tag === "LoadFailed" && navStatus.download ? (
-          <div className="absolute inset-0 z-10 bg-background">
-            <ServerTabFileNotShown
-              threadRef={threadRef}
-              tabId={snapshot?.tabId ?? ""}
-              url={navStatus.url}
-              download={navStatus.download}
-            />
-          </div>
-        ) : navStatus._tag === "LoadFailed" ? (
-          <div className="absolute inset-0 z-10 bg-background">
-            <PreviewUnreachable
-              url={navStatus.url}
-              code={navStatus.code}
-              description={navStatus.description}
-              onReload={handleRefresh}
-              {...(moveTarget === "server"
-                ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
-                : {})}
-            />
-          </div>
-        ) : null}
-      </div>
-=======
-          )
-        ) : null}
-        {showEmptyState ? (
-          <PreviewEmptyState
-            threadRef={threadRef}
-            environmentId={threadRef.environmentId}
-            configuredUrls={configuredUrls}
-            recentEntries={recentHistoryEntries}
-            onRemoveRecent={(url) => removeUrlForThread(threadRef, url)}
-            openDisabled={serverInputDisabled}
-            onOpenUrl={(next) => void handleOpenServerUrl(next)}
-          />
-        ) : null}
-        {snapshot && desktopOverlay ? (
-          <ZoomIndicator zoomFactor={desktopOverlay.zoomFactor} />
-        ) : null}
-        {desktopSlotShown ? null : pageOverlays}
-        {navStatus._tag === "LoadFailed" && navStatus.download ? (
-          <div className="absolute inset-0 z-10 bg-background">
-            <ServerTabFileNotShown
-              threadRef={threadRef}
-              tabId={snapshot?.tabId ?? ""}
-              url={navStatus.url}
-              download={navStatus.download}
-            />
-          </div>
-        ) : navStatus._tag === "LoadFailed" ? (
-          <div className="absolute inset-0 z-10 bg-background">
-            <PreviewUnreachable
-              url={navStatus.url}
-              code={navStatus.code}
-              description={navStatus.description}
-              onReload={handleRefresh}
-              {...(moveTarget === "server"
-                ? { move: { label: moveLabel, onMove: () => void handleMoveTab() } }
-                : {})}
-            />
-          </div>
-        ) : null}
-      </div>
->>>>>>> theirs
     </div>
   );
 }

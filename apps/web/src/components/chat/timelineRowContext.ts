@@ -136,16 +136,12 @@ export const TimelineRowCtx = createContext<TimelineRowSharedState>(null!);
 
 export const TimelineRowActivityCtx = createContext<TimelineRowActivityState>(null!);
 
-<<<<<<< ours
 /** Content a chat adds under one of its messages; null in a chat that adds none. */
 export const AfterTimelineMessageCtx = createContext<((messageId: string) => ReactNode) | null>(
   null,
 );
-||||||| base
-=======
 /** Rows, and entries of expanded tool groups, that the current text selection covers. */
 export const SelectedTimelineRowIdsCtx = createContext<ReadonlyArray<string>>([]);
->>>>>>> theirs
 
 export interface WorkGroupViewState {
   scrollPositions: Map<string, WorkGroupScrollAnchor>;

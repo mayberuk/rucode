@@ -18,7 +18,22 @@ import type { VcsStatusStreamEvent } from "@t3tools/contracts/git";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
-import { OrchestrationV2DispatchCommandError, ORCHESTRATION_V2_WS_METHODS, type OrchestrationV2Command, type OrchestrationV2DomainEvent, type OrchestrationV2ProjectedTurnItem, type OrchestrationV2ProviderThread, type OrchestrationV2Run, type OrchestrationV2ShellStreamItem, type OrchestrationV2ThreadProjection, type OrchestrationV2ThreadShell, type OrchestrationV2ThreadStreamItem, type OrchestrationV2TurnItem, type OrchestrationV2PlanArtifact, type OrchestrationV2ShellSnapshot } from "@t3tools/contracts/orchestrationV2";
+import {
+  OrchestrationV2DispatchCommandError,
+  ORCHESTRATION_V2_WS_METHODS,
+  type OrchestrationV2Command,
+  type OrchestrationV2DomainEvent,
+  type OrchestrationV2ProjectedTurnItem,
+  type OrchestrationV2ProviderThread,
+  type OrchestrationV2Run,
+  type OrchestrationV2ShellStreamItem,
+  type OrchestrationV2ThreadProjection,
+  type OrchestrationV2ThreadShell,
+  type OrchestrationV2ThreadStreamItem,
+  type OrchestrationV2TurnItem,
+  type OrchestrationV2PlanArtifact,
+  type OrchestrationV2ShellSnapshot,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { ServerConfig } from "@t3tools/contracts/server";
@@ -302,14 +317,10 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),
-<<<<<<< ours
     ...(thread.tags === undefined ? {} : { tags: thread.tags }),
-||||||| base
-=======
     ...(thread.pendingBackgroundTasks === undefined
       ? {}
       : { pendingBackgroundTasks: thread.pendingBackgroundTasks }),
->>>>>>> theirs
     ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
     ...(thread.delegatedFrom === undefined ? {} : { delegatedFrom: thread.delegatedFrom }),
     lineage: {
@@ -575,45 +586,18 @@ const handlers: Record<string, RpcHandler> = {
 };
 
 // Unanswered calls stay pending, like a server that has not replied yet.
-<<<<<<< ours
-const clientOf = (answers: typeof handlers) =>
+const clientOf = (answers: typeof handlers, environmentId: EnvironmentId) =>
   new Proxy(answers, {
-    get: (target, method: string) =>
-      target[method] ??
-      (() => {
-        const rpc = WsRpcGroup.requests.get(method);
-        return rpc && RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never;
-      }),
-||||||| base
-const client = new Proxy(handlers, {
-  get: (target, method: string) =>
-    target[method] ??
-    (() => {
-      const rpc = WsRpcGroup.requests.get(method);
-      return rpc && RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never;
-    }),
-});
-=======
-const clientOf = (environmentId: EnvironmentId) =>
-  new Proxy(handlers, {
     get: (target, method: string) => (input: never) => {
       const handler = target[method];
       if (handler) return handler(input, environmentId);
       const rpc = WsRpcGroup.requests.get(method);
       return rpc && RpcSchema.isStreamSchema(rpc.successSchema) ? Stream.never : Effect.never;
     },
->>>>>>> theirs
   }) as unknown as WsRpcProtocolClient;
 
-<<<<<<< ours
 const session: EnvironmentConnectionLease["session"] = {
-  client: clientOf(handlers),
-||||||| base
-const session: EnvironmentConnectionLease["session"] = {
-  client: client as unknown as WsRpcProtocolClient,
-=======
-const session: Omit<EnvironmentConnectionLease["session"], "client"> = {
->>>>>>> theirs
+  client: clientOf(handlers, ENVIRONMENT_ID),
   initialConfig: Effect.sync(serverConfig),
   subscribeServerConfig: subscribeConfig,
   ready: Effect.void,
@@ -642,78 +626,39 @@ const firstConnection: FakeConnection = {
 };
 let secondConnection: FakeConnection | null = null;
 
-<<<<<<< ours
-/** Stands in for client-runtime's ConnectionDriver: every connection opens a session above. */
-||||||| base
-/** Stands in for client-runtime's ConnectionDriver: every connection opens the session above. */
-=======
 /**
- * Stands in for client-runtime's ConnectionDriver: every connection opens the session above, so
- * a second registered machine starts with the same project and threads. Live updates reach only
- * the first machine.
+ * Stands in for client-runtime's ConnectionDriver. A registered machine without its own fixtures
+ * starts with the first one's project and threads; live updates reach only the first machine.
  */
->>>>>>> theirs
 export const fakeDriver = {
   connect: (
     entry: ConnectionCatalogEntry,
   ): Effect.Effect<EnvironmentConnectionLease, ConnectionAttemptError, Scope.Scope> =>
-<<<<<<< ours
     Effect.suspend(() => {
+      const { environmentId, label } = entry.target;
       const connection =
-        entry.target.environmentId === secondConnection?.environmentId
-          ? secondConnection
-          : firstConnection;
+        environmentId === secondConnection?.environmentId ? secondConnection : firstConnection;
+      const copy = connection === firstConnection && environmentId !== ENVIRONMENT_ID;
       const refusal = connection.refusal();
       return refusal !== null
         ? Effect.fail(refusal)
         : connection.session.ready.pipe(
             Effect.as({
               prepared: {
-                environmentId: connection.environmentId,
-                label: connection.label,
+                environmentId: copy ? environmentId : connection.environmentId,
+                label: copy ? label : connection.label,
                 httpBaseUrl: connection.origin,
                 socketUrl: connection.origin.replace(/^http/, "ws"),
                 httpAuthorization: null,
                 target: entry.target,
               },
-              session: connection.session,
+              session: copy
+                ? { ...connection.session, client: clientOf(handlers, environmentId) }
+                : connection.session,
               refusedRouteIds: [],
             }),
           );
     }),
-||||||| base
-    // Like the real driver, a connection is not up until its session is ready.
-    session.ready.pipe(
-      Effect.as({
-        prepared: {
-          environmentId: ENVIRONMENT_ID,
-          label: descriptor.label,
-          httpBaseUrl: window.location.origin,
-          socketUrl: window.location.origin.replace(/^http/, "ws"),
-          httpAuthorization: null,
-          target: entry.target,
-        },
-        session,
-        refusedRouteIds: [],
-      }),
-    ),
-=======
-    // Like the real driver, a connection is not up until its session is ready.
-    session.ready.pipe(
-      Effect.as({
-        prepared: {
-          environmentId: entry.target.environmentId,
-          label: entry.target.label,
-          httpBaseUrl: window.location.origin,
-          socketUrl: window.location.origin.replace(/^http/, "ws"),
-          httpAuthorization: null,
-          target: entry.target,
-        },
-        session: { ...session, client: clientOf(entry.target.environmentId) },
-        refusedRouteIds: [],
-      }),
-    ),
->>>>>>> theirs
   preflight: () => Effect.succeed(true),
   checkHost: () => Effect.succeed<RouteCheck>("unchecked"),
 };
@@ -750,14 +695,10 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
-<<<<<<< ours
     /** Added to what the server config reports, on top of the descriptor's. */
     readonly capabilities?: Record<string, unknown>;
-||||||| base
-=======
     /** Groups the project with its copy on another machine. */
     readonly repositoryIdentity?: OrchestrationProjectShell["repositoryIdentity"];
->>>>>>> theirs
   },
 ): Disposable {
   threads = fixtures;
@@ -997,38 +938,47 @@ export async function addSecondEnvironment(
     refusal: () => refusal,
     session: {
       ...session,
-      client: clientOf({
-        [WS_METHODS.subscribeServerConfig]: configStream,
-        [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () =>
-          subscribe<OrchestrationV2ShellStreamItem>(held ? [] : list(), (queue) => {
-            subscriber = queue;
-            return () => {
-              if (subscriber === queue) subscriber = null;
-            };
-          }),
-        [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: { readonly threadId: ThreadId }) => {
-          const thread = own.find((candidate) => candidate.id === input.threadId);
-          return thread === undefined
-            ? Stream.never
-            : subscribe<OrchestrationV2ThreadStreamItem>([
-                { kind: "snapshot", snapshotSequence: sequence, projection: projectionOf(thread) },
-                { kind: "synchronized" },
-              ]);
+      client: clientOf(
+        {
+          [WS_METHODS.subscribeServerConfig]: configStream,
+          [ORCHESTRATION_V2_WS_METHODS.subscribeShell]: () =>
+            subscribe<OrchestrationV2ShellStreamItem>(held ? [] : list(), (queue) => {
+              subscriber = queue;
+              return () => {
+                if (subscriber === queue) subscriber = null;
+              };
+            }),
+          [ORCHESTRATION_V2_WS_METHODS.subscribeThread]: (input: {
+            readonly threadId: ThreadId;
+          }) => {
+            const thread = own.find((candidate) => candidate.id === input.threadId);
+            return thread === undefined
+              ? Stream.never
+              : subscribe<OrchestrationV2ThreadStreamItem>([
+                  {
+                    kind: "snapshot",
+                    snapshotSequence: sequence,
+                    projection: projectionOf(thread),
+                  },
+                  { kind: "synchronized" },
+                ]);
+          },
+          [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) => {
+            dispatchedHere.push(command);
+            if (command.type !== "thread.tag.set") return Effect.never;
+            own = own.map((thread) =>
+              thread.id === command.threadId ? withTag(thread, command) : thread,
+            );
+            const changed = own.find((thread) => thread.id === command.threadId);
+            if (changed && subscriber !== null) {
+              Effect.runSync(Queue.offer(subscriber, threadUpdate(changed)));
+            }
+            return Effect.succeed({ sequence });
+          },
+          ...options.answers,
         },
-        [ORCHESTRATION_V2_WS_METHODS.dispatchCommand]: (command: OrchestrationV2Command) => {
-          dispatchedHere.push(command);
-          if (command.type !== "thread.tag.set") return Effect.never;
-          own = own.map((thread) =>
-            thread.id === command.threadId ? withTag(thread, command) : thread,
-          );
-          const changed = own.find((thread) => thread.id === command.threadId);
-          if (changed && subscriber !== null) {
-            Effect.runSync(Queue.offer(subscriber, threadUpdate(changed)));
-          }
-          return Effect.succeed({ sequence });
-        },
-        ...options.answers,
-      }),
+        environmentId,
+      ),
       initialConfig: Effect.succeed(config),
       subscribeServerConfig: configStream,
       closed: Effect.suspend(() => Deferred.await(lost)),

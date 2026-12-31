@@ -5,7 +5,6 @@ import { expect, it, vi } from "vite-plus/test";
 import { render, type Screen } from "../../../test/render";
 import { ThreadRelationshipsPanel } from "./ThreadRelationshipsControl";
 
-
 const { read, toast } = vi.hoisted(() => ({
   read: vi.fn<(input: unknown) => Promise<unknown>>(),
   toast: vi.fn(),
@@ -54,18 +53,10 @@ vi.mock(import("../../state/orchestration"), async (original) => {
 });
 vi.mock(import("../../state/entities"), async (original) => ({
   ...(await original()),
-<<<<<<< ours
-  useThreadProjection: () => null,
+  useThreadOutline: () => null,
   useThreadRelationshipShells: (ref: { threadId: ThreadId }) => [
     ref.threadId === handoffThreadId ? handoff : child,
   ],
-||||||| base
-  useThreadProjection: () => null,
-  useThreadRelationshipShells: () => [child],
-=======
-  useThreadOutline: () => null,
-  useThreadRelationshipShells: () => [child],
->>>>>>> theirs
   // The parent is absent from this client's shell, as for a parent never loaded here.
   useQuietThreadShell: () => null,
 }));
@@ -77,7 +68,6 @@ vi.mock(import("../ui/toast"), async (original) => {
   const actual = await original();
   return { ...actual, toastManager: { ...actual.toastManager, add: toast } };
 });
-
 
 const childPath = `/${childEnvironmentId}/${childThreadId}`;
 const parentPath = `/${parentEnvironmentId}/parent-thread`;

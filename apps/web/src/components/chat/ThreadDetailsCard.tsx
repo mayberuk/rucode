@@ -13,7 +13,11 @@ import { cn } from "../../lib/utils";
 import { Popover, PopoverPopup, PopoverCreateHandle } from "../ui/popover";
 import { selectThreadPanelOpen, useRightPanelStore } from "../../rightPanelStore";
 import { useChatCanvas } from "./ChatCanvasContext";
-import { THREAD_DETAILS_CARD_GAP, resolveThreadDetailsCardDensity, fittingThreadDetailsHeight } from "./threadDetailsCardLayout";
+import {
+  THREAD_DETAILS_CARD_GAP,
+  resolveThreadDetailsCardDensity,
+  fittingThreadDetailsHeight,
+} from "./threadDetailsCardLayout";
 import { observeResize } from "../../lib/observeResize";
 import { requestWorkspaceFocus } from "../../lib/workspaceFocus";
 import { useOwnerWindow } from "../../lib/ownerWindow";
@@ -124,29 +128,11 @@ export function ThreadDetailsCard({
     const measure = () => {
       const frame = element.closest<HTMLElement>("[data-thread-details-card]");
       const next = element.offsetHeight + (frame ? frame.offsetHeight - frame.clientHeight : 0);
-<<<<<<< ours
-      const fittingHeight = fittingThreadDetailsHeight(element, next);
-||||||| base
-      // PR and issue lists, servers, repositories, tasks, lineage, side chats and automations scroll as they grow.
-      // Counting them toward density would hide the section and workspace controls when the user asks to see more.
-      const lists = element.querySelectorAll<HTMLElement>(
-        "[data-thread-relationships-panel], [data-thread-side-chats-panel], [data-thread-details-pr-list], [data-thread-details-issue-list], [data-thread-automations-panel], [data-thread-details-server-overflow], [data-thread-details-repository-overflow], [data-thread-details-task-list]",
-      );
-      const fittingHeight =
-        next - Array.from(lists).reduce((sum, list) => sum + list.offsetHeight, 0);
-=======
-      // PR and issue lists, servers, repositories, tasks, lineage, side chats and automations scroll as they grow.
-      // Counting them toward density would hide the section and workspace controls when the user asks to see more.
-      const lists = element.querySelectorAll<HTMLElement>(
-        "[data-thread-relationships-panel], [data-thread-side-chats-panel], [data-thread-details-pr-list], [data-thread-details-issue-list], [data-thread-automations-panel], [data-thread-details-server-overflow], [data-thread-details-repository-overflow], [data-thread-details-task-list]",
-      );
       const fittingHeight = Math.max(
         0,
-        next -
-          Array.from(lists).reduce((sum, list) => sum + list.offsetHeight, 0) -
+        fittingThreadDetailsHeight(element, next) -
           (density === "compact" ? compactRetainedWorkspaceHeight(element) : 0),
       );
->>>>>>> theirs
       setMeasurements((current) => {
         const heights = current.key === measurementKey ? current.heights : { full: 0, compact: 0 };
         return current.key === measurementKey && heights[density] === fittingHeight

@@ -247,7 +247,20 @@ import {
 import { MarkdownMermaidCodeBlock } from "./chat/MarkdownMermaidCodeBlock";
 import { MarkdownTable } from "./chat/MarkdownTable";
 import { MarkdownDetails } from "./chat/MarkdownDetails";
-import { authoredImageSizeStyle, ChatMarkdownAssetImage, ChatMarkdownImage, ChatMarkdownImageFallback, ChatMarkdownVideo, MarkdownLinkContext, markdownDestination, markdownImageCopy, resolvePanelFilePath, threadPanelRoot, ChatMarkdownRemoteMedia, loadGatedMediaInsideLink } from "./chat/ChatMarkdownMedia";
+import {
+  authoredImageSizeStyle,
+  ChatMarkdownAssetImage,
+  ChatMarkdownImage,
+  ChatMarkdownImageFallback,
+  ChatMarkdownVideo,
+  MarkdownLinkContext,
+  markdownDestination,
+  markdownImageCopy,
+  resolvePanelFilePath,
+  threadPanelRoot,
+  ChatMarkdownRemoteMedia,
+  loadGatedMediaInsideLink,
+} from "./chat/ChatMarkdownMedia";
 import { MarkdownExternalLinkContent } from "./chat/MarkdownExternalLink";
 import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 import { canUseMarkdownFileShellActions } from "./chat/MarkdownFileLink.logic";
@@ -477,53 +490,11 @@ type MarkdownComponents = {
   >;
 };
 
-<<<<<<< ours
-// react-markdown's defaultUrlTransform: relative URLs, and absolute ones with a safe protocol.
-const SAFE_PROTOCOL = /^(?:https?|ircs?|mailto|xmpp)$/i;
-function safeUrl(value: string): string {
-  const colon = value.indexOf(":");
-  const before = (character: string) => {
-    const at = value.indexOf(character);
-    return at !== -1 && colon > at;
-  };
-  return colon === -1 ||
-    before("/") ||
-    before("?") ||
-    before("#") ||
-    SAFE_PROTOCOL.test(value.slice(0, colon))
-    ? value
-    : "";
-}
-
 const parseChatThreadLinkHref = (
   href: string,
   environmentId: EnvironmentId | null,
   linkAddresses: ReadonlyArray<string>,
 ) => parseThreadLinkHref(href, [...threadLinkOrigins(environmentId), ...linkAddresses]);
-||||||| base
-// react-markdown's defaultUrlTransform: relative URLs, and absolute ones with a safe protocol.
-const SAFE_PROTOCOL = /^(?:https?|ircs?|mailto|xmpp)$/i;
-function safeUrl(value: string): string {
-  const colon = value.indexOf(":");
-  const before = (character: string) => {
-    const at = value.indexOf(character);
-    return at !== -1 && colon > at;
-  };
-  return colon === -1 ||
-    before("/") ||
-    before("?") ||
-    before("#") ||
-    SAFE_PROTOCOL.test(value.slice(0, colon))
-    ? value
-    : "";
-}
-
-const parseChatThreadLinkHref = (href: string, environmentId: EnvironmentId | null) =>
-  parseThreadLinkHref(href, threadLinkOrigins(environmentId));
-=======
-const parseChatThreadLinkHref = (href: string, environmentId: EnvironmentId | null) =>
-  parseThreadLinkHref(href, threadLinkOrigins(environmentId));
->>>>>>> theirs
 
 const NO_MARKDOWN_EDITORS: ReadonlyArray<EditorId> = [];
 
@@ -1488,16 +1459,12 @@ const ChatMarkdownRendererContext = React.createContext<
 
 // Isolate streamed source text from the renderer context; only offset-based renderers need it.
 const ChatMarkdownTextContext = React.createContext("");
-<<<<<<< ours
 const ChatMarkdownCitationsContext = React.createContext<{
   readonly numbers: ReadonlyMap<HastElement, number>;
   readonly offset: number;
 } | null>(null);
-||||||| base
-=======
 // Bumps only when a reused pre-parsed tree (e.g. FileMarkdownPreview) updates authored link syntax.
 const ChatMarkdownLinkRevisionContext = React.createContext(0);
->>>>>>> theirs
 
 // A quote card is a block. These say nothing else shares its paragraph or list item on that side.
 const LIST_MARKER = String.raw`(?:[-*+]|\d+[.)])[ \t]+`;
@@ -1719,15 +1686,9 @@ const CHAT_MARKDOWN_COMPONENTS = {
       renderContextReference,
       windowsDrivePaths,
     } = use(ChatMarkdownRendererContext);
-<<<<<<< ours
-    const text = use(ChatMarkdownTextContext);
     const citations = use(ChatMarkdownCitationsContext);
     // Messages can render before a server says its link address, so read it here to follow it.
     const linkAddresses = useAtomValue(linkAddressesAtom);
-||||||| base
-    const text = use(ChatMarkdownTextContext);
-=======
->>>>>>> theirs
     const citation = href ? parseAssistantCitationHref(href) : null;
     const contextReference = href ? parseComposerContextHref(href) : null;
     // Only these embeds depend on the text around them. Reading it for every link would render
@@ -1740,21 +1701,14 @@ const CHAT_MARKDOWN_COMPONENTS = {
       before !== undefined && CITATION_LEADS_BLOCK.test(text.slice(0, before));
     const endsBlock = () => after !== undefined && CITATION_ENDS_BLOCK.test(text.slice(after));
     if (citation) {
-<<<<<<< ours
       const number = node ? citations?.numbers.get(node) : undefined;
       return (
         <AssistantCitationEmbed
           citation={citation}
-          leading={leading}
-          trailing={trailing}
+          leading={leadsBlock()}
+          trailing={endsBlock()}
           number={number === undefined ? undefined : number + (citations?.offset ?? 0)}
         />
-||||||| base
-      return <AssistantCitationEmbed citation={citation} leading={leading} trailing={trailing} />;
-=======
-      return (
-        <AssistantCitationEmbed citation={citation} leading={leadsBlock()} trailing={endsBlock()} />
->>>>>>> theirs
       );
     }
     const threadLink = href ? parseChatThreadLinkHref(href, environmentId, linkAddresses) : null;
@@ -2872,7 +2826,6 @@ function ChatMarkdown({
           streamingBlocks.tail.includes("★ Insight")
         : text.includes("★ Insight")),
   });
-<<<<<<< ours
   const explanationMarkdown = parseOptions(NO_EXTENSIONS, {
     math: componentState.mathEnabled,
     localFileLinks: !componentState.sourceControlContent,
@@ -2882,53 +2835,6 @@ function ChatMarkdown({
     questions: false,
     insights: false,
   });
-  const sources =
-    streamingBlocks === null
-      ? [
-          <MarkdownSource
-            key={0}
-            text={shownText}
-            offset={0}
-            markdown={markdown}
-            citationNumberOffset={citationNumberOffset}
-            cache={!props.isStreaming}
-          />,
-        ]
-      : [
-          ...getFinishedMarkdownElements(streamingBlocks.finished, markdown),
-          <MarkdownSource
-            key={streamingBlocks.finished.length}
-            text={streamingBlocks.tail}
-            offset={streamingBlocks.finishedLength}
-            markdown={markdown}
-            // Every block before the last is finished, so its parse can be reused.
-            cache={!props.isStreaming}
-          />,
-        ];
-||||||| base
-  const sources =
-    streamingBlocks === null
-      ? [
-          <MarkdownSource
-            key={0}
-            text={text}
-            offset={0}
-            markdown={markdown}
-            cache={!props.isStreaming}
-          />,
-        ]
-      : [
-          ...getFinishedMarkdownElements(streamingBlocks.finished, markdown),
-          <MarkdownSource
-            key={streamingBlocks.finished.length}
-            text={streamingBlocks.tail}
-            offset={streamingBlocks.finishedLength}
-            markdown={markdown}
-            // Every block before the last is finished, so its parse can be reused.
-            cache={!props.isStreaming}
-          />,
-        ];
-=======
   const linkRevision = tree ? recordMarkdownLinkSources(tree, text) : 0;
   const sources = tree ? (
     <ChatMarkdownTextContext value={text}>
@@ -2940,9 +2846,10 @@ function ChatMarkdown({
     [
       <MarkdownSource
         key={0}
-        text={text}
+        text={shownText}
         offset={0}
         markdown={markdown}
+        citationNumberOffset={citationNumberOffset}
         cache={!props.isStreaming}
       />,
     ]
@@ -2959,7 +2866,6 @@ function ChatMarkdown({
       />,
     ]
   );
->>>>>>> theirs
 
   return (
     <Root

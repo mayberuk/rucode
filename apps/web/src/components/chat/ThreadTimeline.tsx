@@ -47,13 +47,9 @@ export function ThreadTimeline({
   hidesMessage?: ((message: { readonly id: string; readonly text: string }) => boolean) | undefined;
 }) {
   const visibleTurnItems = useTimelineVisibleTurnItems(threadDetailRef);
-<<<<<<< ours
   const snapshotCards = usePluginThreadCards(threadDetailRef)?.cards;
   const pluginCards = snapshotCards?.filter((card) => pluginCardRenderer(card.kind) !== null);
-||||||| base
-=======
   const nodes = useThreadNodes(threadDetailRef);
->>>>>>> theirs
   const remembered = peekRememberedThreadTimeline<ReadonlyArray<TimelineEntry>>(activeThreadKey);
   const serverEntries = useIncrementalTimelineEntries(
     activeThreadKey,

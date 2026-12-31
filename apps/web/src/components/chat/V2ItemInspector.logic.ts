@@ -95,13 +95,7 @@ export function inspectorRepeatsLabel(item: OrchestrationV2TurnItem, label: stri
   switch (item.type) {
     // The label is the notice's own message, in the app's language.
     case "system_notice":
-<<<<<<< ours
-      return item.promptBlockedReason !== undefined || item.message.trim() === text;
-||||||| base
-      return item.message.trim() === text;
-=======
       return true;
->>>>>>> theirs
     case "notification":
       return (
         item.detail?.trim() === text ||
