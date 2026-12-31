@@ -69,6 +69,7 @@ import { MachinesSettings } from "./MachinesSettings";
 import { MemoryList } from "./MemoryList";
 import { settingsScopeEnvironmentLabel } from "./settingsScopeAxis";
 import { SettingsGroup } from "./SettingsGroup";
+import { WatcherSettingsSection } from "./WatcherSettingsSection";
 import {
   SettingsPageContainer,
   SettingsRow,
@@ -847,6 +848,7 @@ export function CoordinatorsSettings() {
   return (
     <SettingsPageContainer>
       <ChiefSettingsSection workspaceNames={workspaceNames} />
+      <WatcherSettingsSection />
       <SettingsSearchTarget id="coordinators" className="flex flex-col gap-8">
         {listed.map((environment) => (
           <CoordinatorSection

@@ -1865,6 +1865,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("chief notifications quiet hours change settings remember memory")],
   },
   {
+    id: "watcher",
+    title: msg("Watcher"),
+    to: "/settings/coordinators",
+    searchTerms: [msg("Chief’s hourly check")],
+  },
+  {
     id: "coordinators",
     title: msg("Coordinators"),
     to: "/settings/coordinators",

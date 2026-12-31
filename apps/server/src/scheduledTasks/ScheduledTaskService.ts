@@ -31,6 +31,8 @@ import {
   scheduledTaskEffectiveSendMode,
   scheduledTaskThreadMode,
   managedRuntimeModeDenial,
+  isDeliveredProviderTurn,
+  latestProviderTurnForAttempt,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -74,6 +76,15 @@ import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as DueHint from "../scheduling/DueHint.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import {
+  encodeWatcherCheckItems,
+  encodeWatcherWakeKeys,
+  readWatcherCheckOutput,
+  WATCHER_CHECK_OUTPUT_BYTES,
+  WATCHER_CHECK_TIMEOUT,
+  WATCHER_FINDINGS_PREFIX,
+} from "./watcherCheck.ts";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import {
   latestExecutedRun,
@@ -290,6 +301,7 @@ interface ScheduledTaskRow {
   readonly run_count: number;
   readonly gate_script: string | null;
   readonly gate_reports_broken: number;
+  readonly check_mode: ScheduledTask["checkMode"] | null;
   readonly webhook_token: string | null;
   readonly webhook_secret: string | null;
 }
@@ -320,6 +332,10 @@ interface WebhookDeliveryRow extends WebhookDeliverySummaryRow {
   readonly rendered_prompt: string | null;
 }
 
+export type ScheduledTaskSaveInput = ScheduledTaskUpsertInput & {
+  readonly expectedGateScript?: string | undefined;
+};
+
 export class ScheduledTaskService extends Context.Service<
   ScheduledTaskService,
   {
@@ -331,7 +347,7 @@ export class ScheduledTaskService extends Context.Service<
     ) => Effect.Effect<ScheduledTask | null, ScheduledTaskError>;
     readonly subscribeList: () => Stream.Stream<ScheduledTaskListResult, ScheduledTaskError>;
     readonly upsert: (
-      input: ScheduledTaskUpsertInput,
+      input: ScheduledTaskSaveInput,
     ) => Effect.Effect<ScheduledTaskMutationResult, ScheduledTaskError>;
     readonly setEnabled: (
       input: ScheduledTaskSetEnabledInput,
@@ -530,6 +546,7 @@ const decodeRow = Effect.fnUntraced(
       runCount: row.run_count,
       ...(row.gate_script === null ? {} : { gateScript: row.gate_script }),
       ...(row.gate_reports_broken === 1 ? { gateReportsBroken: true as const } : {}),
+      ...(row.check_mode == null ? {} : { checkMode: row.check_mode }),
       ...(webhook === undefined ? {} : { webhook }),
     });
   },
@@ -623,6 +640,7 @@ export const layer = Layer.effect(
       );
     });
     const processRunner = yield* Effect.serviceOption(ProcessRunner.ProcessRunner);
+    const settings = yield* Effect.serviceOption(ServerSettings.ServerSettingsService);
     // Scratch, and a plain folder holding no repository, cannot hold a worktree; a plain
     // folder that holds repositories gets a task folder, as a hand-started thread does.
     // Checked at fire time too: rows saved before this fallback, or whose folder has
@@ -706,6 +724,7 @@ export const layer = Layer.effect(
         run_count,
         gate_script,
         gate_reports_broken,
+        check_mode,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -754,6 +773,7 @@ export const layer = Layer.effect(
         run_count,
         gate_script,
         gate_reports_broken,
+        check_mode,
         webhook_token,
         webhook_secret
       FROM scheduled_tasks
@@ -865,6 +885,7 @@ export const layer = Layer.effect(
           run_count,
           gate_script,
           gate_reports_broken,
+          check_mode,
           webhook_token,
           webhook_secret
         )
@@ -895,6 +916,7 @@ export const layer = Layer.effect(
           ${task.runCount},
           ${task.gateScript ?? null},
           ${task.gateReportsBroken ? 1 : 0},
+          ${task.checkMode ?? null},
           ${webhook.token},
           ${webhook.secret}
         WHERE ${requireExisting ? 0 : 1} = 1
@@ -933,6 +955,7 @@ export const layer = Layer.effect(
           interaction_mode = excluded.interaction_mode,
           gate_script = excluded.gate_script,
           gate_reports_broken = excluded.gate_reports_broken,
+          check_mode = excluded.check_mode,
           updated_at = excluded.updated_at,
           -- Keep a next_run_at that a finishing run moved during this save, unless
           -- another edit changed the schedule or enabled state meanwhile.
@@ -1182,6 +1205,41 @@ export const layer = Layer.effect(
       ),
     );
 
+    const recordWatcherDelivery = Effect.fn("ScheduledTaskService.recordWatcherDelivery")(
+      function* (
+        thread: { readonly threadId: ThreadId; readonly projectId: ProjectId },
+        run: OrchestrationV2Run,
+        messageId: MessageId,
+      ) {
+        if (run.activeAttemptId == null) return;
+        const [check] = yield* sql<{ readonly mode: "compare" | "decide" }>`
+          SELECT mode FROM scheduled_task_checks
+          WHERE message_id = ${messageId} AND delivered_at IS NULL
+        `.pipe(NodeSqliteClient.readOnly);
+        if (check === undefined) return;
+        const { messages, providerTurns } = yield* threadManagement.getProjectThreadRecords(
+          thread,
+          ["messages", "providerTurns"],
+          { messageIds: [messageId], providerTurnAttemptId: run.activeAttemptId },
+        );
+        if (
+          check.mode === "decide" &&
+          !messages.some(({ text }) => text.startsWith(WATCHER_FINDINGS_PREFIX + "\n"))
+        ) {
+          return;
+        }
+        const turn = latestProviderTurnForAttempt(providerTurns, run.activeAttemptId);
+        if (turn === undefined || !isDeliveredProviderTurn(turn)) return;
+        const deliveredAt = run.completedAt ?? (yield* localNow);
+        yield* sql`UPDATE scheduled_task_checks
+          SET delivered_at = ${iso(deliveredAt)}
+          WHERE message_id = ${messageId} AND delivered_at IS NULL`;
+      },
+      Effect.catch((cause) =>
+        Effect.logWarning("Could not record delivery of hourly check.", cause),
+      ),
+    );
+
     // A dispatch is recorded once accepted; the turn can still fail, so follow it (from the
     // pending_outcome columns again after a restart). A one-time task whose turn completed at
     // or after its runAt is spent, so it is removed; its thread stays. A paused task always
@@ -1379,6 +1437,7 @@ export const layer = Layer.effect(
           }
         }
         if (run.status === "completed" && !undelivered) {
+          yield* recordWatcherDelivery(thread, run, messageId);
           const cleared = yield* clearHeldWarning(isContinuation || run.id !== messageRunId);
           const unqueued = yield* markQueued(false);
           const removed = yield* sql`
@@ -1487,10 +1546,10 @@ export const layer = Layer.effect(
         Effect.asVoid,
       );
 
-    // Passed: exit 0. Skipped: exit 1, and for a saved command any other. A string: it is broken.
-    const checkGate = Effect.fn("ScheduledTaskService.checkGate")(function* (
+    const runGateScript = Effect.fn("ScheduledTaskService.runGateScript")(function* (
       task: ScheduledTask,
       script: string,
+      limits: { readonly timeout: Duration.Input; readonly maxOutputBytes: number },
     ) {
       if (Option.isNone(processRunner)) return "Gate scripts cannot run on this server.";
       // A bound run works in its thread's folder, whatever strategy the task saved.
@@ -1505,7 +1564,7 @@ export const layer = Layer.effect(
       }
       // An agent's script runs without a sandbox, so it needs the access it was saved with.
       if (
-        task.gateReportsBroken &&
+        (task.gateReportsBroken || task.checkMode !== undefined) &&
         (managedRuntimeModeDenial(managedPolicy.summary, "full-access") !== undefined ||
           [task.runtimeMode, thread?.runtimeMode].some(
             (mode) => mode !== undefined && mode !== "full-access",
@@ -1536,9 +1595,8 @@ export const layer = Layer.effect(
           args: [script],
           shell: true,
           cwd: folder,
-          timeout: GATE_TIMEOUT,
+          ...limits,
           timeoutBehavior: "timedOutResult",
-          maxOutputBytes: 4096,
           outputMode: "truncate",
         });
       const result = yield* runIn(cwd).pipe(
@@ -1552,13 +1610,112 @@ export const layer = Layer.effect(
         Effect.result,
       );
       if (Result.isFailure(result)) return `Gate script could not run: ${result.failure.message}`;
-      if (result.success.timedOut) return `Gate script timed out after ${GATE_TIMEOUT}.`;
-      const { code, stdout, stderr } = result.success;
+      return result.success;
+    });
+
+    // Passed: exit 0. Skipped: exit 1, and for a saved command any other. A string: it is broken.
+    const checkGate = Effect.fn("ScheduledTaskService.checkGate")(function* (
+      task: ScheduledTask,
+      script: string,
+    ) {
+      const result = yield* runGateScript(task, script, {
+        timeout: GATE_TIMEOUT,
+        maxOutputBytes: 4096,
+      });
+      if (typeof result === "string") return result;
+      if (result.timedOut) return `Gate script timed out after ${GATE_TIMEOUT}.`;
+      const { code, stdout, stderr } = result;
       if (code === 0) return "passed";
       if (code === 1 || !task.gateReportsBroken) return "skipped";
       const said = `${stderr}\n${stdout}`.trim().slice(0, 500);
       return `Gate script exited ${code}${said === "" ? "." : `: ${said}`}`;
     });
+
+    const readWatcherMode = (task: ScheduledTask) =>
+      Option.isNone(settings)
+        ? Effect.succeed("off" as const)
+        : settings.value.getSettings.pipe(
+            Effect.map(({ watcherEnabled, watcherCheckMode }) => {
+              if (!watcherEnabled || watcherCheckMode === "off") return "off";
+              return watcherCheckMode === "on" && task.checkMode === "decide"
+                ? "decide"
+                : "compare";
+            }),
+            Effect.orElseSucceed(() => "off" as const),
+          );
+
+    const runWatcherCheck = Effect.fn("ScheduledTaskService.runWatcherCheck")(
+      function* (task: ScheduledTask, script: string, startedAtIso: string, messageId: MessageId) {
+        const initialMode = yield* readWatcherMode(task);
+        if (initialMode === "off") return;
+        const before = yield* Clock.currentTimeMillis;
+        const output = yield* runGateScript(task, script, {
+          timeout: WATCHER_CHECK_TIMEOUT,
+          maxOutputBytes: WATCHER_CHECK_OUTPUT_BYTES,
+        });
+        const checkedAt = yield* Clock.currentTimeMillis;
+        const modeAfterScript = yield* readWatcherMode(task);
+        if (modeAfterScript === "off") return;
+        const mode = initialMode === "compare" ? "compare" : modeAfterScript;
+        const items = typeof output === "string" ? output : readWatcherCheckOutput(output);
+        const repeatSince = iso(DateTime.makeUnsafe(checkedAt - 4 * 60 * 60_000));
+        const recent =
+          typeof items === "string" || items.length === 0
+            ? []
+            : yield* sql<{ readonly key: string }>`
+                SELECT DISTINCT item.value AS key
+                FROM scheduled_task_checks, json_each(wake_keys_json) AS item
+                WHERE task_id = ${task.id} AND mode = ${mode}
+                  AND started_at >= ${task.createdAt}
+                  AND delivered_at > ${repeatSince}
+              `.pipe(NodeSqliteClient.readOnly);
+        const told = new Set(recent.map(({ key }) => key));
+        const findings = typeof items === "string" ? [] : items.filter(({ key }) => !told.has(key));
+        const prompt =
+          findings.length === 0
+            ? undefined
+            : [
+                WATCHER_FINDINGS_PREFIX,
+                ...findings.map(({ sentence, chat }) =>
+                  chat === null ? `- ${sentence}` : `- ${sentence} (Chat ${chat})`,
+                ),
+                "",
+                task.prompt,
+              ].join("\n");
+        const error =
+          typeof items === "string"
+            ? items
+            : prompt !== undefined && prompt.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+              ? "The findings do not fit in the scheduled prompt."
+              : null;
+        const itemsJson = typeof items === "string" ? null : yield* encodeWatcherCheckItems(items);
+        const wakeKeysJson = yield* encodeWatcherWakeKeys(
+          error === null ? findings.map(({ key }) => key) : [],
+        );
+        yield* sql`
+          INSERT INTO scheduled_task_checks (
+            message_id, task_id, started_at, duration_ms, mode, status, error, items_json, wake_keys_json
+          ) VALUES (
+            ${messageId}, ${task.id}, ${startedAtIso}, ${Math.max(0, checkedAt - before)}, ${mode},
+            ${error === null ? "ok" : "broken"}, ${error},
+            ${itemsJson}, ${wakeKeysJson}
+          )
+        `;
+        if (error !== null || mode !== "decide" || (yield* readWatcherMode(task)) !== "decide") {
+          return;
+        }
+        return { skip: findings.length === 0, prompt };
+      },
+      (effect, task) =>
+        effect.pipe(
+          Effect.catch((cause) =>
+            Effect.logWarning("Could not record hourly check. Running the full check.", {
+              taskId: task.id,
+              cause,
+            }).pipe(Effect.as(undefined)),
+          ),
+        ),
+    );
 
     const runTask = Effect.fn("ScheduledTaskService.runTask")(function* (
       task: ScheduledTask,
@@ -1723,9 +1880,29 @@ export const layer = Layer.effect(
             return { task: active, threadId: null, dispatchFailed: false };
           }
         }
+        const fireKey =
+          webhook === undefined
+            ? directRunFireKey(active.id, startedAt, trigger)
+            : `${active.id}:webhook:${webhook.deliveryId}`;
+        const commandId = CommandId.make(`scheduled-task:${fireKey}`);
+        const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
         // Run now and webhook deliveries are explicit requests, so only timed runs check first.
         let brokenCheck: string | undefined;
-        if (trigger === "scheduled" && active.gateScript !== undefined) {
+        let watcherCheck:
+          | { readonly skip: boolean; readonly prompt: string | undefined }
+          | undefined;
+        if (
+          trigger === "scheduled" &&
+          active.gateScript !== undefined &&
+          active.checkMode !== undefined &&
+          registration === undefined
+        ) {
+          watcherCheck = yield* runWatcherCheck(active, active.gateScript, startedAtIso, messageId);
+        } else if (
+          trigger === "scheduled" &&
+          active.gateScript !== undefined &&
+          active.checkMode === undefined
+        ) {
           const gate = yield* checkGate(active, active.gateScript);
           if (gate !== "passed" && gate !== "skipped" && active.gateReportsBroken) {
             brokenCheck = gate;
@@ -1745,6 +1922,14 @@ export const layer = Layer.effect(
           (checksQueuedRun || (trigger === "scheduled" && active.gateScript !== undefined)) &&
           (yield* findTask(active.id))?.updatedAt !== active.updatedAt
         ) {
+          return { task: active, threadId: null, dispatchFailed: false };
+        }
+        if (watcherCheck?.skip) {
+          yield* rescheduleMissedRun(
+            active,
+            DateTime.max(startedAt, yield* localNow),
+            "no new hourly check findings",
+          );
           return { task: active, threadId: null, dispatchFailed: false };
         }
         // Reject queued deliveries after pause, same-id recreation or trigger changes.
@@ -1783,15 +1968,9 @@ export const layer = Layer.effect(
 
         yield* notifyChanged;
 
-        const fireKey =
-          webhook === undefined
-            ? directRunFireKey(active.id, startedAt, trigger)
-            : `${active.id}:webhook:${webhook.deliveryId}`;
-        const commandId = CommandId.make(`scheduled-task:${fireKey}`);
-        const messageId = MessageId.make(`scheduled-task-message:${fireKey}`);
         const prompt =
           brokenCheck === undefined
-            ? (webhook?.prompt ?? active.prompt)
+            ? (webhook?.prompt ?? watcherCheck?.prompt ?? active.prompt)
             : `The check that decides whether this task wakes you is broken. ${brokenCheck}\nFix or remove it with schedule_task (scheduledTaskId ${active.id}), or ask the user if that is refused.\n\n${active.prompt}`;
         const threadMode = scheduledTaskThreadMode(active);
         const handlerDispatch =
@@ -2392,7 +2571,7 @@ export const layer = Layer.effect(
 
     const saveTaskInTx = Effect.fnUntraced(function* (
       id: ScheduledTaskId,
-      input: ScheduledTaskUpsertInput,
+      input: ScheduledTaskSaveInput,
       initial: ScheduledTask | null,
       origin: WebhookOrigin,
     ) {
@@ -2400,6 +2579,17 @@ export const layer = Layer.effect(
       const existingTask = yield* findTask(id, origin);
       if (input.requireExisting === true && existingTask === null) {
         return yield* taskError("Schedule task not found.", { taskId: id });
+      }
+      if (
+        input.expectedGateScript !== undefined &&
+        existingTask?.gateScript !== input.expectedGateScript
+      ) {
+        return yield* taskError(
+          "The check script changed before saving. Review it and try again.",
+          {
+            taskId: id,
+          },
+        );
       }
       // Preserve a concurrent toggle or departure disable on an unrelated edit.
       const enabled =
@@ -2501,6 +2691,17 @@ export const layer = Layer.effect(
       }
       const gateScript =
         input.gateScript === undefined ? existingTask?.gateScript : input.gateScript;
+      const existingCheckMode = existingTask?.checkMode;
+      const checkMode =
+        gateScript == null || input.checkMode === null
+          ? undefined
+          : (input.checkMode ??
+            (existingCheckMode === "decide" && gateScript !== existingTask?.gateScript
+              ? "compare"
+              : existingCheckMode));
+      if (input.checkMode !== undefined && gateScript == null) {
+        return yield* taskError("An hourly check mode needs a script.", { taskId: id });
+      }
       const gateReportsBroken =
         input.gateReportsBroken ??
         (gateScript === existingTask?.gateScript && existingTask?.gateReportsBroken === true);
@@ -2535,6 +2736,7 @@ export const layer = Layer.effect(
         ...(existingTask?.lastRunInProgress === true ? { lastRunInProgress: true } : {}),
         runCount: existingTask?.runCount ?? 0,
         ...(gateScript == null ? {} : { gateScript }),
+        ...(checkMode === undefined ? {} : { checkMode }),
         ...(gateScript != null && gateReportsBroken ? { gateReportsBroken: true as const } : {}),
       };
       yield* saveTask(

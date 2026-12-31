@@ -309,7 +309,9 @@ export interface OrchestratorMcpServiceShape {
   ) => Effect.Effect<OrchestratorMcpListScheduledTasksResult, OrchestratorMcpFailure>;
   readonly updateScheduledTask: (
     scope: McpInvocationScope,
-    input: OrchestratorMcpUpdateScheduledTaskInput,
+    input: OrchestratorMcpUpdateScheduledTaskInput & {
+      readonly checkMode?: ScheduledTask["checkMode"] | null;
+    },
   ) => Effect.Effect<OrchestratorMcpScheduleTaskResult, OrchestratorMcpFailure>;
   readonly deleteScheduledTask: (
     scope: McpInvocationScope,
@@ -410,6 +412,7 @@ function scheduledTaskSummary(task: ScheduledTask, mayRun: boolean): Orchestrato
     // A fresh-session or new-thread task always queues; the stored mode returns with `continue`.
     sendMode: scheduledTaskEffectiveSendMode(task),
     ...(task.gateScript === undefined ? {} : { checkScript: task.gateScript }),
+    ...(task.checkMode === undefined ? {} : { checkMode: task.checkMode }),
     schedule: task.schedule,
     nextRunAt: task.nextRunAt,
     lastRunStatus:
@@ -3659,8 +3662,24 @@ const make = Effect.gen(function* () {
             ? existing.workspaceStrategy
             : yield* scheduledTaskWorkspaceStrategy(threadId !== null, existing.projectId);
         const editor = promptEditor(scope);
+        if (input.checkMode !== undefined) {
+          if (
+            parent === undefined ||
+            limits.runtimeMode !== "full-access" ||
+            (!isChief(scope, scope.chiefThreadId) &&
+              (scope.coordinatorRole !== "coordinator" || scope.thread?.subagent === true))
+          ) {
+            return yield* failure(
+              "invalid_request",
+              "Only a full-access Chief or coordinator can change the check mode.",
+            );
+          }
+          if (existing.gateScript === undefined) {
+            return yield* failure("invalid_request", "This scheduled task has no check script.");
+          }
+        }
         const check = yield* agentCheck(parent, limits, input.checkScript);
-        if (typeof input.checkScript === "string") {
+        if (typeof input.checkScript === "string" || input.checkMode !== undefined) {
           const modes = yield* scheduledTaskRunModes({ ...existing, threadId });
           if (modes.some((mode) => mode.runtimeMode !== "full-access")) {
             return yield* failure(
@@ -3669,7 +3688,7 @@ const make = Effect.gen(function* () {
             );
           }
         }
-        const upsertInput: ScheduledTaskUpsertInput = {
+        const upsertInput: ScheduledTaskService.ScheduledTaskSaveInput = {
           id: existing.id,
           requireExisting: true,
           title: firstLineTitle(input.title) ?? existing.title,
@@ -3700,6 +3719,9 @@ const make = Effect.gen(function* () {
           creationSource: existing.creationSource,
           editedFrom: editor,
           ...check,
+          ...(input.checkMode === undefined
+            ? {}
+            : { checkMode: input.checkMode, expectedGateScript: existing.gateScript }),
         };
         const { task } = yield* scheduledTasks
           .upsert(upsertInput)

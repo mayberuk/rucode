@@ -1659,6 +1659,9 @@ const LinkAddress = TrimmedString.check(
   ),
 );
 
+export const WatcherCheckMode = Schema.Literals(["off", "compare", "on"]);
+export type WatcherCheckMode = typeof WatcherCheckMode.Type;
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -2015,6 +2018,10 @@ export const ServerSettings = Schema.Struct({
   disabledSkills: DisabledSkills.pipe(Schema.withDecodingDefault(Effect.succeed([]))),
   chiefThreadId: ForwardCompatibleNullable(ThreadId).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
+  ),
+  watcherEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  watcherCheckMode: WatcherCheckMode.pipe(
+    Schema.withDecodingDefault(Effect.succeed("off" as const)),
   ),
   phoneQuietHoursEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
   /** HH:MM, 24-hour clock, in the server's time zone. */
@@ -2792,6 +2799,8 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   disabledSkills: Schema.optionalKey(DisabledSkills),
   chiefThreadId: Schema.optionalKey(Schema.NullOr(ThreadId)),
+  watcherEnabled: Schema.optionalKey(Schema.Boolean),
+  watcherCheckMode: Schema.optionalKey(WatcherCheckMode),
   phoneQuietHoursEnabled: Schema.optionalKey(Schema.Boolean),
   phoneQuietHoursFrom: Schema.optionalKey(QuietHoursTime),
   phoneQuietHoursTo: Schema.optionalKey(QuietHoursTime),

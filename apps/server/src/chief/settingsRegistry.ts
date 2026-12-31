@@ -130,6 +130,8 @@ export const SETTING_CLASSES = {
   codexMcpToolApprovals: "needs-you",
   disabledSkills: "needs-you",
   chiefThreadId: "needs-you",
+  watcherEnabled: "needs-you",
+  watcherCheckMode: "needs-you",
   phoneQuietHoursEnabled: "needs-you",
   phoneQuietHoursFrom: "needs-you",
   phoneQuietHoursTo: "needs-you",
