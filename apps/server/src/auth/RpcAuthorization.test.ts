@@ -56,6 +56,7 @@ import * as Projections from "../orchestration-v2/ProjectionStore.ts";
 import * as Events from "../persistence/OrchestrationEventStore.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProcessRunner from "../processRunner.ts";
+import * as DocumentText from "../provider/DocumentText.ts";
 import { TextGeneration } from "../textGeneration/TextGeneration.ts";
 import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -109,49 +110,51 @@ describe("RPC authorization scopes", () => {
             tag !== WS_METHODS.chiefSubscribe,
         ),
       );
-      const handlers = yield* ChiefRpc.makeHandlers.pipe(
-        Effect.provide(
-          ChiefLive.layerChief.pipe(
-            Layer.provide(
-              Layer.mergeAll(
-                ServerSecretStore.layer.pipe(
-                  Layer.provide(ServerConfig.layerTest("/repo", { prefix: "t3-reader-" })),
-                ),
-                Projects.layer,
-                Projections.layer,
-                Events.layer,
-                ProcessRunner.layer,
-                Layer.succeed(
-                  TextGeneration,
-                  fromRunner("reader", () => Effect.die("No plan to check")),
-                ),
-                ServerSettings.ServerSettingsService.layerTest(),
-                Layer.succeed(CoordinatorDirectory, {
-                  peers: Effect.succeed([]),
-                  chiefs: Effect.succeed([]),
-                  resolveFor: () => Effect.succeed({ kind: "none", unreachable: [] }),
-                }),
-                ChiefTurn.toolGateLayer,
-                Layer.succeed(ServerEnvironmentIdentity, {
-                  getEnvironmentId: Effect.succeed(EnvironmentId.make("reader")),
-                }),
-                Layer.succeed(ServerEnvironment, {
-                  getEnvironmentId: Effect.succeed(EnvironmentId.make("reader")),
-                  getDescriptor: Effect.never,
-                }),
-                // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- no folder is made until a Chief is.
-                Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "" }),
-                // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real threads need a whole running server, and there is no Chief chat to read.
-                Layer.mock(ThreadManagementService)({ streamReactorEvents: () => Stream.never }),
-              ).pipe(
-                Layer.provideMerge(
-                  Layer.mergeAll(NodeCrypto.layer, Sqlite.layerMemory, NodeServices.layer),
-                ),
+      // Built in the test's own scope: its database has to stay open while the snapshot is read.
+      const context = yield* Layer.build(
+        ChiefLive.layerChief.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              ServerSecretStore.layer.pipe(
+                Layer.provide(ServerConfig.layerTest("/repo", { prefix: "t3-reader-" })),
+              ),
+              ServerConfig.layerTest("/repo", { prefix: "t3-reader-" }),
+              DocumentText.layer,
+              Projects.layer,
+              Projections.layer,
+              Events.layer,
+              ProcessRunner.layer,
+              Layer.succeed(
+                TextGeneration,
+                fromRunner("reader", () => Effect.die("No plan to check")),
+              ),
+              ServerSettings.ServerSettingsService.layerTest(),
+              Layer.succeed(CoordinatorDirectory, {
+                peers: Effect.succeed([]),
+                chiefs: Effect.succeed([]),
+                resolveFor: () => Effect.succeed({ kind: "none", unreachable: [] }),
+              }),
+              ChiefTurn.toolGateLayer,
+              Layer.succeed(ServerEnvironmentIdentity, {
+                getEnvironmentId: Effect.succeed(EnvironmentId.make("reader")),
+              }),
+              Layer.succeed(ServerEnvironment, {
+                getEnvironmentId: Effect.succeed(EnvironmentId.make("reader")),
+                getDescriptor: Effect.never,
+              }),
+              // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- no folder is made until a Chief is.
+              Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "" }),
+              // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real threads need a whole running server, and there is no Chief chat to read.
+              Layer.mock(ThreadManagementService)({ streamReactorEvents: () => Stream.never }),
+            ).pipe(
+              Layer.provideMerge(
+                Layer.mergeAll(NodeCrypto.layer, Sqlite.layerMemory, NodeServices.layer),
               ),
             ),
           ),
         ),
       );
+      const handlers = yield* ChiefRpc.makeHandlers.pipe(Effect.provideContext(context));
       const reader = yield* RpcTest.makeClient(group).pipe(
         Effect.provide(
           Layer.merge(
@@ -170,6 +173,7 @@ describe("RPC authorization scopes", () => {
           comingUp: [],
           done: [],
           finished: [],
+          copies: [],
           handedOn: [],
           memories: [],
         },

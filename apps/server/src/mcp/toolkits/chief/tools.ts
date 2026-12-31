@@ -32,7 +32,13 @@ import {
   ChiefApplyReadyParameters,
   ChiefApplySettingParameters,
   ChiefApplySettingResult,
+  ChiefCopyUpdateParameters,
+  ChiefCopyUpdateResult,
   ChiefError,
+  ChiefReceiveCopyParameters,
+  ChiefReceiveCopyResult,
+  ChiefStopCopyParameters,
+  ChiefStopCopyResult,
 } from "@t3tools/contracts/chief";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
@@ -251,6 +257,33 @@ const linkedTools = [
       success: ChiefReceiveAnswerResult,
     }),
     "Receive a linked answer",
+  ),
+  named(
+    Tool.make("chief_receive_copy", {
+      ...shared,
+      description: "Give Chief a message the user typed on a linked server and tagged Chief in.",
+      parameters: ChiefReceiveCopyParameters,
+      success: ChiefReceiveCopyResult,
+    }),
+    "Receive a linked message for Chief",
+  ),
+  named(
+    Tool.make("chief_stop_copy", {
+      ...shared,
+      description: "Withdraw a linked server's message for Chief before Chief starts it.",
+      parameters: ChiefStopCopyParameters,
+      success: ChiefStopCopyResult,
+    }),
+    "Withdraw a linked message for Chief",
+  ),
+  named(
+    Tool.make("chief_update_copy", {
+      ...shared,
+      description: "Bring back what Chief did with a message, or Chief's answer to it.",
+      parameters: ChiefCopyUpdateParameters,
+      success: ChiefCopyUpdateResult,
+    }),
+    "Receive Chief's answer from a linked server",
   ),
   named(
     Tool.make("chief_work_state", {

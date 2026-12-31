@@ -43,6 +43,7 @@ import { ProjectToolkit } from "./toolkits/project/tools.ts";
 const here = EnvironmentId.make("desk");
 const there = EnvironmentId.make("box");
 const chief = ThreadId.make("chief");
+const tagging = ThreadId.make("tagging");
 const instanceId = ProviderInstanceId.make("codex");
 const runId = RunId.make("run:mcp-test");
 const now = DateTime.makeUnsafe(0);
@@ -74,6 +75,7 @@ const setup = Effect.gen(function* () {
     full: false,
     timeout: false,
   };
+  const notes: Array<{ readonly threadId: ThreadId; readonly text: string }> = [];
   const read = (id: string) =>
     store.getRecord("chief-awaited", id).pipe(Effect.map(Option.getOrNull), Effect.orDie);
   const seen: Array<[string, string | null]> = [];
@@ -140,6 +142,14 @@ const setup = Effect.gen(function* () {
           chief: null,
           batch: () => Effect.succeed(null),
           coordinates: () => Effect.succeed(false),
+          copies: {
+            notes: ({ threadId, chief: to, text }) =>
+              Effect.sync(() => {
+                if (threadId !== tagging || to.threadId !== chief || notes.length > 0) return null;
+                notes.push({ threadId, text });
+                return MessageId.make("tagged");
+              }),
+          },
         }),
         Layer.succeed(ChiefService, {
           ...unavailable,
@@ -211,7 +221,7 @@ const setup = Effect.gen(function* () {
       Effect.provideService(McpSchema.McpServerClient, client),
       Effect.provideContext(context),
     );
-  return { call, read, control, seen };
+  return { call, read, control, seen, notes };
 });
 
 it.effect(
@@ -297,5 +307,20 @@ it.effect("another caller cannot mark a chat and a failed mark cannot stop the s
       ["worker", null],
     ]);
     expect(yield* read("desk:worker")).toBeNull();
+  }).pipe(Effect.provide(support)),
+);
+
+it.effect("a chat's first send to a tagged Chief is kept as notes, and later ones go out", () =>
+  Effect.gen(function* () {
+    const { call, control, seen, notes } = yield* setup;
+    control.caller = tagging;
+    const send = (message: string) => call("t3_thread_send", { threadId: chief, message });
+    expect(yield* send("The token expires on Friday.")).toMatchObject({
+      structuredContent: { threadId: chief, messageId: "tagged", delivery: "batched" },
+    });
+    expect(notes).toEqual([{ threadId: tagging, text: "The token expires on Friday." }]);
+    expect(seen).toEqual([]);
+    yield* send("A separate report.");
+    expect(seen).toEqual([[chief, null]]);
   }).pipe(Effect.provide(support)),
 );

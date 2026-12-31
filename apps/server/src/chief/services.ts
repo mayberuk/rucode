@@ -1,4 +1,4 @@
-import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefError,
   type ChiefAnswerCoordinatorParameters,
@@ -9,9 +9,13 @@ import {
   type ChiefAskParameters,
   type ChiefCard,
   type ChiefCardInput,
+  type ChiefChangeCopyInput,
   type ChiefChangeSettingParameters,
   type ChiefChangeSettingResult,
   type ChiefComingUp,
+  type ChiefCopy,
+  type ChiefCopyState,
+  type ChiefCopyUpdateParameters,
   type ChiefCreateInput,
   type ChiefDone,
   type ChiefDraftMessageParameters,
@@ -29,6 +33,8 @@ import {
   type ChiefReadyToTryParameters,
   type ChiefReadyToTryResult,
   type ChiefReceiveAnswerParameters,
+  type ChiefReceiveCopyParameters,
+  type ChiefReceiveCopyResult,
   type ChiefReceiveQuestionParameters,
   type ChiefRememberInput,
   type ChiefRemindInput,
@@ -77,6 +83,18 @@ export class ChiefWakes extends Context.Service<
     >;
   }
 >()("t3/chief/services/ChiefWakes") {}
+
+/** Messages a person tagged Chief in, from the chat they were typed in and back. */
+export class ChiefCopies extends Context.Service<
+  ChiefCopies,
+  {
+    readonly change: Operation<ChiefChangeCopyInput, ChiefCopy>;
+    /** The rest run between the message's server and Chief's, or within one that is both. */
+    readonly receive: Operation<ChiefReceiveCopyParameters, typeof ChiefReceiveCopyResult.Type>;
+    readonly stop: (messageId: MessageId, from: EnvironmentId) => Result<ChiefCopyState>;
+    readonly update: (input: ChiefCopyUpdateParameters, by: EnvironmentId) => Result<void>;
+  }
+>()("t3/chief/services/ChiefCopies") {}
 
 export interface SettingProposal {
   readonly setting: string;

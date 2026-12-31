@@ -35,13 +35,13 @@ export interface MailReader {
 const senderEnvironment = (mail: Mail, reader: MailReader) =>
   mail.environmentId === null ? reader.environmentId : EnvironmentId.make(mail.environmentId);
 
-function useTime(reader: MailReader) {
+export function useTime(reader: MailReader) {
   const resolve = useMessages();
   return (at: string) =>
     formatDayAwareTimestamp(at, reader.timestampFormat, undefined, undefined, resolve);
 }
 
-function SenderMark({ environmentId }: { environmentId: EnvironmentId }) {
+export function SenderMark({ environmentId }: { environmentId: EnvironmentId }) {
   const profiles = useAtomValue(sidebarProfilesAtom);
   const workspace =
     profiles.length > 1 ? profileForEnvironment(environmentId, profiles) : undefined;
@@ -52,41 +52,57 @@ function SenderMark({ environmentId }: { environmentId: EnvironmentId }) {
   );
 }
 
-function Disclosure({
+export function Disclosure({
   label,
+  aside,
   className,
   found = false,
+  startsOpen = false,
   closed,
   children,
 }: {
   label: ReactNode;
+  /** Beside the line, for an action of its own. The line then ends where its words do. */
+  aside?: ReactNode;
   className?: string;
   found?: boolean | undefined;
+  startsOpen?: boolean;
   closed?: ReactNode;
   children: ReactNode;
 }) {
-  const [chosen, setChosen] = useState({ open: false, found: false });
+  const [chosen, setChosen] = useState({ open: startsOpen, found: false });
   const open = chosen.found === found ? chosen.open : found;
+  const line = (
+    <button
+      type="button"
+      aria-expanded={open}
+      data-scroll-anchor-ignore
+      onClick={() => setChosen({ open: !open, found })}
+      className={cn(
+        "group/mail flex min-h-9 min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-1 text-start text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11",
+        aside === undefined && "w-full",
+        className,
+      )}
+    >
+      {label}
+    </button>
+  );
   return (
     <>
-      <button
-        type="button"
-        aria-expanded={open}
-        data-scroll-anchor-ignore
-        onClick={() => setChosen({ open: !open, found })}
-        className={cn(
-          "group/mail flex min-h-9 w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg px-1 text-start text-sm outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset pointer-coarse:min-h-11",
-          className,
-        )}
-      >
-        {label}
-      </button>
+      {aside === undefined ? (
+        line
+      ) : (
+        <div className="flex min-w-0 items-center gap-2">
+          {line}
+          {aside}
+        </div>
+      )}
       {open ? children : closed}
     </>
   );
 }
 
-const Chevron = () => (
+export const Chevron = () => (
   <ChevronRightIcon
     aria-hidden
     className="size-3.5 shrink-0 text-muted-foreground group-aria-expanded/mail:rotate-90"

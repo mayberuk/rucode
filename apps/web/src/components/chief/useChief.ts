@@ -8,6 +8,7 @@ import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime
 import { resolveChief, type ResolvedChief } from "@t3tools/client-runtime/state/chief/resolve";
 import { type ChiefRow, chiefRow } from "@t3tools/client-runtime/state/chief/view";
 import type { ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -90,6 +91,13 @@ export function useReachableChief(): ResolvedChief | null {
   return useAtomValue(chiefStateAtom, ({ chief }) =>
     chief?.profile.on === true && chief.connected ? chief : null,
   );
+}
+
+/** Chief's chat, whether or not Chief is on or reachable just now. */
+export function useChiefThread(): ScopedThreadRef | null {
+  const environmentId = useAtomValue(chiefStateAtom, ({ chief }) => chief?.environmentId ?? null);
+  const threadId = useAtomValue(chiefStateAtom, ({ chief }) => chief?.threadId ?? null);
+  return environmentId === null || threadId === null ? null : { environmentId, threadId };
 }
 
 const NO_CARDS: ReadonlyArray<ChiefCard> = [];

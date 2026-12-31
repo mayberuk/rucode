@@ -8,6 +8,7 @@ import {
   ForwardCompatibleArray,
   GuestMessageId,
   GuestShareId,
+  MessageId,
   NonNegativeInt,
   PositiveInt,
   ThreadId,
@@ -233,6 +234,8 @@ export const ThreadContextRecord = Schema.Struct({
   environmentId: EnvironmentId,
   threadId: ThreadId,
   title: ContextLabel,
+  /** The thread is Chief's, and the server also sends Chief the message that carries this record. */
+  sendCopy: Schema.optionalKey(Schema.Literal(true)),
 });
 export type ThreadContextRecord = typeof ThreadContextRecord.Type;
 
@@ -347,10 +350,36 @@ export const GuestMessageAttribution = Schema.Struct({
 });
 export type GuestMessageAttribution = typeof GuestMessageAttribution.Type;
 
+export const CHIEF_COPY_NOTES_MAX_LENGTH = 8_000;
+
+/**
+ * Marks a person's message in Chief's chat as a copy of one they sent in another chat. `notes` is
+ * that chat's background, never the person's words. Only the server sets it.
+ */
+export const MessageCopiedFrom = Schema.Struct({
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  messageId: MessageId,
+  title: Schema.String,
+  notes: Schema.String.check(Schema.isMaxLength(CHIEF_COPY_NOTES_MAX_LENGTH)),
+  /** The chat's agent wrote the notes. Otherwise RuCode took them from the chat. */
+  notesByAgent: Schema.Boolean,
+});
+export type MessageCopiedFrom = typeof MessageCopiedFrom.Type;
+
 /** Structured context riding on a user message. Undecodable records are dropped, not fatal. */
 export const OrchestrationMessageContext = Schema.Struct({
   version: Schema.Literal(1),
   guest: Schema.optional(GuestMessageAttribution),
+  copiedFrom: Schema.optional(MessageCopiedFrom),
+  /** The person's message in this chat that Chief answers here. Only the server sets it. */
+  chiefAnswers: Schema.optional(
+    Schema.Struct({
+      messageId: MessageId,
+      /** How that message starts, when others that tagged Chief were open at the same time. */
+      question: Schema.optionalKey(Schema.String),
+    }),
+  ),
   records: Schema.Array(Schema.Unknown)
     .check(
       Schema.isMaxLength(COMPOSER_CONTEXT_MAX_RECORDS),

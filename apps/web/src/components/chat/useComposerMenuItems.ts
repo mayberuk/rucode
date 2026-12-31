@@ -5,6 +5,7 @@ import {
   threadPullRequestKeyOf,
 } from "@t3tools/client-runtime/thread-pull-requests";
 import {
+  matchComposerChiefItem,
   matchComposerEnvironmentItems,
   matchComposerProjectItems,
   matchComposerThreadItems,
@@ -57,6 +58,7 @@ import {
 } from "./composerSlashCommandSearch";
 import { threadOpens } from "~/state/threadOpens";
 import type { IssueListEntry, IssueListInput } from "@t3tools/contracts/issue";
+import { useChiefThread } from "../chief/useChief";
 import { NOTES_TRACKER } from "../issue/noteCapture.logic";
 import { noteDayKey } from "../notes/noteGrouping.logic";
 import { useNowMinute } from "~/hooks/useNowMinute";
@@ -236,6 +238,7 @@ export function useComposerMenuItems({
   const environmentIdentities = useEnvironmentIdentities();
   const environmentMachines = useEnvironmentMachines();
   const offersMachines = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
+  const chiefThread = useChiefThread();
   const serverConfigs = useServerConfigs();
   const noteQuery = composerTrigger?.kind === "path" ? composerTrigger.query.trim() : "";
   const noteSearchWord = composerNoteSearchWord(noteQuery);
@@ -334,9 +337,20 @@ export function useComposerMenuItems({
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
   }));
 
+  const matchChief = (query: string) =>
+    // An answer to an agent's question is not a message, so Chief could not get a copy of it.
+    questionAttachmentTarget !== null
+      ? null
+      : matchComposerChiefItem(
+          { chief: chiefThread, environmentId, linkedEnvironments, activeThreadId, query },
+          messages,
+        );
+  const taggableChief = matchChief("chief")?.thread ?? null;
+
   const results = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
+      const chief = matchChief(pathTriggerQuery);
       if (noteQuery === "" && noteListPending) return [];
       const notes =
         noteList.error === null && noteList.answers.length > 0
@@ -348,6 +362,7 @@ export function useComposerMenuItems({
             })
           : [];
       return [
+        ...(chief === null ? [] : [chief]),
         ...matchComposerThreadItems(
           {
             shells: environmentThreadShells,
@@ -359,6 +374,10 @@ export function useComposerMenuItems({
             threadOpens,
           },
           messages,
+        ).filter(
+          ({ thread }) =>
+            chief?.thread.threadId !== thread.threadId ||
+            chief.thread.environmentId !== thread.environmentId,
         ),
         // An answer to an agent's question carries thread links, not machines.
         ...(questionAttachmentTarget === null && offersMachines
@@ -674,5 +693,5 @@ export function useComposerMenuItems({
       : gt`No matching command.`;
   })();
 
-  return { items, settledTrigger, isLoading, emptyState };
+  return { items, settledTrigger, isLoading, emptyState, taggableChief };
 }

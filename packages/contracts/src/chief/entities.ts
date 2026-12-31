@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
 
+import { CHIEF_SNAPSHOT_COPY_LIMIT, ChiefCopy } from "./copy.ts";
 import { EnvironmentId, IsoDateTime, MessageId, ThreadId, isNonBlank } from "../baseSchemas.ts";
 import { PromiseChiefs, PromiseMode } from "../promises/entities.ts";
 import { CHIEF_RIDE_LIMIT, ChiefRide } from "./mail.ts";
@@ -181,6 +182,10 @@ export const ChiefSnapshot = Schema.Struct({
     ).check(Schema.isMaxLength(CHIEF_SNAPSHOT_WAKE_LIMIT)),
   ),
   rides: Schema.optionalKey(Schema.Array(ChiefRide).check(Schema.isMaxLength(CHIEF_RIDE_LIMIT))),
+  /** Messages typed in this server's chats that tagged Chief, without those Chief answered. */
+  copies: Schema.optionalKey(
+    Schema.Array(ChiefCopy).check(Schema.isMaxLength(CHIEF_SNAPSHOT_COPY_LIMIT)),
+  ),
   cards: Schema.Array(ChiefCard).check(Schema.isMaxLength(100)),
   comingUp: Schema.Array(ChiefComingUp).check(Schema.isMaxLength(100)),
   done: Schema.Array(ChiefDone).check(Schema.isMaxLength(100)),

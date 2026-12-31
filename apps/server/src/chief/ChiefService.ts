@@ -1,7 +1,10 @@
 import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CHIEF_RIDE_LIMIT,
+  CHIEF_SNAPSHOT_COPY_LIMIT,
   CHIEF_SNAPSHOT_WAKE_LIMIT,
+  type ChiefCopy,
+  type ChiefCopyState,
   ChiefError,
   ChiefSnapshot,
   type ChiefCard,
@@ -43,6 +46,23 @@ import {
   ChiefService,
   notAvailable,
 } from "./services.ts";
+
+/** Enough to reach the unanswered ones among those Chief answered. */
+const RECENT_COPIES = 200;
+
+export const copyOf = ({
+  id,
+  threadId,
+  status,
+  updatedAt,
+  body,
+}: CoordinatorStore.CoordinatorRecord<"chief-copy">): ChiefCopy => ({
+  messageId: MessageId.make(id),
+  threadId: threadId!,
+  chief: body.chief,
+  state: status as ChiefCopyState,
+  at: updatedAt,
+});
 
 const emptySnapshot: ChiefSnapshot = {
   chiefThreadId: null,
@@ -415,9 +435,23 @@ const make = Effect.gen(function* () {
     Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
   );
 
+  const copies = store
+    .listRecords({ kind: "chief-copy", limit: RECENT_COPIES, skipUnreadable: true })
+    .pipe(
+      Effect.map((rows) =>
+        rows
+          .filter(({ status }) => status !== "answered")
+          .slice(0, CHIEF_SNAPSHOT_COPY_LIMIT)
+          .map(copyOf),
+      ),
+      Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
+    );
+
   const read = Effect.gen(function* () {
     const chief = yield* located;
-    if (chief === null) return emptySnapshot;
+    const tagged = yield* copies;
+    // This server's chats can tag a Chief that runs on another one.
+    if (chief === null) return { ...emptySnapshot, copies: tagged };
     const linked = yield* store
       .getSetting("promiseChiefs")
       .pipe(Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")));
@@ -437,6 +471,7 @@ const make = Effect.gen(function* () {
       ...(host === null ? {} : { listRunsOn: host.label }),
       wakes: yield* wakes,
       rides: yield* ridesOf(chief.thread.id),
+      copies: tagged,
       cards: [...(yield* cards.open), ...(yield* answeredCards)].slice(0, 100),
       comingUp: yield* records.comingUp.list,
       done: yield* records.done.list,

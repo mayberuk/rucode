@@ -318,6 +318,8 @@ const make = Effect.gen(function* () {
     const result = yield* walkTurnOrigin(run, { purpose: "completion", threads });
     if (!result) return;
     const { origin, prompt } = result;
+    // Chief only answered a message the person typed there; the chat's work is not Chief's.
+    if (prompt?.context?.chiefAnswers !== undefined) return;
     const handedOnByRole = prompt?.createdBy === "agent" && startedByRole(prompt.senderThreadId);
     const launchedByRole =
       origin.ordinal === 1 &&

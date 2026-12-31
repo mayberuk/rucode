@@ -68,8 +68,21 @@ export interface ChiefGate {
   }) => Effect.Effect<ReadonlyArray<{ readonly key: string; readonly text: string }>>;
 }
 
+export interface ChiefCopyGate {
+  /**
+   * Takes a chat's message to Chief as background for a message the person tagged Chief in. Null
+   * when no such message waits for it, so it goes to Chief as usual.
+   */
+  readonly notes: (input: {
+    readonly threadId: ThreadId;
+    readonly chief: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId };
+    readonly text: string;
+  }) => Effect.Effect<MessageId | null>;
+}
+
 interface Holder {
   chief?: ChiefGate | null;
+  copies?: ChiefCopyGate;
   batch: (send: Send) => Effect.Effect<string | null, CoordinatorError>;
   coordinates: (threadId: ThreadId) => Effect.Effect<boolean>;
 }

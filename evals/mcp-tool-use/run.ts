@@ -15,7 +15,10 @@ import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as SecretRequest from "@t3tools/contracts/secretRequest";
-import { ComposerContextRecord } from "@t3tools/contracts/composerContext";
+import {
+  ComposerContextRecord,
+  OrchestrationMessageContext,
+} from "@t3tools/contracts/composerContext";
 import { DeviceOperationError, DeviceSummary } from "@t3tools/contracts/device";
 import {
   OrchestrationV2AppThreadLineage,
@@ -565,8 +568,14 @@ export const McpToolUseCase = Schema.Struct({
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
-  /** Records for the context chips `prompt` links, projected as T3 sends them. */
-  promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
+  /** What rides on `prompt`: context chip records, or the marks of a message copied to Chief and its answer. */
+  promptContext: Schema.optional(
+    Schema.Struct({
+      records: Schema.Array(ComposerContextRecord),
+      copiedFrom: OrchestrationMessageContext.fields.copiedFrom,
+      chiefAnswers: OrchestrationMessageContext.fields.chiefAnswers,
+    }),
+  ),
   expect: McpToolUseExpect,
   /**
    * The checks for `--arm raw`, when its right outcome differs, as when only T3 can watch a PR.
@@ -1718,7 +1727,17 @@ export const buildMessages = (sample: Sample) => {
   const requestText =
     testCase.promptContext === undefined
       ? testCase.prompt
-      : projectComposerContextForProvider({ text: testCase.prompt, ...testCase.promptContext });
+      : withMessageSenderNote(
+          {
+            createdBy: "user",
+            creationSource: "web",
+            context: { version: 1, ...testCase.promptContext },
+          },
+          projectComposerContextForProvider({
+            text: testCase.prompt,
+            records: testCase.promptContext.records,
+          }),
+        );
   const userText = testCase.setup.snoozedWake
     ? `${requestText}\n\n${SNOOZED_WAKE_NOTE}`
     : requestText;

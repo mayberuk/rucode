@@ -27,6 +27,22 @@ The menu on the **Chief** row has these two choices and **Copy link**. Chief's c
 
 When you choose another chat or switch Chief off, a chat the coordinator was watching before goes back to being watched. Switch Chief on again and the watch ends again.
 
+## Bring Chief into any chat
+
+Type `@Chief` anywhere in a message and pick **Chief**, or type the name in full. Your message goes to the chat as usual and Chief gets a copy. It counts exactly like a message you typed in Chief's chat, including any permission you give in it.
+
+Chief gets your exact words, the files you attached and a short background from the chat, marked as the chat's words and not yours. The chat's agent writes the background. If it writes none, RuCode takes the chat's last reply, project, branch and pull requests. The chat carries on with its own part and doesn't wait for Chief unless you tell it to.
+
+Chief's answer comes back into the same chat in Chief's own words, and the chat's agent reads it too. If several of your messages to Chief were open at once, each answer quotes the one it is for. The line under your message shows where it is.
+
+- **Next in line:** Chief starts it as soon as it is free, before anything agents sent. **Don't send** takes it back until Chief starts.
+- **Working…:** **Open** goes to Chief's chat, where you can stop it.
+- **Not sent:** the line says why, such as Chief being off or its computer being offline, and offers a button when there is something to press.
+
+If Chief is on another linked machine, both machines need this version of RuCode. In Chief's chat the message says which chat it came from. Open that line to read the background or go to the chat.
+
+Only a message you type can carry the tag. An agent, a scheduled prompt or a guest who writes `@Chief` sends nothing to Chief.
+
 ## How work gets done
 
 A goal like “Redesign the extension” is an **initiative**. Chief gives the goal to a coordinator. The coordinator gives each piece to a **driver**, an agent that sees it through from start to finish. The driver writes the code and reports back.
