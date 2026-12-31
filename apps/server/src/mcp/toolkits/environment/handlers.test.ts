@@ -23,7 +23,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";

@@ -37,12 +37,12 @@ import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import type * as Statement from "effect/sql/Statement";
 
 import * as ServerConfig from "../../config.ts";
@@ -324,7 +324,7 @@ const basicIso = (ms: number) =>
 type Opened =
   | { readonly _tag: "ready"; readonly sql: SqlClient.SqlClient }
   | { readonly _tag: "newer" }
-  | { readonly _tag: "failed"; readonly cause: PlatformError | SqlError };
+  | { readonly _tag: "failed"; readonly cause: PlatformError.PlatformError | SqlError.SqlError };
 
 const isNewerFormat = (version: number) =>
   !Number.isInteger(version) || version > USAGE_LEDGER_FORMAT_VERSION;
@@ -472,7 +472,7 @@ const make = Effect.gen(function* () {
 
   const withSql = <A>(
     operation: string,
-    use: (sql: SqlClient.SqlClient) => Effect.Effect<A, SqlError | Schema.SchemaError>,
+    use: (sql: SqlClient.SqlClient) => Effect.Effect<A, SqlError.SqlError | Schema.SchemaError>,
   ): Effect.Effect<A, Failure> =>
     ledger._tag === "ready"
       ? use(ledger.sql).pipe(

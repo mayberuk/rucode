@@ -86,7 +86,7 @@ import {
   type CoordinatorSnapshot,
 } from "@t3tools/contracts/coordinator";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
-import type { HttpClientError } from "effect/http";
+import type * as HttpClientError from "effect/http/HttpClientError";
 import * as AccountRegistry from "../accounts/AccountRegistry.ts";
 import * as Chief from "../chief/ChiefService.ts";
 import { ChiefService } from "../chief/services.ts";

@@ -10,7 +10,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { ExitCode } from "effect/process/ChildProcessSpawner";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { ThreadManagementService } from "../../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../../processRunner.ts";
@@ -57,7 +57,7 @@ const show = (fields: Record<string, unknown> = {}) =>
 const output = (stdout: string, code = 0): ProcessRunner.ProcessRunOutput => ({
   stdout,
   stderr: "",
-  code: ExitCode(code),
+  code: ChildProcessSpawner.ExitCode(code),
   timedOut: false,
   stdoutTruncated: false,
   stderrTruncated: false,

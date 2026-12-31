@@ -33,7 +33,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { Tool } from "effect/ai";
+import * as Tool from "effect/ai/Tool";
 import { beforeEach, vi } from "vite-plus/test";
 
 import * as JarvisCli from "../../jarvis/JarvisCli.ts";

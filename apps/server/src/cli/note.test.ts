@@ -13,7 +13,7 @@ import * as Runtime from "effect/Runtime";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
+import * as Command from "effect/cli/Command";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";

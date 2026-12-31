@@ -7,7 +7,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import type { PlatformError } from "effect/PlatformError";
+import type * as PlatformError from "effect/PlatformError";
 
 import {
   ProjectionStoreV2,
@@ -33,7 +33,10 @@ const testSlotRule =
 type ToolInput = Parameters<(typeof ToolCallGate)["Service"]["check"]>[0];
 type Check = (
   input: ToolInput,
-) => Effect.Effect<string | null, PlatformError | ProjectionStoreV2Error | ProjectOperationError>;
+) => Effect.Effect<
+  string | null,
+  PlatformError.PlatformError | ProjectionStoreV2Error | ProjectOperationError
+>;
 
 export class HardRulesSlot extends Context.Reference<{ current: Check | null }>(
   "t3/coordinator/HardRulesSlot",

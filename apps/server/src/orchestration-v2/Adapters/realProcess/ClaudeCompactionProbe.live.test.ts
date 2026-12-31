@@ -12,8 +12,9 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Ref from "effect/Ref";
 import * as SecureRandom from "effect/crypto/SecureRandom";
-import { HttpClient, HttpClientRequest } from "effect/http";
-import { ChildProcessSpawner } from "effect/process";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   CLAUDE_REAL_PROCESS_PROBE_ENV,

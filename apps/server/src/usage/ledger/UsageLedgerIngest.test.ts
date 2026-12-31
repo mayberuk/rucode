@@ -33,7 +33,8 @@ import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as TestClock from "effect/testing/TestClock";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as AccountRegistry from "../../accounts/AccountRegistry.ts";
 import * as ServerSecretStore from "../../auth/ServerSecretStore.ts";

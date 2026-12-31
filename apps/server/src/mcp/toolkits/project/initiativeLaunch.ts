@@ -1,6 +1,6 @@
 import { CommandId, type IsoDateTime, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
-import type { Tool } from "effect/ai";
+import type * as Tool from "effect/ai/Tool";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

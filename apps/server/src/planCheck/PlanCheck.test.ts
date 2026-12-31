@@ -17,7 +17,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { ExitCode } from "effect/process/ChildProcessSpawner";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { DriverBudgets } from "../chief/services.ts";
 import * as Budgets from "../coordinator/DriverBudgets.ts";
@@ -199,7 +199,7 @@ const setup = Effect.fn("test.planCheck")(function* (initial: readonly ThreadCom
               return {
                 stdout: output,
                 stderr: "",
-                code: ExitCode(code),
+                code: ChildProcessSpawner.ExitCode(code),
                 timedOut: false,
                 stdoutTruncated: false,
                 stderrTruncated: false,

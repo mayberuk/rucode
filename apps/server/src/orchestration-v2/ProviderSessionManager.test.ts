@@ -107,7 +107,7 @@ import * as EffectWorker from "./EffectWorker.ts";
 import * as ProviderRuntimeRecovery from "./ProviderRuntimeRecoveryService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import { ownedAgentSlice } from "../process/taskProcesses.ts";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 // oxlint-disable effecttsgo/node-builtin-import -- the start-over test owns a real subprocess.
 
 const layerTestDatabase = SqlitePersistence.layerMemory;

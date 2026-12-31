@@ -43,7 +43,9 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Schema from "effect/Schema";
 import * as DateTime from "effect/DateTime";
 import * as FileSystem from "effect/FileSystem";
-import { McpSchema, McpServer, Tool } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
+import * as Tool from "effect/ai/Tool";
 import {
   makeMcpTestBaseLayer,
   makeScriptedProviderAdapter,

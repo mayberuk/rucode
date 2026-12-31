@@ -19,7 +19,7 @@ import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
 import type * as Scope from "effect/Scope";
 import * as SqlClient from "effect/sql/SqlClient";
-import type { SqlError } from "effect/sql/SqlError";
+import type * as SqlError from "effect/sql/SqlError";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ServerConfig from "../../config.ts";
@@ -57,7 +57,7 @@ const ledgerPath = Effect.gen(function* () {
   return (yield* Path.Path).join(stateDir, "usage", "ledger.sqlite");
 });
 
-const readLedger = <A>(use: (sql: SqlClient.SqlClient) => Effect.Effect<A, SqlError>) =>
+const readLedger = <A>(use: (sql: SqlClient.SqlClient) => Effect.Effect<A, SqlError.SqlError>) =>
   Effect.gen(function* () {
     const filename = yield* ledgerPath;
     return yield* SqlClient.SqlClient.pipe(

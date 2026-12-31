@@ -26,7 +26,7 @@ import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { ExitCode } from "effect/process/ChildProcessSpawner";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import {
   CliSessionsLive,
@@ -1491,7 +1491,7 @@ const makeReopenService = Effect.fnUntraced(function* (code: number | null) {
           return {
             stdout: "",
             stderr: "",
-            code: ExitCode(1),
+            code: ChildProcessSpawner.ExitCode(1),
             timedOut: false,
             stdoutTruncated: false,
             stderrTruncated: false,
@@ -1511,7 +1511,7 @@ const makeReopenService = Effect.fnUntraced(function* (code: number | null) {
         return {
           stdout: code === 0 ? '{"type":"initiative-reopen","slug":"alpha"}' : "",
           stderr: code === 1 ? "dp: reopen refused\nERROR_CODE=initiative_not_closed" : "",
-          code: code === null ? null : ExitCode(code),
+          code: code === null ? null : ChildProcessSpawner.ExitCode(code),
           timedOut: code === null,
           stdoutTruncated: false,
           stderrTruncated: false,
@@ -1685,7 +1685,7 @@ const makeBranchPlanHarness = Effect.fnUntraced(function* (status: string) {
       return Effect.succeed({
         stdout: found ? stdout : "",
         stderr: found ? "" : "initiative not found",
-        code: ExitCode(found ? 0 : 1),
+        code: ChildProcessSpawner.ExitCode(found ? 0 : 1),
         timedOut: false,
         stdoutTruncated: false,
         stderrTruncated: false,

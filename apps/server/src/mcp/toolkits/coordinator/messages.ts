@@ -14,7 +14,8 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
 
 import { lastAskedQuestions } from "../../../orchestration-v2/needsYouQuestions.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";

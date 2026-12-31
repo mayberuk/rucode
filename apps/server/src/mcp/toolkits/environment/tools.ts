@@ -34,7 +34,7 @@ import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ServerProviderAuthStatus, ServerProviderState } from "@t3tools/contracts/server";
-import { McpSchema } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
 import * as RestartGuard from "../../../restart/RestartGuard.ts";
 import * as PeerMcpClient from "../../../peer/PeerMcpClient.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";

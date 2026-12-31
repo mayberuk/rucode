@@ -7,7 +7,7 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import { ExitCode } from "effect/process/ChildProcessSpawner";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../../processRunner.ts";
 import { makeInitiativeReopen } from "./initiativeReopen.ts";
@@ -17,7 +17,7 @@ const input = { slug: "release-cleanup", reason: "--force was never wanted" };
 const output = (fields: Partial<ProcessRunner.ProcessRunOutput> = {}) => ({
   stdout: '{"type":"initiative-reopen","slug":"release-cleanup"}',
   stderr: "",
-  code: ExitCode(0),
+  code: ChildProcessSpawner.ExitCode(0),
   timedOut: false,
   stdoutTruncated: false,
   stderrTruncated: false,
@@ -127,7 +127,7 @@ it.layer(NodeServices.layer)("initiative reopen", (it) => {
     ({ code, stderr, detail }) =>
       Effect.gen(function* () {
         const { reopen, calls } = yield* setup(() =>
-          Effect.succeed(output({ code: ExitCode(code), stderr })),
+          Effect.succeed(output({ code: ChildProcessSpawner.ExitCode(code), stderr })),
         );
         for (const _attempt of [1, 2]) {
           expect(yield* Effect.flip(reopen(input))).toMatchObject({

@@ -38,7 +38,7 @@ import * as ServerConfig from "../config.ts";
 import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
 import { baseDirFlag, resolveCliAuthConfig, type CliAuthLocationFlags } from "./config.ts";
 import * as Config from "effect/Config";
-import { CliError } from "effect/cli";
+import * as CliError from "effect/cli/CliError";
 import { resolveBaseDir } from "../os-jank.ts";
 
 // Only the presence of a dev URL selects the `dev` state directory; its value is unused.

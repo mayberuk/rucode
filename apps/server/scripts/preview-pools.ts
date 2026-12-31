@@ -26,7 +26,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Record from "effect/Record";
 import * as Schema from "effect/Schema";
 import * as Stdio from "effect/Stdio";
-import { CliConfig, Command, Flag, GlobalFlag } from "effect/cli";
+import * as CliConfig from "effect/cli/CliConfig";
+import * as Command from "effect/cli/Command";
+import * as Flag from "effect/cli/Flag";
+import * as GlobalFlag from "effect/cli/GlobalFlag";
 
 import { convertToPools, type PoolConversionInput } from "../src/accounts/pools/poolConversion.ts";
 

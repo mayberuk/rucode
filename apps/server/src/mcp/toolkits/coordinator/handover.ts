@@ -20,7 +20,8 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
-import { McpSchema, Tool } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
 
 import * as Registry from "../../../coordinator/CoordinatorRegistry.ts";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";

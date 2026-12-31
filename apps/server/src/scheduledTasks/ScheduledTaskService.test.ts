@@ -54,7 +54,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ScheduledTaskService from "./ScheduledTaskService.ts";
 import { ProviderAdapterProtocolError } from "@t3tools/provider-core/server/ProviderAdapter";
-import { ExitCode } from "effect/process/ChildProcessSpawner";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { isScheduledFreshRun } from "../orchestration-v2/contextBoundary.ts";
 import * as CoordinatorFreshStart from "../mcp/toolkits/coordinator/freshStart.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -769,7 +769,7 @@ it.effect("retries rejected hourly findings and suppresses delivered findings fo
       processRunner: {
         run: () =>
           Effect.succeed({
-            code: ExitCode(0),
+            code: ChildProcessSpawner.ExitCode(0),
             stdout: JSON.stringify(finding) + "\n",
             stderr: "",
             timedOut: false,

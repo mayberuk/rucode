@@ -4,7 +4,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as PlatformError from "effect/PlatformError";
-import { ExitCode } from "effect/process/ChildProcessSpawner";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ProcessRunner from "../processRunner.ts";
 import { readMachineKey } from "./MachineKey.ts";
@@ -105,7 +105,7 @@ const processOutput = (
 ): ProcessRunner.ProcessRunOutput => ({
   stdout,
   stderr: "",
-  code: code === null ? null : ExitCode(code),
+  code: code === null ? null : ChildProcessSpawner.ExitCode(code),
   timedOut: code === null,
   stdoutTruncated: false,
   stderrTruncated: false,

@@ -1,8 +1,20 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import { type CommandId, EnvironmentId, GuestMessageId, ProjectId, ThreadId, EventId, RunId } from "@t3tools/contracts/baseSchemas";
+import {
+  type CommandId,
+  EnvironmentId,
+  GuestMessageId,
+  ProjectId,
+  ThreadId,
+  EventId,
+  RunId,
+} from "@t3tools/contracts/baseSchemas";
 import { ComposerContextId } from "@t3tools/contracts/composerContext";
-import { OrchestratorMcpFailure, threadMoveMessageId, OrchestratorMcpThreadImportInput } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpFailure,
+  threadMoveMessageId,
+  OrchestratorMcpThreadImportInput,
+} from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Deferred from "effect/Deferred";
@@ -22,7 +34,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { DEFAULT_KEEP, type AccountPoolSnapshot } from "@t3tools/contracts/accountPools";
 import { AccountKey, AccountPoolKey } from "@t3tools/contracts/accounts";
 import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
-import type { OrchestrationV2AppThread, OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ServerCommand,
+} from "@t3tools/contracts/orchestrationV2";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as FileSystem from "effect/FileSystem";
@@ -37,7 +52,6 @@ import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as EventSink from "./EventSink.ts";
 import * as EventStore from "./EventStore.ts";
 import * as ImportedHistory from "./importedHistory.ts";
-
 
 // A thread handed off from another environment arrives with its conversation as run-less
 // imported history, which the orchestrator hands to the first run here. The run itself is
