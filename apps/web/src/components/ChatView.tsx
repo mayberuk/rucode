@@ -2095,9 +2095,7 @@ export default function ChatView(props: ChatViewProps) {
   const workRowsRef = needsChatViewWorkEntries ? routeThreadDetailRef : null;
   const serverWorkRows = useQuietThreadVisibleTurnItems(workRowsRef);
   const serverWorkNodes = useThreadNodes(workRowsRef);
-  const chiefTurnItems = useQuietThreadVisibleTurnItems(
-    chief === null ? null : routeThreadDetailRef,
-  );
+
   const timelineEntriesInput = {
     optimisticMessages: optimisticUserMessages,
     anchoredMessages: anchoredTimelineMessages,
@@ -4651,7 +4649,7 @@ export default function ChatView(props: ChatViewProps) {
                 <ChiefTimelineParts
                   chief={chief}
                   threadRef={routeThreadRef}
-                  items={chiefTurnItems}
+                  detailRef={routeThreadDetailRef}
                   hasMoreHistory={serverThreadHistory.hasMoreHistory}
                   timestampFormat={timestampFormat}
                   onOpenThread={onOpenRelatedThreadStable}
