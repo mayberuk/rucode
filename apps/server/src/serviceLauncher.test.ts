@@ -4,6 +4,7 @@ import type * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- models the service manager reading disk through the launcher's Promise callback.
 import * as NodeFSP from "node:fs/promises";
+import * as NodeModule from "node:module";
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -3685,7 +3686,7 @@ process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: databaseP
       // entire copy, even with a very large source file.
       let copied = 0;
       const open = NodeFSP.open;
-      const spy = vi.spyOn(NodeFSP, "open").mockImplementation(async (...args) => {
+      const spy = vi.spyOn(NodeFS.promises, "open").mockImplementation(async (...args) => {
         const handle = await open(...args);
         if (args[1] === "w" && String(args[0]).endsWith(`.staging${path.sep}database`)) {
           const write = handle.writeFile.bind(handle);
@@ -3697,10 +3698,12 @@ process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: databaseP
         }
         return handle;
       });
+      NodeModule.syncBuiltinESMExports();
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           Object.defineProperty(process, "platform", platform);
           spy.mockRestore();
+          NodeModule.syncBuiltinESMExports();
         }),
       );
       yield* Effect.promise(() => launcher.run());
@@ -3991,16 +3994,20 @@ process.exit(context.update?.status === "pending" ? 1 : 0);
       let full = true;
       const failed = Promise.withResolvers<void>();
       const copyFile = NodeFSP.copyFile;
-      const copy = vi.spyOn(NodeFSP, "copyFile").mockImplementation(async (from, to, mode) => {
-        if (full && String(to).includes(".restore-")) {
-          failed.resolve();
-          throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
-        }
-        return copyFile(from, to, mode);
-      });
+      const copy = vi
+        .spyOn(NodeFS.promises, "copyFile")
+        .mockImplementation(async (from, to, mode) => {
+          if (full && String(to).includes(".restore-")) {
+            failed.resolve();
+            throw Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+          }
+          return copyFile(from, to, mode);
+        });
+      NodeModule.syncBuiltinESMExports();
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => {
           copy.mockRestore();
+          NodeModule.syncBuiltinESMExports();
         }),
       );
 

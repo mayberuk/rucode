@@ -784,7 +784,6 @@ jobs:
             /docs/user/t3-connect-troubleshooting.md
             !/evals/*
             /evals/package.json
-            /evals/mcp-tool-use/cases/
             !/infra/relay/*
             /infra/relay/package.json
           sparse-checkout-cone-mode: false
