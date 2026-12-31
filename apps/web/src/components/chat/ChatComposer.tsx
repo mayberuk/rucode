@@ -343,7 +343,7 @@ import { observeResize } from "~/lib/observeResize";
 const isEnvironmentRequestInvalidError = Schema.is(EnvironmentRequestInvalidError);
 import { toastManager } from "../ui/toast";
 
-import { ArrowRightIcon, BuildingIcon, PlayIcon, ReplyIcon } from "lucide-react";
+import { ArrowRightIcon, BuildingIcon, CheckIcon, PlayIcon, ReplyIcon } from "lucide-react";
 import { useNavigate } from "@tanstack/react-router";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { openAssistantCitation, sideChatParentId } from "../../lib/assistantCitationNavigation";
@@ -1811,13 +1811,17 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     (!hasMessageToSend && !showResumeAction);
   const collapsedComposerPrimaryActionLabel = composerSendHeld
     ? gt`Sending when ready`
-    : showResumeAction
-      ? gt`Resume thread`
-      : props.resumeCompactionTokens !== null && !props.keepFullHistory
-        ? gt`Open composer to compact and send`
-        : answers
-          ? gt`Send answers and message`
-          : gt`Send message`;
+    : isEditingScheduledMessage
+      ? gt`Update scheduled message`
+      : isEditingQueuedMessage
+        ? gt`Update queued message`
+        : showResumeAction
+          ? gt`Resume thread`
+          : props.resumeCompactionTokens !== null && !props.keepFullHistory
+            ? gt`Open composer to compact and send`
+            : answers
+              ? gt`Send answers and message`
+              : gt`Send message`;
   const showMobilePendingAnswerActions =
     isMobileViewport && !isComposerCollapsedMobile && activePendingProgress !== null;
 
@@ -5531,6 +5535,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                       <Spinner size="sm" aria-hidden="true" />
                     ) : showResumeAction ? (
                       <PlayIcon className="size-4 fill-current" aria-hidden="true" />
+                    ) : isEditingQueuedMessage ? (
+                      <CheckIcon className="size-4" aria-hidden="true" />
                     ) : (
                       <svg
                         width="16"
