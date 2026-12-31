@@ -557,6 +557,19 @@ describe("Spec: a first prompt cut off while it is handed to the provider", () =
     );
   });
 
+  it.effect("holds an agent-sent prompt once the provider may have it", () => {
+    const t1 = Thread.ref("handoff-agent");
+    return story(
+      Story.when(Thread.create(t1)),
+      Story.when(Thread.send(t1, "first", { createdBy: "agent", creationSource: "mcp" })),
+      Story.call(Provider.startTurn, { threadId: t1 }),
+      Story.succeed(Provider.startTurn),
+      Story.reconcile("shutdown"),
+      Story.reconcile("startup"),
+      held(t1, "maybe-sent"),
+    );
+  });
+
   it.effect("keeps that record when the turn ends", () => {
     const t1 = Thread.ref("handoff-ended");
     return story(

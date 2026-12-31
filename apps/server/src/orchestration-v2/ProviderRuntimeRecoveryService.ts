@@ -624,9 +624,13 @@ export const make = Effect.gen(function* () {
       const retryableMessageIds = new Set(
         queuedMessages.filter(isPersonPrompt).map((message) => message.id),
       );
+      const wasHandedOver = (run: OrchestrationV2ThreadProjection["runs"][number]) =>
+        stored.attempts.some(
+          (attempt) => attempt.runId === run.id && attempt.promptHandoff === "sent",
+        );
       const neverHandedOver = (run: OrchestrationV2ThreadProjection["runs"][number]) => {
         const attempts = stored.attempts.filter((attempt) => attempt.runId === run.id);
-        if (attempts.some((attempt) => attempt.promptHandoff === "sent")) return false;
+        if (wasHandedOver(run)) return false;
         return (
           attempts.some(
             (attempt) => attempt.id === run.activeAttemptId && attempt.promptHandoff === "pending",
@@ -639,6 +643,24 @@ export const make = Effect.gen(function* () {
           )
         );
       };
+      // Nobody reviews a delegated, agent-sent or scheduled prompt.
+      const unreviewedMessageIds = new Set(
+        queuedMessages
+          .filter(
+            (message) =>
+              message.notification === undefined &&
+              message.delegatedCompletion === undefined &&
+              (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
+          )
+          .map((message) => message.id),
+      );
+      // One the provider may already have waits for a person, like any other.
+      const heldMessageIds = new Set([
+        ...retryableMessageIds,
+        ...unstartedRuns
+          .filter((run) => unreviewedMessageIds.has(run.userMessageId) && wasHandedOver(run))
+          .map((run) => run.userMessageId),
+      ]);
       const resendCandidates = continueAfterRestart
         ? unstartedRuns.filter((run) => {
             if (retryableMessageIds.has(run.userMessageId)) {
@@ -651,14 +673,7 @@ export const make = Effect.gen(function* () {
                 pendingRequests.length === 0
               );
             }
-            // Nobody reviews a delegated, agent-sent or scheduled prompt.
-            return queuedMessages.some(
-              (message) =>
-                message.id === run.userMessageId &&
-                message.notification === undefined &&
-                message.delegatedCompletion === undefined &&
-                (message.scheduledTaskId !== undefined || message.creationSource === "mcp"),
-            );
+            return unreviewedMessageIds.has(run.userMessageId) && !wasHandedOver(run);
           })
         : [];
       const resentRuns: Array<OrchestrationV2ThreadProjection["runs"][number]> = [];
@@ -730,7 +745,7 @@ export const make = Effect.gen(function* () {
         });
       }
       const retryableRuns = unstartedRuns.filter(
-        (run) => retryableMessageIds.has(run.userMessageId) && !resentRuns.includes(run),
+        (run) => heldMessageIds.has(run.userMessageId) && !resentRuns.includes(run),
       );
       const keptRuns = [...retryableRuns, ...resentRuns];
       for (const run of keptRuns) {
@@ -782,7 +797,7 @@ export const make = Effect.gen(function* () {
                 ),
               )).turnItems;
       for (const item of retryableItems) {
-        if (item.type !== "user_message" || !retryableMessageIds.has(item.messageId)) continue;
+        if (item.type !== "user_message" || !heldMessageIds.has(item.messageId)) continue;
         events.push({
           id: yield* allocateEventId(),
           type: "turn-item.updated",
