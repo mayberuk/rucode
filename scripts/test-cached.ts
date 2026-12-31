@@ -119,7 +119,7 @@ function runCachedTests(requestFile: string) {
         files
           .filter((file) => file.startsWith("apps/server/"))
           .map((file) => [
-            `test-cache:${NodeCrypto.createHash("sha256").update(file).digest("hex")}`,
+            `test-cache:1-${NodeCrypto.createHash("sha256").update(file).digest("hex")}`,
             file.slice("apps/server/".length),
           ]),
       );
