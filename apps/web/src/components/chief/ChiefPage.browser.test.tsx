@@ -56,7 +56,8 @@ const AT = "2026-12-20T09:00:00.000Z";
 
 const snapshot = (fields: Partial<ChiefSnapshot> = {}): ChiefSnapshot => ({
   chiefThreadId: CHIEF,
-  profile: { on: true, createdAt: AT, maySettings: true, notify: "questions" },
+  // These cases are about the panel the Bird's-eye view replaces.
+  profile: { on: true, createdAt: AT, maySettings: true, notify: "questions", birdsEye: false },
   cards: [],
   comingUp: [],
   done: [],
@@ -67,7 +68,7 @@ const snapshot = (fields: Partial<ChiefSnapshot> = {}): ChiefSnapshot => ({
 });
 const NO_CHIEF = snapshot({ chiefThreadId: null, profile: null });
 const OFF = snapshot({
-  profile: { on: false, createdAt: AT, maySettings: true, notify: "questions" },
+  profile: { on: false, createdAt: AT, maySettings: true, notify: "questions", birdsEye: false },
 });
 const DONE = snapshot({
   done: [

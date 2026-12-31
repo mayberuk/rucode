@@ -49,7 +49,13 @@ const question = {
 const decodeCard = Schema.decodeUnknownSync(Schema.toCodecJson(ChiefCard));
 
 it("assigns every Chief, coordinator switch and plan RPC its wire name and scope", () => {
-  const read = ["chief.subscribe", "chief.readMail", "chief.pushKey", "plans.subscribe"];
+  const read = [
+    "chief.subscribe",
+    "chief.readMail",
+    "chief.pushKey",
+    "chief.switchCost",
+    "plans.subscribe",
+  ];
   const operate = [
     "chief.create",
     "chief.update",

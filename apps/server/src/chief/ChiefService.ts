@@ -409,7 +409,10 @@ const make = Effect.gen(function* () {
     Effect.map((rows) =>
       rows
         .flat()
-        .map(({ body: { fingerprints: _, ...card } }): ChiefCard => card)
+        .map(
+          ({ body: { fingerprints: _, confirmAsked: __, unreached: ___, ...card } }): ChiefCard =>
+            card,
+        )
         .toSorted((a, b) => answeredAt(b) - answeredAt(a))
         .slice(0, ANSWERED_CARDS),
     ),

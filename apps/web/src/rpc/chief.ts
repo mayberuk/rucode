@@ -110,6 +110,11 @@ export const unsubscribeChiefPush = createEnvironmentRpcCommand(connectionAtomRu
   tag: WS_METHODS.chiefPushUnsubscribe,
 });
 
+export const readChiefSwitchCost = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "environment-data:chief:switch-cost",
+  tag: WS_METHODS.chiefSwitchCost,
+});
+
 export function readChiefSwitchedOff(environmentId: EnvironmentId): boolean {
   const snapshot = appAtomRegistry.get(chiefSnapshotAtomFamily({ environmentId, input: {} }));
   return Option.getOrNull(AsyncResult.value(snapshot))?.profile?.on === false;

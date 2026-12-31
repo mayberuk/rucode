@@ -93,7 +93,7 @@ function groupBy<T, K>(values: ReadonlyArray<T>, keyOf: (value: T) => K) {
   return groups;
 }
 
-const hasLogin = ({ status }: AccountFleetAccount["signIns"][number]) =>
+export const hasLogin = ({ status }: AccountFleetAccount["signIns"][number]) =>
   status === "signedIn" || status === "expiring" || status === "unknown";
 
 const providerWindow = (window: UsageWindowForecast) => ({

@@ -6,7 +6,13 @@ Talk to **Chief** above the workspace switcher. One Chief looks after your work 
 
 Update every linked machine first. To set Chief up, open it and choose the machine it runs on. If that machine has a chat called Chief, Chief continues it. Otherwise it starts a new one. A machine set to work accounts, or in the Work workspace made for you, offers only company accounts.
 
-The panel beside the chat starts with the questions waiting for your answer, then up to three things to try. Press one for its first step and to say whether it works. Everything else stays closed behind a count. Questions Chief asks in its own chat are in that list too, and the **Chief** row counts them; press one to go to it.
+**Bird's-eye view** shows where everything stands without asking Chief: what waits for you, what isn't moving, what is running, what is coming up, what is done and how much usage is left. It updates by itself, so an answered question or finished work leaves without a press.
+
+Open it with **Bird's-eye view** at the top of Chief's chat. It has a small size beside the chat and a large size for reading it all, and opens in the size you used last. A phone-sized window has one. Press a question to open the chat it is about and answer there. Press something under **Done** to try it and say whether it works.
+
+When you write in that chat, Chief checks whether the question is settled. When you press a button there instead, such as an approval, the question stays until you tell Chief. A question marked **Checking if it's still needed** may no longer stand. If a machine can't be reached, its lines are left out and you see since when. Questions Chief asks in its own chat are not listed here; answer them in that chat. The **Chief** row still counts them.
+
+To go back to the earlier panel, which lists questions and things to try, turn off **Bird's-eye view** in **Settings → Chief and coordinators**.
 
 Open a workspace's **coordinator** to see how the work is going. Each workspace has one. It chooses the order, the drivers and the models, checks the results and merges work where you allow it. If you change the goal in that chat, the coordinator passes it to Chief.
 
