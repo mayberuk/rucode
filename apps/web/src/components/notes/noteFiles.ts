@@ -6,6 +6,7 @@ import { AuthOrchestrationOperateScope, type EnvironmentId } from "@t3tools/cont
 import { useGT, useMessages } from "gt-react";
 
 import type { ComposerFileAttachment } from "~/composerDraftStore";
+import { releaseAttachmentUpload } from "~/lib/attachmentUploadQueue";
 import { isEditableFocused } from "~/lib/editableFocus";
 import { randomUUID } from "~/lib/utils";
 import { useServerConfigs } from "~/state/entities";
@@ -20,11 +21,17 @@ import { NOTE_MAX_FILES } from "../issue/noteCapture.logic";
 
 export type StagedNoteFile = ComposerFileAttachment & { readonly previewUrl: string | null };
 
+export function releaseStagedNoteFile(file: StagedNoteFile) {
+  if (file.previewUrl !== null) URL.revokeObjectURL(file.previewUrl);
+  releaseAttachmentUpload(file.id);
+}
+
 /** Checks files picked for a note on `environmentId` that already has `count` of them. */
-export function useStageNoteFiles(environmentId: EnvironmentId) {
+export function useStageNoteFiles(environmentId: EnvironmentId | null) {
   const gt = useGT();
   const messages = useMessages();
-  const serverConfig = useServerConfigs().get(environmentId);
+  const configs = useServerConfigs();
+  const serverConfig = environmentId === null ? undefined : configs.get(environmentId);
   const maxUploadBytes = serverConfig?.environment.capabilities.fileAttachments?.maxUploadBytes;
   const fileLimit = fileAttachmentStagingLimit({
     attachmentUploadsCapabilityKnown: serverConfig !== undefined,
@@ -37,7 +44,10 @@ export function useStageNoteFiles(environmentId: EnvironmentId) {
     const accepted: StagedNoteFile[] = [];
     let error: string | null = null;
     for (const file of incoming) {
-      if (!readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)) {
+      if (
+        environmentId === null ||
+        !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
+      ) {
         error = gt`This connection cannot upload attachments.`;
       } else if (fileLimit === null) {
         error = gt`This server does not support file attachments.`;

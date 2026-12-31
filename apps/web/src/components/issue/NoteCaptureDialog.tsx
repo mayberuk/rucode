@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import type { Note } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { PaperclipIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { create } from "zustand";
@@ -13,12 +13,10 @@ import { create } from "zustand";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
 import {
-  releaseAttachmentUpload,
   retryAttachmentUpload,
   startAttachmentUpload,
   useAttachmentUploadStore,
 } from "~/lib/attachmentUploadQueue";
-import { attachmentUploadFailureText } from "~/lib/attachmentUploadState";
 import { cn, isMacPlatform } from "~/lib/utils";
 import { useProjects } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
@@ -28,10 +26,9 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { makeWorkspaceFileDropHandlers, splitTransferredFiles } from "../chat/workspaceFileDrop";
 import { NoteBodyField } from "../notes/NoteBodyField";
-import { NoteFileRows } from "../notes/NoteFileRows";
-import { type StagedNoteFile, useStageNoteFiles } from "../notes/noteFiles";
-import { NoteImageStrip } from "../notes/NoteImageStrip";
+import { releaseStagedNoteFile, type StagedNoteFile, useStageNoteFiles } from "../notes/noteFiles";
 import { noteLinkOptions } from "../notes/notesSearch.logic";
+import { StagedNoteFiles } from "../notes/StagedNoteFiles";
 import { readableFailure } from "../pullRequest/pullRequestDetail.logic";
 import { Alert, AlertAction, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
@@ -49,7 +46,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import {
   hasUnsavedNoteContent,
-  noteFileStatus,
+  noteAttachmentInput,
   noteSaveBlock,
   resolveNoteCaptureTarget,
   summarizeNoteUploads,
@@ -185,14 +182,8 @@ function NoteCaptureUnavailable({ environmentLabel }: { environmentLabel: string
   );
 }
 
-function releaseCaptureFile(file: StagedNoteFile) {
-  if (file.previewUrl !== null) URL.revokeObjectURL(file.previewUrl);
-  releaseAttachmentUpload(file.id);
-}
-
 function NoteCaptureForm({ target }: { target: NoteCaptureTarget }) {
   const gt = useGT();
-  const messages = useMessages();
   const navigate = useNavigate();
   const { environmentId, projectId } = target;
   const [body, setBody] = useState("");
@@ -214,21 +205,12 @@ function NoteCaptureForm({ target }: { target: NoteCaptureTarget }) {
   useEffect(() => {
     const staged = stagedFiles.current;
     return () => {
-      for (const file of staged.values()) releaseCaptureFile(file);
+      for (const file of staged.values()) releaseStagedNoteFile(file);
       staged.clear();
     };
   }, []);
 
   const summary = summarizeNoteUploads(files, uploads, environmentId);
-  const items = files.map((file) => ({
-    id: file.id,
-    name: file.name,
-    sizeBytes: file.sizeBytes,
-    src: file.previewUrl,
-    href: file.previewUrl,
-    status: noteFileStatus(uploads[file.id], environmentId),
-    removable: true,
-  }));
   const retryFile = (id: string) => {
     const image = stagedFiles.current.get(id);
     if (image && !saveInFlight.current) retryAttachmentUpload({ environmentId, image });
@@ -255,7 +237,7 @@ function NoteCaptureForm({ target }: { target: NoteCaptureTarget }) {
     const file = stagedFiles.current.get(id);
     if (!file || saveInFlight.current) return;
     stagedFiles.current.delete(id);
-    releaseCaptureFile(file);
+    releaseStagedNoteFile(file);
     setFiles((current) => current.filter((entry) => entry.id !== id));
     setFileError(null);
   };
@@ -276,12 +258,7 @@ function NoteCaptureForm({ target }: { target: NoteCaptureTarget }) {
           input: {
             said: body,
             flag: false,
-            ...(summary.attachmentIds.length > 0
-              ? {
-                  attachmentIds: summary.attachmentIds,
-                  attachmentNames: summary.attachmentNames,
-                }
-              : {}),
+            ...noteAttachmentInput(summary),
           },
         },
         { signal },
@@ -385,24 +362,12 @@ function NoteCaptureForm({ target }: { target: NoteCaptureTarget }) {
                   <NoteBodyField value={body} onChange={setBody} onPasteFiles={addFiles} flush />
                 </div>
                 <div className="flex flex-col gap-2 empty:hidden">
-                  <NoteImageStrip
-                    items={items.filter((item) => item.src !== null)}
+                  <StagedNoteFiles
+                    files={files}
+                    environmentId={environmentId}
                     onRemove={removeFile}
                     onRetry={retryFile}
                   />
-                  <NoteFileRows
-                    items={items.filter((item) => item.src === null)}
-                    onRemove={removeFile}
-                    onRetry={retryFile}
-                  />
-                  {files.map((file) => {
-                    const upload = uploads[file.id];
-                    return upload?.status === "failed" ? (
-                      <p key={file.id} className="text-xs text-destructive-foreground">
-                        {attachmentUploadFailureText(upload, messages)}
-                      </p>
-                    ) : null;
-                  })}
                   {fileError ? (
                     <p role="alert" className="text-xs text-destructive-foreground">
                       {fileError}

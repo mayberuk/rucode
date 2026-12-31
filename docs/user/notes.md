@@ -9,7 +9,8 @@ a place in **Issues**.
 
 - **In a thread.** Send `/note` followed by your words, or `/flag` for something broken. The note
   links back to the thread, and nothing is sent to the agent. Attached images are saved with it.
-- **On the Notes page.** Type in **Add a note** and press `Enter`.
+- **On the Notes page.** Type in **Add a note** and press `Enter`. Paste, drop or use the paperclip
+  to send files with it, with or without words.
 - **From any screen.** Press `Alt+N` on Windows or Linux, or `⌥N` on macOS, or choose **New note**
   in the command palette. Type your words, add up to 20 files by pasting, dropping or choosing
   **Attach file**, and choose **Save** or press `Cmd+Enter` or `Ctrl+Enter`.

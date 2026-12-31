@@ -23,6 +23,7 @@ import {
   threadWithHistory,
 } from "../../../test/fakeEnvironment";
 import { act, clickWithFakeTimers, fakeTimers, render } from "../../../test/render";
+import { takeUploads } from "../../../test/takeUploads";
 import type { NoteTicketActions } from "./NoteTicket";
 
 await installFakeDriver();
@@ -276,32 +277,6 @@ describe("NoteTicket", () => {
     host: "notes",
     scope: "notes",
   };
-
-  /** The server's upload slot, and the bytes arriving at it. */
-  function takeUploads() {
-    const requested = vi.fn();
-    const slot = answerRpc(WS_METHODS.attachmentsCreateUploadUrl, ({ name }: { name: string }) => {
-      requested(name);
-      return Effect.succeed({
-        attachmentId: "pending-file-1",
-        relativeUrl: "/api/attachments/upload/token",
-        expiresAt: 4_102_444_800_000,
-      });
-    });
-    const send = vi.spyOn(XMLHttpRequest.prototype, "send").mockImplementation(function (
-      this: XMLHttpRequest,
-    ) {
-      Object.defineProperty(this, "status", { value: 204 });
-      this.dispatchEvent(new ProgressEvent("load"));
-    });
-    return {
-      requested,
-      [Symbol.dispose]: () => {
-        send.mockRestore();
-        slot[Symbol.dispose]();
-      },
-    };
-  }
 
   function recordUpdates() {
     const update = vi.fn();

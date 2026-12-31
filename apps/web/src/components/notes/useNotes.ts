@@ -31,11 +31,17 @@ import { AsyncResult, Atom, type AtomRegistry } from "effect/reactivity";
 import { part, plural, useGT, useMessages } from "gt-react";
 import { useContext, useState } from "react";
 
-import { resolveNoteCaptureTarget } from "~/components/issue/noteCapture.logic";
+import {
+  noteAttachmentInput,
+  noteSaveBlock,
+  resolveNoteCaptureTarget,
+  summarizeNoteUploads,
+} from "~/components/issue/noteCapture.logic";
 import { NOTE_ACTION_DEADLINE_MS, settleWithin } from "~/components/issue/noteSelection.logic";
 import { readableFailure } from "~/components/pullRequest/pullRequestDetail.logic";
 import { toastManager } from "~/components/ui/toast";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
+import { useAttachmentUploadStore } from "~/lib/attachmentUploadQueue";
 import { useProjects } from "~/state/entities";
 import { useEnvironments } from "~/state/environments";
 import { refreshIssueLists } from "~/state/issues";
@@ -43,6 +49,7 @@ import { NOTE_JOIN_LIMIT, noteEnvironment } from "~/state/notes";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { releaseStagedNoteFile, type StagedNoteFile } from "./noteFiles";
 import type { NoteReminder } from "./NoteReminderMenu";
 
 const UNDO_MS = 6_000;
@@ -513,13 +520,28 @@ export function useFiveNotes(environmentIds: ReadonlyArray<EnvironmentId>, today
 interface NoteDraft {
   readonly text: string;
   readonly error: string | null;
+  readonly files: ReadonlyArray<StagedNoteFile>;
+  /** Where `files` were uploaded, so where the note has to be saved while it has any. */
+  readonly environmentId: EnvironmentId | null;
 }
 
-/** Outlives the page: a save that fails after he left must not lose his words. */
-export const noteDraftAtom = Atom.make<NoteDraft>({ text: "", error: null }).pipe(
+export const EMPTY_NOTE_DRAFT: NoteDraft = {
+  text: "",
+  error: null,
+  files: [],
+  environmentId: null,
+};
+
+/** Outlives the page: a save that fails after it is left must not lose the words or files. */
+export const noteDraftAtom = Atom.make<NoteDraft>(EMPTY_NOTE_DRAFT).pipe(
   Atom.keepAlive,
   Atom.withLabel("notes:draft"),
 );
+
+const noteDraftFilesEnvironmentAtom = Atom.make((get) => {
+  const draft = get(noteDraftAtom);
+  return draft.files.length === 0 ? null : draft.environmentId;
+});
 
 /** Where a new note is saved, or null while no connected environment takes notes. */
 export function useAddNote(
@@ -543,23 +565,37 @@ export function useAddNote(
       projectId: project.id,
     })),
   });
+  const filesEnvironmentId = useAtomValue(noteDraftFilesEnvironmentAtom);
   // Unlike the capture dialog, a line needs no project, so one is not required to save it.
-  const environmentId =
+  const openEnvironmentId =
     resolution.status === "ready"
       ? resolution.target.environmentId
       : (environments.connected[0] ?? null);
+  const environmentId = filesEnvironmentId ?? openEnvironmentId;
 
   const save = async (said: string) => {
-    if (environmentId === null || said.trim() === "") return;
-    registry.set(noteDraftAtom, { text: "", error: null });
+    if (environmentId === null) return;
+    const { files } = registry.get(noteDraftAtom);
+    const uploads = summarizeNoteUploads(
+      files,
+      useAttachmentUploadStore.getState().uploadsByImageId,
+      environmentId,
+    );
+    if (noteSaveBlock({ said, fileCount: files.length, saving: false, uploads }) !== null) return;
+    registry.set(noteDraftAtom, EMPTY_NOTE_DRAFT);
     const controller = new AbortController();
     const settled = await settleWithin(
-      () => add({ environmentId, input: { said, flag: false } }, { signal: controller.signal }),
+      () =>
+        add(
+          { environmentId, input: { said, flag: false, ...noteAttachmentInput(uploads) } },
+          { signal: controller.signal },
+        ),
       NOTE_ACTION_DEADLINE_MS,
     );
     if (settled.status === "ok" && settled.value._tag === "Success") {
       refreshIssueLists(environmentId);
       options.onAdded(environmentId, settled.value.value);
+      for (const file of files) releaseStagedNoteFile(file);
       return;
     }
     let error: string;
@@ -583,9 +619,12 @@ export function useAddNote(
       error = gt`The server did not answer. The note may already be saved.`;
       options.onUnknown();
     }
-    registry.update(noteDraftAtom, ({ text }) => ({
-      text: text.trim() === "" ? said : `${said} ${text}`,
+    registry.update(noteDraftAtom, (since) => ({
+      text:
+        said.trim() === "" ? since.text : since.text.trim() === "" ? said : `${said} ${since.text}`,
       error,
+      files: [...files, ...since.files],
+      environmentId,
     }));
   };
   return { environmentId, save };
