@@ -114,18 +114,18 @@ function runCachedTests(requestFile: string) {
         .digest("hex");
     const hits = (summary?.tasks ?? []).filter((task) => task.result.CacheHit);
     if (timesFile !== undefined && summary) {
-      // At one file per task, a task is named by the hash of its file's path.
+      // At one file per task, a task is named by its rank and the hash of its file's path.
       const serverFiles = new Map(
         files
           .filter((file) => file.startsWith("apps/server/"))
           .map((file) => [
-            `test-cache:1-${NodeCrypto.createHash("sha256").update(file).digest("hex")}`,
+            NodeCrypto.createHash("sha256").update(file).digest("hex"),
             file.slice("apps/server/".length),
           ]),
       );
       const times = Object.fromEntries(
         hits.flatMap((task) => {
-          const file = serverFiles.get(task.task_name);
+          const file = serverFiles.get(task.task_name.replace(/^test-cache:\d+-/u, ""));
           return file ? [[file, task.result.CacheHit!.saved_duration_ms / 1000]] : [];
         }),
       );
