@@ -344,7 +344,7 @@ export const ChatHeader = memo(function ChatHeader({
       ref={breadcrumbContainerRef}
       className={cn(
         "@container/thread-header flex min-w-0 flex-1 items-center gap-2 sm:gap-3",
-        rightPanelOpen ? (birdsEye ? "pr-0" : "pr-10") : birdsEye ? "pr-16 max-sm:pr-18" : "pr-24",
+        rightPanelOpen ? (birdsEye ? "pr-0" : "pr-10") : birdsEye ? "pr-16 max-sm:pr-18" : "pr-24 max-sm:pr-27",
       )}
       onContextMenu={handleHeaderContextMenu}
     >
