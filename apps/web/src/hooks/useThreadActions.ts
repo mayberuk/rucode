@@ -28,7 +28,7 @@ import {
 } from "@t3tools/contracts/auth";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
-import type { IssueRef, IssueState, ThreadIssueLink } from "@t3tools/contracts/issue";
+import type { IssueRef, ThreadIssueLink } from "@t3tools/contracts/issue";
 import { resolveWorktreeCleanup } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
@@ -44,6 +44,7 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { issueEnvironment } from "../state/issues";
+import { noteEnvironment } from "../state/notes";
 import { orchestrationEnvironment } from "../state/orchestration";
 import { projectEnvironment } from "../state/projects";
 import { threadEnvironment } from "../state/threads";
@@ -91,31 +92,36 @@ import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 
 const LINKED_NOTE_READ_DEADLINE_MS = 2_000;
 
-async function readOpenLinkedNotes(
+/** The linked notes this thread picked up, which are the ones settling it closes. */
+async function readPickedUpNotes(
   environmentId: EnvironmentId,
+  threadId: ThreadId,
   links: readonly ThreadIssueLink[],
 ) {
-  const changed: Array<{ ref: IssueRef; previousState: IssueState } | undefined> = [];
+  const picked: Array<IssueRef | undefined> = [];
   const controller = new AbortController();
   await settleWithin(
     () =>
       Promise.allSettled(
         links.map(async ({ projectId, tracker, host, scope, key }, index) => {
-          const ref = { projectId, tracker, host, scope, key };
           const result = await executeAtomQuery(
             appAtomRegistry,
-            issueEnvironment.detail({ environmentId, input: ref }),
+            noteEnvironment.get({ environmentId, input: { key } }),
             { refresh: true, reportFailure: false, signal: controller.signal },
           );
-          if (result._tag === "Success" && result.value.state.category === "open") {
-            changed[index] = { ref, previousState: result.value.state };
+          if (
+            result._tag === "Success" &&
+            result.value.status === "picked-up" &&
+            result.value.picked?.threadId === threadId
+          ) {
+            picked[index] = { projectId, tracker, host, scope, key };
           }
         }),
       ),
     LINKED_NOTE_READ_DEADLINE_MS,
   );
   controller.abort();
-  return changed.filter((note) => note !== undefined);
+  return picked.filter((ref) => ref !== undefined);
 }
 
 export class ThreadArchiveBlockedError extends Schema.TaggedError<ThreadArchiveBlockedError>()(
@@ -1087,7 +1093,7 @@ export function useThreadActions() {
       threadTriagePermitted(target.environmentId) &&
       appAtomRegistry.get(environmentServerConfigsAtom).get(target.environmentId)?.environment
         .capabilities.issues === true
-        ? await readOpenLinkedNotes(target.environmentId, links)
+        ? await readPickedUpNotes(target.environmentId, target.threadId, links)
         : [];
     const nowIso = new Date().toISOString();
     const wokeAt = resolved ? threadWokeAt(resolved.thread, { now: nowIso }) : null;
@@ -1116,10 +1122,10 @@ export function useThreadActions() {
         const undone = await runUndoPlan(target, undoPlan);
         if (undone._tag !== "Success" || changed.length === 0) return undone;
         const restored = await Promise.all(
-          changed.map(({ ref, previousState }) =>
+          changed.map((ref) =>
             setIssueState({
               environmentId: target.environmentId,
-              input: { ...ref, state: previousState.name },
+              input: { ...ref, state: "Picked up" },
             }),
           ),
         );

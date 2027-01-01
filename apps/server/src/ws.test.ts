@@ -196,7 +196,7 @@ import {
   AccountPoolKey,
   type AccountRegistrySnapshot,
 } from "@t3tools/contracts/accounts";
-import { NoteError } from "@t3tools/contracts/note";
+import { type Note, NoteError } from "@t3tools/contracts/note";
 import { PeerLinkError } from "@t3tools/contracts/peerLink";
 import { PluginCardError } from "@t3tools/contracts/pluginCards";
 import type { QuestionInboxState } from "@t3tools/contracts/questionInbox";
@@ -5332,7 +5332,11 @@ it.effect(
     }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );
 
-const noteRpcs = pickWsRpcs([WS_METHODS.notesList, WS_METHODS.notesAdd]);
+const noteRpcs = pickWsRpcs([
+  WS_METHODS.notesList,
+  WS_METHODS.notesAdd,
+  WS_METHODS.notesSetStatus,
+]);
 
 it.effect(
   "listing notes asks for a write-up of each note that is not Closed if the caller may write, and a note added over the socket is the user's",
@@ -5425,6 +5429,51 @@ it.effect(
       yield* client[WS_METHODS.notesAdd]({ said: "a", flag: true }).pipe(Effect.flip);
       assert.deepEqual(added, [{ said: "a", flag: true, by: "user", trusted: true }]);
     }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
+);
+
+it.effect("attaching an older app's note to a chat cannot mark it picked up", () =>
+  Effect.gen(function* () {
+    const stored = { key: "note-1", status: "open" } as unknown as Note;
+    const set: unknown[] = [];
+    const noteServices = Layer.merge(
+      Layer.mock(NoteIntake.NoteIntake)({}),
+      Layer.succeed(NoteActions.NoteActions, {
+        get: () => Effect.succeed(stored),
+        setStatus: (input: unknown) =>
+          Effect.sync(() => {
+            set.push(input);
+            return stored;
+          }),
+      } as unknown as NoteActions.NoteActions["Service"]),
+    );
+    const scopes = [AuthOrchestrationReadScope, AuthSourceControlWriteScope] as const;
+    const client = yield* RpcTest.makeClient(noteRpcs).pipe(
+      Effect.provide(
+        Ws.layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("notes-test"),
+            subject: "notes-test",
+            method: "browser-session-cookie",
+            scopes,
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.merge(RpcAuthorization.layer(scopes)), Layer.provide(noteServices)),
+      ),
+    );
+
+    const picked = yield* client[WS_METHODS.notesSetStatus]({
+      key: "note-1",
+      status: "picked-up",
+      threadId: ThreadId.make("chat"),
+    });
+    assert.equal(picked.status, "open");
+    assert.deepEqual(set, []);
+    yield* client[WS_METHODS.notesSetStatus]({ key: "note-1", status: "closed" });
+    assert.deepEqual(set, [{ key: "note-1", status: "closed", trusted: true }]);
+  }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );
 
 const usageReadRpcs = pickWsRpcs([WS_METHODS.usageRead]);

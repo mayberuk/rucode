@@ -38,7 +38,8 @@ box. Drop the file on the panel or use **Attach file** there.
 
 - **Open** is waiting for someone to take it.
 - **Picked up** has a thread working on it. Choose **Start it** to start one. A note that started by
-  itself also offers **Stop it**, which puts it back to Open.
+  itself also offers **Stop it**, which puts it back to Open. Attaching a note to a message doesn't
+  pick it up.
 - **Closed** is finished. A Picked up note closes by itself when its thread's pull request merges
   and the thread has no other pull request open, or when you settle the thread. Automatic
   settlement doesn't close it. You can also choose **Close it** yourself, or **Reopen** later.
@@ -149,10 +150,11 @@ shows a count and lets you open each linked note, separately from **Issues**.
 On your phone, you can see note chips on sent messages. The Notes page and hover previews are
 available on web and desktop.
 
-## Finish linked notes when you settle a thread
+## Settling a thread closes the notes it picked up
 
-Settling a thread marks its linked notes **Closed** whether you settle from the sidebar, the
-command palette, your phone, or through an agent. Automatic settlement leaves notes alone,
+Settling a thread marks the notes it picked up **Closed**, whether you settle from the sidebar, the
+command palette, your phone, or through an agent. A note you only attached to a message there stays
+open, also when a pull request of that thread merges. Automatic settlement leaves notes alone,
 including settlement after the default seven days of inactivity or when a linked pull request
 merges or closes. Un-settling a thread on its own leaves its notes in their current states.
 
@@ -161,8 +163,8 @@ counted, it reads **Settled · N notes marked done** for one thread. Choose the 
 shown as your shortcut followed by **to undo**, or as **Undo** when no key is assigned. You can
 also press `⌘Z` on macOS or `Ctrl+Z` on Windows and Linux by default. Undo un-settles the
 thread first, then restores each counted note to its previous state, such as **Picked up**.
-Only notes the app could read as open within about two seconds before settling count toward the
-notice and can be restored.
+Only notes the app could read as picked up within about two seconds before settling count toward
+the notice and can be restored.
 
 Settling from your phone also shows Undo for about five seconds, but it only un-settles the
 thread; the notes stay closed. Settling through an agent closes the notes and offers no Undo.
