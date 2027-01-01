@@ -7,6 +7,7 @@ import { useGT, useLocale } from "gt-react";
 import { ExternalLinkIcon, MessageSquareIcon } from "lucide-react";
 import { useState } from "react";
 
+import { TriedMark } from "~/components/chief/TriedMark";
 import { readableFailure } from "~/components/pullRequest/pullRequestDetail.logic";
 import { Button, InlineButton } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
@@ -110,6 +111,7 @@ export function ReadyRow(props: {
   return (
     <InboxItem
       title={title}
+      note={<TriedMark mark={item.triedMark} />}
       open={props.open}
       onOpenChange={props.onOpenChange}
       meta={

@@ -4,6 +4,7 @@ import { cn } from "~/lib/utils";
 
 import { ReadyPicture } from "../ReadyPicture";
 import { ReadySteps } from "../ReadySteps";
+import { TriedMark } from "../TriedMark";
 import { ReadyActions, useReadyVerdict } from "./ReadyActions";
 
 type ReadyCardProps = {
@@ -37,6 +38,7 @@ function Ready({ item, onOpen, onAnswer }: ReadyCardProps) {
       <div className="flex min-w-0 flex-col gap-1 self-center wrap-anywhere sm:self-end">
         <p className="font-medium text-foreground text-sm">{title}</p>
         <ReadySteps item={item} className="text-foreground/90" />
+        <TriedMark mark={item.triedMark} />
       </div>
       <div
         className={cn(

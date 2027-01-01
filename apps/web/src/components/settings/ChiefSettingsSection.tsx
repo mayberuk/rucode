@@ -95,7 +95,14 @@ function ChiefSwitch({
 }: {
   readonly title: string;
   readonly description?: string | undefined;
-  readonly field: "on" | "quiet" | "maySettings" | "birdsEye" | "requestNames" | "behindProjects";
+  readonly field:
+    | "on"
+    | "quiet"
+    | "maySettings"
+    | "birdsEye"
+    | "requestNames"
+    | "behindProjects"
+    | "triedFirst";
   readonly chief: ResolvedChief;
   readonly disabled: boolean;
 }) {
@@ -357,6 +364,12 @@ function ChiefRows({
       <ChiefSwitch
         title={gt`List projects that stopped updating`}
         field="behindProjects"
+        chief={chief}
+        disabled={disabled}
+      />
+      <ChiefSwitch
+        title={gt`Say whether ready work was tried`}
+        field="triedFirst"
         chief={chief}
         disabled={disabled}
       />
