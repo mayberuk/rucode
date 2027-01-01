@@ -292,6 +292,7 @@ const make = Effect.gen(function* () {
           ? { threadId: existing.id, resumed: true }
           : yield* launches
               .launch({
+                origin: "jarvis",
                 commandId: CommandId.make(prefix),
                 projectId,
                 title: `Jarvis · ${day}`,

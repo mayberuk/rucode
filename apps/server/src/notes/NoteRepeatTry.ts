@@ -126,6 +126,7 @@ const make = Effect.gen(function* () {
       );
       if (isCodex) return null;
       const { projection } = yield* launches.launch({
+        origin: "note-repeat",
         commandId: CommandId.make(id),
         threadId,
         projectId,

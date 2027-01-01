@@ -15,6 +15,16 @@ connected hosts once. Client preferences stay local.
   [Step retention](../../apps/server/src/orchestration-v2/StepRetention.ts) can remove steps and
   execution nodes silently. Persist lasting output in messages, attachments or `inline_work_output`.
 
+## Where chats come from
+
+Route new chat starts through `ThreadLaunchService.launch` with an origin, or wrap a direct dispatch in
+`startThread`. The [origin table](../../apps/server/src/orchestration-v2/threadOrigins.ts) records what
+each route promises. Nothing catches a new direct `thread.create`.
+`ThreadImportService`, `AgentSessionImporter`, `LegacyV1ThreadImporter`, `CliSessionSync` and
+`CodexSessionSync` bring in existing chats or other programs' sessions. Providers create their own subagents.
+Forks copy a chat. Chief, the coordinator and the promise list have fixed chats. Clients can also send
+their own commands directly.
+
 ## Turn completion and checkpoints
 
 Provider duration and activity end with the provider turn. Until its checkpoint commits,

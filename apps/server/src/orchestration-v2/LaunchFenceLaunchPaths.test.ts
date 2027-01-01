@@ -114,6 +114,7 @@ const provider = {
 } as const;
 
 const launchInput = {
+  origin: "app",
   commandId: CommandId.make("launch:first-message"),
   threadId,
   projectId,

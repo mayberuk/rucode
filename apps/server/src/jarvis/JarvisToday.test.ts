@@ -614,6 +614,7 @@ it.effect("tells a Jarvis thread from any other thread by its tag", () =>
         const { threadId } = yield* jarvis.startToday;
         const launches = yield* ThreadLaunch.ThreadLaunchService;
         const other = yield* launches.launch({
+          origin: "app",
           commandId: CommandId.make("command:plain-thread"),
           projectId,
           title: "Plain thread",

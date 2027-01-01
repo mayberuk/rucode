@@ -7,6 +7,7 @@ import * as Toolkit from "effect/ai/Toolkit";
 import * as HomeWidgets from "../../../homeWidgets.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import { ListAnswerFields } from "../../listAnswer.ts";
 
 const shared = {
   failure: OrchestratorMcpFailure,
@@ -21,7 +22,7 @@ const shared = {
 const WidgetSetTool = Tool.make("t3_widget_set", {
   ...shared,
   description:
-    "Create or update a widget the user can place on their phone's Home Screen with the RuCode mobile app. Without `id`, creates one; with `id`, replaces that widget's title and elements. Gather the data first: text, gauges and lists are fixed until you set them again, for example from a scheduled task. Buttons open an https URL, send a prompt to this thread, or run a scheduled task. A `toggleable` list and a `counter` change on the phone and sync back, so call `t3_widget_list` before rewriting one. Tapping elsewhere opens this thread.",
+    "Set a phone Home Screen widget in RuCode mobile. Omit id to create, pass it to replace title and elements. Gather data first. Text, gauges and lists stay fixed until set again, e.g. by a task. Buttons open HTTPS, prompt this thread or run a task. Toggleable lists and counters sync phone edits, so read with t3_widget_list(id) before rewriting. Other taps open this thread.",
   parameters: Schema.Struct({
     id: Schema.optionalKey(HomeWidgetId.annotate({ description: "Update this widget." })),
     ...HomeWidgetContent.fields,
@@ -33,8 +34,20 @@ const WidgetSetTool = Tool.make("t3_widget_set", {
 
 const WidgetListTool = Tool.make("t3_widget_list", {
   ...shared,
-  description: "List this environment's phone Home Screen widgets with their ids and content.",
-  success: Schema.Struct({ widgets: Schema.Array(HomeWidget) }),
+  description: "List local phone Home Screen widgets. Use after to page, id for full content.",
+  parameters: Schema.Struct({
+    after: Schema.optionalKey(HomeWidgetId),
+    id: Schema.optionalKey(HomeWidgetId),
+  }),
+  success: Schema.Struct({
+    widgets: Schema.Array(
+      Schema.Struct({
+        ...HomeWidget.fields,
+        contentLeftOut: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
+    ...ListAnswerFields,
+  }),
 })
   .annotate(Tool.Title, "List Home Screen widgets")
   .annotate(Tool.Readonly, true)

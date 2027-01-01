@@ -743,6 +743,7 @@ const launchesThread = McpToolAccess.startsThreads(
         );
       }
       const launch = ThreadMessageIntake.launchThread({
+        origin: "agent-launch",
         ...account,
         commandId,
         threadId,

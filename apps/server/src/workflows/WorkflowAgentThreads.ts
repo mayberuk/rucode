@@ -266,6 +266,7 @@ const make = Effect.gen(function* () {
       }
       const launched = yield* launches
         .launch({
+          origin: "workflow-step",
           commandId,
           threadId: ThreadId.make(id),
           projectId,

@@ -49,10 +49,15 @@ import * as NoteIntake from "../../../notes/NoteIntake.ts";
 import * as PeerForwarding from "../../../peer/PeerForwarding.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { loadCaller } from "../../threadAccess.ts";
+import {
+  isAfterPosition,
+  type MachineNotes,
+  notePosition,
+  notesAnswer,
+  NOTES_CURSOR,
+} from "./notesAnswer.ts";
 
 const NOTES_KIND = IssueTrackerKind.make(NOTES_TRACKER_KIND);
-/** As `IssueService.list` names the cursor of the notes folder. */
-const NOTES_CURSOR = `${NOTES_HOST} ${NOTES_SCOPE}`;
 const NOTES_PAGE_SIZE = 50;
 const THIS_MACHINE = "this machine";
 
@@ -96,16 +101,8 @@ const isWrittenByUser = (message: OrchestrationV2ConversationMessage) =>
     message.id.startsWith("approval-feedback:"));
 
 type ListNotesInput = Tool.Parameters<typeof IssuesToolkit.tools.list_notes>;
-type ListNotesResult = Tool.Success<typeof IssuesToolkit.tools.list_notes>;
 type Cursors = Readonly<Record<string, string>>;
-type NotSearched = NonNullable<ListNotesResult["notSearched"]>[number];
-
 type LinkedMachine = Pick<OrchestratorMcpEnvironmentLink, "environmentId" | "label">;
-
-/** One machine's part of a `list_notes` answer, its cursors already named for this caller. */
-type MachineNotes = Omit<ListNotesResult, "notSearched"> & {
-  readonly notSearched: ReadonlyArray<NotSearched>;
-};
 
 const noNotes: MachineNotes = { issues: [], nextCursors: {}, errors: [], notSearched: [] };
 
@@ -145,23 +142,6 @@ const notSearched = (
   notSearched: [{ environmentId, machine: label, reason }],
 });
 
-const notePosition = (note: { readonly updatedAt: string; readonly key: string }) =>
-  `${note.updatedAt} ${note.key}`;
-
-/**
- * Whether a note comes after `position` in the tracker's order: newest updated first, then by key,
- * descending. An unreadable position is the start, since repeating a note beats losing one.
- */
-function isAfterPosition(
-  position: string,
-  note: { readonly updatedAt: string; readonly key: string },
-) {
-  const space = position.indexOf(" ");
-  if (space === -1) return true;
-  const difference = Date.parse(note.updatedAt) - Date.parse(position.slice(0, space));
-  return difference === 0 ? note.key < position.slice(space + 1) : !(difference > 0);
-}
-
 /** Why a link cannot be searched, or undefined when it can. */
 function unsearchable(link: OrchestratorMcpEnvironmentLink) {
   if (link.access !== "full-access") return "Its link does not have full access.";
@@ -169,8 +149,6 @@ function unsearchable(link: OrchestratorMcpEnvironmentLink) {
   if (link.status === "unreachable") return link.lastError ?? "It did not answer.";
   return undefined;
 }
-
-const updatedTime = (note: { readonly updatedAt: string }) => Date.parse(note.updatedAt) || 0;
 
 /** A resolved reference, with the host the link stores and whether it may be written. */
 interface ResolvedTarget extends IssueRef {
@@ -549,7 +527,7 @@ const make = Effect.gen(function* () {
     const { cursors: _cursors, ...filter } = input;
     const limit = input.limit ?? NOTES_PAGE_SIZE;
     const listed = yield* listEntries(
-      { ...filter, projectId, limit: after === undefined ? limit : Number.MAX_SAFE_INTEGER },
+      { ...filter, projectId, limit: Number.MAX_SAFE_INTEGER },
       NOTES_HOST,
     );
     if (after !== undefined && listed.errors.length > 0) {
@@ -561,11 +539,12 @@ const make = Effect.gen(function* () {
         : listed.issues.filter((note) => isAfterPosition(after, note));
     const slice = left.slice(0, limit);
     const last = slice.at(-1);
-    const more = after === undefined ? NOTES_CURSOR in listed.nextCursors : left.length > limit;
+    const leftOut = left.length - slice.length;
     return {
       ...listed,
       issues: slice,
-      nextCursors: more && last !== undefined ? { [NOTES_CURSOR]: notePosition(last) } : {},
+      leftOut,
+      nextCursors: leftOut > 0 && last !== undefined ? { [NOTES_CURSOR]: notePosition(last) } : {},
     };
   });
 
@@ -610,7 +589,13 @@ const make = Effect.gen(function* () {
         ),
       { concurrency: 8 },
     );
-    return { ...listed, issues: entries.flat(), errors, notSearched: [] } satisfies MachineNotes;
+    return {
+      ...listed,
+      after,
+      issues: entries.flat(),
+      errors,
+      notSearched: [],
+    } satisfies MachineNotes;
   });
 
   const notesOn = Effect.fn("IssuesToolkit.notesOn")(function* (
@@ -629,6 +614,9 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.map((answer): MachineNotes => ({
+          ...answer,
+          cursorName: `${environmentId}/${NOTES_CURSOR}`,
+          after: cursors?.[NOTES_CURSOR],
           issues: answer.issues.map((note) => ({ ...note, environmentId, machine: label })),
           nextCursors: cursorsFrom(environmentId, answer.nextCursors),
           errors: answer.errors.map((error) => ({
@@ -712,16 +700,7 @@ const make = Effect.gen(function* () {
       here,
       ...(yield* notesElsewhere(input, scope, asked?.elsewhere)),
     ];
-    const unlisted = answers.find((answer) => answer.linksNotListed !== undefined);
-    return {
-      ...(unlisted === undefined ? {} : { linksNotListed: unlisted.linksNotListed }),
-      issues: answers
-        .flatMap((answer) => answer.issues)
-        .toSorted((a, b) => updatedTime(b) - updatedTime(a)),
-      nextCursors: Object.assign({}, ...answers.map((answer) => answer.nextCursors)) as Cursors,
-      errors: answers.flatMap((answer) => answer.errors),
-      notSearched: answers.flatMap((answer) => answer.notSearched),
-    };
+    return notesAnswer(answers, scope.client?.linked === true ? Infinity : undefined);
   });
 
   return {

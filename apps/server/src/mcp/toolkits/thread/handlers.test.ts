@@ -20,6 +20,7 @@ import * as Stream from "effect/Stream";
 import * as McpToolkitSupport from "../../../../testkit/McpToolkitSupport.ts";
 import { CodexProviderCapabilities } from "../../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as Orchestrator from "../../../orchestration-v2/Orchestrator.ts";
+import { THREAD_ORIGINS } from "../../../orchestration-v2/threadOrigins.ts";
 import * as ProviderAdapterRegistry from "../../../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProviderRegistryMock from "../../../provider/testUtils/providerRegistryMock.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -1743,7 +1744,11 @@ const pinRoutes: ReadonlyArray<PinRoute> = [
   },
 ];
 
-type SentCall = { readonly tool: string; readonly params: Record<string, any> };
+type SentCall = {
+  readonly tool: string;
+  readonly environmentId: EnvironmentId;
+  readonly params: Record<string, any>;
+};
 
 /** The laptop's real toolkits, planner and orchestrator; what goes to the box is only recorded. */
 const pinLayer = Effect.fnUntraced(function* (
@@ -1756,7 +1761,7 @@ const pinLayer = Effect.fnUntraced(function* (
       PeerForwarding.PeerForwarding,
       Effect.map(PeerForwarding.PeerForwarding, (real) => ({
         ...real,
-        call: ((_scope, tool, _environmentId, params) =>
+        call: ((_scope, tool, environmentId, params) =>
           Effect.sync(() => {
             if (tool.name === "orchestrator_capabilities")
               return {
@@ -1772,7 +1777,11 @@ const pinLayer = Effect.fnUntraced(function* (
                   canRunChildTask: true,
                 })),
               };
-            sent.push({ tool: tool.name, params: params as Record<string, unknown> });
+            sent.push({
+              tool: tool.name,
+              environmentId,
+              params: params as Record<string, unknown>,
+            });
             return {
               threadId: ThreadId.make("box-thread"),
               link: "[Research](thread:box-thread)",
@@ -1992,8 +2001,25 @@ it.effect.each([
 const ownNotice = `Asked for ${primaryId}, but the account pool picked ${copyId}: ${primaryId} is at its usage limit.`;
 const movedNotice = (asked: string) => `Asked for ${asked}, but it runs on ${copyId} there.`;
 
+const linkedTools: Record<string, Tool.Any> = {
+  ...OrchestratorToolkit.tools,
+  ...ProjectToolkit.tools,
+};
+
+const linkedAccountNoticeOrigins = Object.entries(THREAD_ORIGINS).flatMap(
+  ([origin, { tellsOtherAccount, tool }]) => {
+    if (tellsOtherAccount !== true || tool === undefined) return [];
+    const definition = linkedTools[tool];
+    // Delegation routes through target.environmentId, outside the top-level routing check.
+    return definition !== undefined &&
+      (tool === "delegate_task" || McpToolAccess.takesLinkedEnvironment(definition))
+      ? [{ origin, tool }]
+      : [];
+  },
+);
+
 it.effect.each(
-  (["delegate_task", "t3_thread_launch"] as const).flatMap((tool) =>
+  linkedAccountNoticeOrigins.flatMap(({ origin, tool }) =>
     [
       {
         name: "a sign-in an older machine moved",
@@ -2025,10 +2051,11 @@ it.effect.each(
         reply: { accountNotice: ownNotice },
         notice: ownNotice,
       },
-    ].map((entry) => ({ ...entry, tool })),
+    ].map((entry) => ({ ...entry, origin, tool })),
   ),
-)("$tool to a linked machine: $name", ({ tool, named, reply, notice }) =>
+)("$tool ($origin) to a linked machine: $name", ({ tool, named, reply, notice }) =>
   Effect.gen(function* () {
+    const sent: SentCall[] = [];
     const slot: { current: AccountTurnPlanner["Service"] | null } = { current: null };
     const { account, instance } = named as { account?: string; instance?: ProviderInstanceId };
     yield* Effect.gen(function* () {
@@ -2061,12 +2088,43 @@ it.effect.each(
       const result = yield* call;
       expect(result.isError, JSON.stringify(result.content)).not.toBe(true);
       expect((result.structuredContent as { accountNotice?: string }).accountNotice).toBe(notice);
+      expect(sent).toHaveLength(1);
+      const [launch] = sent;
+      const expectedRoute = {
+        tool: "t3_thread_launch",
+        environmentId: box,
+        params: { projectId: "project:box" },
+      };
+      expect(launch).toMatchObject(expectedRoute);
+      expect(launch?.params.account).toBe(
+        tool === "delegate_task" ? (account ?? instance) : account,
+      );
+      expect(launch?.params.modelSelection?.instanceId).toBe(
+        tool === "delegate_task" ? (instance ?? primaryId) : instance,
+      );
       // A retry of a recorded task replays it, and where its thread is now may not explain it.
-      if (tool === "delegate_task")
-        expect((yield* call).structuredContent).not.toHaveProperty("accountNotice");
+      if (tool === "delegate_task") {
+        const replayed = yield* call;
+        expect(replayed.structuredContent).toMatchObject({
+          taskId: (result.structuredContent as { taskId: string }).taskId,
+        });
+        expect(replayed.structuredContent).not.toHaveProperty("accountNotice");
+        expect(sent).toHaveLength(2);
+        const clientRequestId = `delegate:${threadId}:linked`;
+        expect(launch?.params.clientRequestId).toBe(clientRequestId);
+        expect(sent[1]).toMatchObject({
+          ...expectedRoute,
+          params: {
+            ...expectedRoute.params,
+            clientRequestId,
+            modelSelection: { instanceId: instance ?? primaryId, model: "gpt-5" },
+          },
+        });
+        expect(sent[1]?.params.account).toBeUndefined();
+      }
     }).pipe(
       Effect.scoped,
-      Effect.provide(yield* pinLayer([], reply)),
+      Effect.provide(yield* pinLayer(sent, reply)),
       Effect.provideService(AccountTurnPlannerSlot, slot),
       Effect.provideService(McpSchema.McpServerClient, client),
       Effect.provideService(McpInvocationContext.McpInvocationContext, agentScope),

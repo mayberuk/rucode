@@ -246,6 +246,7 @@ const make = Effect.gen(function* () {
     const launched = yield* Effect.result(
       startup.enqueueCommand(
         threadLaunch.launch({
+          origin: "acp-import",
           commandId,
           projectId: input.projectId,
           title: input.title ?? "Imported ACP session",

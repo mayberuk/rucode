@@ -1367,6 +1367,7 @@ function layerLaunchPaths(profile: Effect.Success<ReturnType<typeof makeProfile>
 }
 
 const launchInput = {
+  origin: "app",
   commandId: CommandId.make("launch:first-message"),
   threadId,
   projectId,

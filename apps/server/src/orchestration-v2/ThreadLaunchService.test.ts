@@ -9,6 +9,8 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { ComposerContextId, type SlackContextRecord } from "@t3tools/contracts/composerContext";
+import { SlackChannelId, SlackTs } from "@t3tools/contracts/slack";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -21,6 +23,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerConfig from "../config.ts";
@@ -48,6 +51,7 @@ import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import { THREAD_ORIGINS, type ThreadOrigin } from "./threadOrigins.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 
@@ -203,6 +207,7 @@ function launchInput(options: {
   readonly workspace?: ThreadLaunch.ThreadLaunchInput["workspaceStrategy"];
 }): ThreadLaunch.ThreadLaunchInput {
   return {
+    origin: "app",
     commandId: CommandId.make(options.command),
     ...(options.thread === undefined ? {} : { threadId: ThreadId.make(options.thread) }),
     projectId,
@@ -224,6 +229,58 @@ function launchInput(options: {
     creationSource: "web",
   };
 }
+
+it.live("stores first-message Slack context for every launch origin that promises it", () =>
+  withGitRepo("launch-slack-", ({ repo }) =>
+    Effect.gen(function* () {
+      const origins = (Object.keys(THREAD_ORIGINS) as ThreadOrigin[])
+        .filter((origin) => origin !== "delegate-task" && origin !== "create-threads")
+        .filter((origin) => THREAD_ORIGINS[origin].keepsSlackContext === true);
+      assert.include(origins, "app");
+      const slack: SlackContextRecord = {
+        version: 1,
+        kind: "slack",
+        contextId: ComposerContextId.make("slack-conversation"),
+        label: "#release",
+        channelId: SlackChannelId.make("C0123456789"),
+        threadTs: SlackTs.make("1760000000.000100"),
+        permalink: "https://example.slack.com/archives/C0123456789/p1760000000000100",
+      };
+      const context = { version: 1, records: [slack] } as const;
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      for (const origin of origins) {
+        const spans: Tracer.Span[] = [];
+        const tracer = Tracer.make({
+          span(options) {
+            const span = new Tracer.NativeSpan(options);
+            if (span.name === "ThreadLaunchService.launch") spans.push(span);
+            return span;
+          },
+        });
+        const messageId = MessageId.make(`message:${origin}:slack`);
+        const { threadId } = yield* launches
+          .launch({
+            ...launchInput({ command: `launch:${origin}:slack` }),
+            origin,
+            initialMessage: {
+              messageId,
+              text: "Review this conversation",
+              attachments: [],
+              context,
+            },
+          })
+          .pipe(Effect.withTracer(tracer));
+        const messages = yield* threads.getMessagesById(threadId, [messageId]);
+        assert.deepStrictEqual(messages.get(messageId)?.context, context, origin);
+        assert.deepStrictEqual(
+          spans.map((span) => span.attributes.get("thread.origin")),
+          [origin],
+        );
+      }
+    }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer)),
+  ),
+);
 
 const preparationSettled = (threadId: ThreadId) =>
   Effect.gen(function* () {
@@ -269,6 +326,7 @@ it.live.each(["This coordinator is switched off.", "This coordinator reached tod
         const error = yield* Effect.flip(
           ThreadMessageIntake.launchThread({
             ...request,
+            origin: "agent-launch",
             createdBy: "agent",
             initialMessage: {
               messageId: MessageId.make("new-driver:message"),
@@ -291,6 +349,7 @@ it.live.each(["This coordinator is switched off.", "This coordinator reached tod
         assert.strictEqual(result.threadId, "driver");
         const unrelated = yield* launches.launch({
           ...launchInput({ command: "other-driver" }),
+          origin: "agent-launch",
           createdBy: "agent",
           launchedFrom: { threadId: ThreadId.make("other") },
         });
@@ -326,6 +385,7 @@ it.live("leaves delegated tasks and workflow agent steps out of the top-level li
       };
       const handoffLaunch = {
         ...launchInput({ command: "command:top-level", thread: "thread:top-level" }),
+        origin: "fresh-handoff" as const,
         handedOffFrom,
       };
       const launched = yield* launches.launch(handoffLaunch);
@@ -335,6 +395,7 @@ it.live("leaves delegated tasks and workflow agent steps out of the top-level li
       assert.deepEqual(shell?.handedOffFrom, handedOffFrom);
       const delegated = yield* launches.launch({
         ...launchInput({ command: "command:delegated", thread: "thread:delegated" }),
+        origin: "agent-launch",
         createdBy: "agent",
         creationSource: "mcp",
         linkOrigin: { sessionId: "mcp-session:linked", label: "Linked laptop" },
@@ -346,6 +407,7 @@ it.live("leaves delegated tasks and workflow agent steps out of the top-level li
       });
       const workflowStep = yield* launches.launch({
         ...launchInput({ command: "command:workflow-step", thread: "thread:workflow-step" }),
+        origin: "workflow-step",
         createdBy: "system",
         creationSource: "server",
         workflowRun: {
@@ -373,6 +435,7 @@ const spawnedLaunchInput = (parentThreadId: ThreadId) => ({
     command: "command:launch:worker",
     thread: "thread:launch:worker",
   }),
+  origin: "agent-launch" as const,
   threadId: ThreadId.make("thread:launch:worker"),
   parentThreadId,
   createdBy: "system" as const,
@@ -651,6 +714,7 @@ it.live("an agent's launch never starts work above the modes it asks for", () =>
           }),
           runtimeMode: "approval-required",
           interactionMode: "plan",
+          origin: "agent-launch",
           createdBy: "agent",
           creationSource: "mcp",
         })
@@ -791,6 +855,7 @@ it.live(
                 message: "Start",
                 workspace: { type: "worktree", baseRef: "main", branch: "feature/limited-link" },
               }),
+              origin: "agent-launch",
               createdBy: "agent",
               creationSource: "mcp",
               linkOrigin: {
@@ -829,6 +894,7 @@ it.live(
             const below = yield* launches.launch({
               ...belowInput,
               initialMessage: { ...belowInput.initialMessage!, senderThreadId: askerId },
+              origin: "agent-launch",
               createdBy: "agent",
               creationSource: "mcp",
             });
@@ -843,6 +909,7 @@ it.live(
                 message: "Start",
                 workspace: { type: "worktree", baseRef: "main", branch: "feature/full" },
               }),
+              origin: "agent-launch",
               createdBy: "agent",
               creationSource: "mcp",
               linkOrigin: {
@@ -873,6 +940,7 @@ it.live("a plain worktree checkout skips project setup scripts for links below f
           message: "Start",
           workspace: { type: "worktree", baseRef: "main", branch: "feature/plain-limited" },
         }),
+        origin: "agent-launch",
         createdBy: "agent",
         creationSource: "mcp",
         linkOrigin: {
@@ -891,6 +959,7 @@ it.live("a plain worktree checkout skips project setup scripts for links below f
           message: "Start",
           workspace: { type: "worktree", baseRef: "main", branch: "feature/plain-full" },
         }),
+        origin: "agent-launch",
         createdBy: "agent",
         creationSource: "mcp",
         linkOrigin: {
@@ -1401,6 +1470,7 @@ it.live(
                     : { repositories: childRepositories, discoveredOptional: true }),
                 },
               }),
+              origin: "agent-launch",
               createdBy: "agent",
               creationSource: "mcp",
             });

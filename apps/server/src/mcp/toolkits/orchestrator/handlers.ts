@@ -14,6 +14,7 @@ import * as OrchestratorMcpService from "../../OrchestratorMcpService.ts";
 import * as ThreadMetadataMcpService from "../../ThreadMetadataMcpService.ts";
 import { freshHandoff } from "../../threadFreshHandoff.ts";
 import { composeAgentMessage } from "../../agentReport.ts";
+import { afterRow, fitList } from "../../listAnswer.ts";
 import { threadReadView } from "./threadReadView.ts";
 
 // A linked machine with Thread groups on answers with groups; this machine's setting still decides.
@@ -167,11 +168,32 @@ const handlers = {
       return yield* service.updateScheduledTask(scope, input);
     }),
   ),
-  list_scheduled_tasks: McpToolAccess.reads((input) =>
+  list_scheduled_tasks: McpToolAccess.reads(({ after, ...input }) =>
     Effect.gen(function* () {
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const service = yield* OrchestratorMcpService.OrchestratorMcpService;
-      return yield* service.listScheduledTasks(scope, input);
+      const answer = yield* service.listScheduledTasks(scope, input);
+      if (input.scheduledTaskId !== undefined) return answer;
+      const priority = (task: (typeof answer.tasks)[number]) =>
+        task.lastRunStatus === "failed" ? 0 : task.blockedByPolicy !== undefined ? 1 : 2;
+      const ordered = answer.tasks.toSorted((a, b) => priority(a) - priority(b));
+      const page =
+        after === undefined ? ordered : afterRow(ordered, (row) => row.scheduledTaskId, after);
+      if (page === undefined) {
+        return yield* new OrchestratorMcpFailure({
+          code: "invalid_request",
+          message: "No listed task has that id. List again without `after`.",
+        });
+      }
+      return fitList({
+        rows: page.map(({ checkScript: _, ...row }) => row),
+        render: (tasks, leftOut, more) => ({
+          tasks,
+          ...(leftOut === undefined ? {} : { leftOut }),
+          more,
+        }),
+        shorten: (row) => ({ ...row, title: row.title.slice(0, 200) }),
+      });
     }),
   ),
   delete_scheduled_task: McpToolAccess.writes((input) =>

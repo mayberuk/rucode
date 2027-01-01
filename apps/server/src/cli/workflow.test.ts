@@ -68,7 +68,12 @@ const runCli = (args: ReadonlyArray<string>, call: McpToolSession["call"]) =>
       Effect.flip,
       Effect.orElseSucceed(() => undefined),
     );
-    return { error, calls, errors: yield* TestConsole.errorLines };
+    return {
+      error,
+      calls,
+      errors: yield* TestConsole.errorLines,
+      output: yield* TestConsole.logLines,
+    };
   }).pipe(
     Effect.scoped,
     // Not this process's own: a test run inside an agent's thread would answer as that thread.
@@ -119,18 +124,76 @@ it.effect("cancel sends --reason, and steers nothing when the run cannot take it
 
 it.effect("list pages with --limit and --before, and says on stderr when more runs follow", () =>
   Effect.gen(function* () {
-    const page =
-      (more: boolean): McpToolSession["call"] =>
-      () =>
-        Effect.succeed({ structuredContent: { runs: [makeRun("completed")], more } });
-    // Stderr is kept across calls in a test, so the quiet last page goes first.
-    const last = yield* runCli(["list", "--limit", "1", "--before", "run-0"], page(false));
+    const run = makeRun("completed");
+    const next = { ...run, runId: "run-2" };
+    const listed = (
+      pages: ReadonlyArray<{
+        request: Record<string, string | number>;
+        runs: ReadonlyArray<WorkflowRun>;
+        more: boolean;
+      }>,
+    ): McpToolSession["call"] => {
+      let index = 0;
+      return (tool, input) => {
+        assert.strictEqual(tool, "t3_workflow");
+        const page = pages[index++];
+        assert.isDefined(page, "Unexpected list call");
+        assert.deepStrictEqual(input, page.request);
+        return Effect.succeed({ structuredContent: { runs: page.runs, more: page.more } });
+      };
+    };
+    const requests = [
+      { action: "list", limit: 3, before: "run-0" },
+      { action: "list", limit: 2, before: "run-1" },
+    ];
+    const last = yield* runCli(
+      ["list", "--limit", "3", "--before", "run-0"],
+      listed([
+        { request: requests[0]!, runs: [run], more: true },
+        { request: requests[1]!, runs: [next], more: false },
+      ]),
+    );
     assert.isUndefined(last.error);
-    assert.deepStrictEqual(last.calls, [{ action: "list", limit: 1, before: "run-0" }]);
+    assert.deepStrictEqual(last.calls, requests);
     assert.deepStrictEqual(last.errors, []);
+    assert.deepStrictEqual(last.output.slice(-2), [
+      "run-1  completed  review  review pr-1",
+      "run-2  completed  review  review pr-1",
+    ]);
 
-    const first = yield* runCli(["list", "--limit", "1"], page(true));
-    assert.deepStrictEqual(first.calls, [{ action: "list", limit: 1 }]);
+    const firstRequest = { action: "list", limit: 1 };
+    const first = yield* runCli(
+      ["list", "--limit", "1"],
+      listed([{ request: firstRequest, runs: [run], more: true }]),
+    );
+    assert.deepStrictEqual(first.calls, [firstRequest]);
     assert.include(first.errors, "More runs follow: pass --before run-1 for the next page.");
+  }),
+);
+
+it.effect("list without --limit reads two pages and stops at 500 runs", () =>
+  Effect.gen(function* () {
+    const runs = Array.from({ length: 500 }, (_, index) => ({
+      ...makeRun(index === 0 ? "paused" : "completed"),
+      runId: `run-${index + 1}`,
+    }));
+    const result = yield* runCli(["list", "--json"], (tool, input) => {
+      assert.strictEqual(tool, "t3_workflow");
+      const first = input.before === undefined;
+      assert.deepStrictEqual(
+        input,
+        first ? { action: "list" } : { action: "list", before: "run-250", limit: 250 },
+      );
+      return Effect.succeed({
+        structuredContent: { runs: first ? runs.slice(0, 250) : runs.slice(250), more: true },
+      });
+    });
+    assert.isUndefined(result.error);
+    assert.deepStrictEqual(result.calls, [
+      { action: "list" },
+      { action: "list", before: "run-250", limit: 250 },
+    ]);
+    assert.deepStrictEqual(JSON.parse(result.output.at(-1)!), runs);
+    assert.include(result.errors, "More runs follow: pass --before run-500 for the next page.");
   }),
 );

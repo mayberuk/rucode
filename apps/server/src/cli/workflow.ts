@@ -133,31 +133,48 @@ const listCommand = Command.make("list", {
   ),
   json: jsonFlag,
 }).pipe(
-  Command.withDescription("List workflow runs, newest first."),
+  Command.withDescription("List workflow runs, paused first, then newest."),
   Command.withHandler((flags) =>
     withThreadTools(
       flags,
       Effect.fn("cli.workflow.list")(function* (tools) {
-        const { runs, more } = yield* tools.call(
-          "t3_workflow",
-          {
-            action: "list",
-            ...(Option.isSome(flags.status) ? { status: flags.status.value } : {}),
-            ...(Option.isSome(flags.tag) ? { tag: flags.tag.value } : {}),
-            ...(Option.isSome(flags.subject) ? { subject: flags.subject.value } : {}),
-            ...(Option.isSome(flags.limit) ? { limit: flags.limit.value } : {}),
-            ...(Option.isSome(flags.before) ? { before: flags.before.value } : {}),
-          },
-          RunsResult,
-        );
-        const last = runs.at(-1);
-        if (more === true && last !== undefined) {
-          yield* Console.error(`More runs follow: pass --before ${last.runId} for the next page.`);
+        const limit = Option.getOrElse(flags.limit, () => 500);
+        const filter = {
+          action: "list",
+          ...(Option.isSome(flags.status) ? { status: flags.status.value } : {}),
+          ...(Option.isSome(flags.tag) ? { tag: flags.tag.value } : {}),
+          ...(Option.isSome(flags.subject) ? { subject: flags.subject.value } : {}),
+        };
+        const listed: WorkflowRun[] = [];
+        let before = Option.getOrUndefined(flags.before);
+        let pageLimit = Option.getOrUndefined(flags.limit);
+        while (listed.length < limit) {
+          const { runs, more } = yield* tools.call(
+            "t3_workflow",
+            {
+              ...filter,
+              ...(pageLimit === undefined ? {} : { limit: pageLimit }),
+              ...(before === undefined ? {} : { before }),
+            },
+            RunsResult,
+          );
+          const remaining = limit - listed.length;
+          // Older servers can return skipped top-level runs on their unpaged path.
+          const matches = Option.isSome(flags.status)
+            ? runs
+            : runs.filter((run) => run.status !== "skipped" || run.parentRunId !== null);
+          listed.push(...matches.slice(0, remaining));
+          if (listed.length === limit && (more === true || matches.length > remaining)) {
+            yield* Console.error(
+              `More runs follow: pass --before ${listed.at(-1)!.runId} for the next page.`,
+            );
+            break;
+          }
+          const last = runs.at(-1);
+          if (more !== true || last === undefined || last.runId === before) break;
+          before = last.runId;
+          pageLimit = limit - listed.length;
         }
-        // A workflow skips what was never its to do, and that is most of what a trigger brings.
-        const listed = Option.isSome(flags.status)
-          ? runs
-          : runs.filter((run) => run.status !== "skipped" || run.parentRunId !== null);
         if (flags.json) return yield* printJson(listed);
         for (const run of listed) yield* Console.log(runLine(run));
       }),

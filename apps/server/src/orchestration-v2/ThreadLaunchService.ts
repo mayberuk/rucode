@@ -84,6 +84,7 @@ import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import type { LaunchOrigin } from "./threadOrigins.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
@@ -125,6 +126,7 @@ export interface ThreadLaunchInput extends Pick<
   OrchestrationV2ThreadLaunchInput,
   "choice" | "poolId" | "crossings"
 > {
+  readonly origin: LaunchOrigin;
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly parentThreadId?: ThreadId;
@@ -1649,6 +1651,7 @@ const make = Effect.gen(function* () {
 
   const launch: ThreadLaunchService["Service"]["launch"] = Effect.fn("ThreadLaunchService.launch")(
     function* (request) {
+      yield* Effect.annotateCurrentSpan("thread.origin", request.origin);
       // Scratch has no Git repository. Normalize before folder allocation so
       // durable preparation and retries use the thread's own Scratch folder.
       const input: ThreadLaunchInput =
