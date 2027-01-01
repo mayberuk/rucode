@@ -1,3 +1,5 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Vitest reporters run outside any Effect runtime.
+import * as NodeFS from "node:fs";
 import type { Page } from "playwright";
 import type { Reporter, TestModule } from "vite-plus/test/node";
 
@@ -23,17 +25,61 @@ function pageRunning(module: TestModule) {
   );
 }
 
+const read = (path: string) => NodeFS.readFileSync(`/proc/${path}`, "utf8");
+
+/** CI logs are public, and arguments carry paths: print only Chromium's `--type`. */
+function describeProcesses() {
+  try {
+    const stats = new Map(
+      NodeFS.readdirSync("/proc").flatMap((pid) => {
+        try {
+          const [, name, rest] = /\((.*)\) (.*)/s.exec(read(`${pid}/stat`))!;
+          return [[Number(pid), { name: name!, fields: rest!.split(" ") }] as const];
+        } catch {
+          return [];
+        }
+      }),
+    );
+    const isOurs = (pid: number): boolean =>
+      pid === process.pid || (pid > 1 && isOurs(Number(stats.get(pid)?.fields[1])));
+    const lines = [...stats].flatMap(([pid, { name, fields }]) => {
+      if (!/chrom|headless/.test(name) || !isOurs(pid)) return [];
+      try {
+        const args = read(`${pid}/cmdline`);
+        const type = /--type=([a-z-]+)/.exec(args)?.[1] ?? (args ? "browser" : "unknown");
+        // /proc counts CPU time in hundredths of a second.
+        const cpu = (Number(fields[11]) + Number(fields[12])) / 100;
+        const memory = /VmRSS:\s+(\d+ kB)/.exec(read(`${pid}/status`))?.[1] ?? "none";
+        return [`  ${type}: state ${fields[0]}, CPU ${cpu} s, memory ${memory}`];
+      } catch {
+        return [];
+      }
+    });
+    const free = /MemAvailable:\s+(\d+ kB)/.exec(read("meminfo"))?.[1];
+    return [`Free memory ${free}. Browser processes:`, ...lines].join("\n");
+  } catch {
+    return "Browser processes: unavailable.";
+  }
+}
+
 async function endStuckFile(module: TestModule, lastSeen: string) {
+  const processes = describeProcesses();
   const page = pageRunning(module);
-  const answers = page && (await within(page.evaluate(() => true)));
+  const answers =
+    page &&
+    (await within(
+      page.evaluate(() => true as const).catch((error) => String(error).split("\n")[0]!.trim()),
+    ));
   const state =
     page === undefined
       ? "No open page is running it."
-      : answers
+      : answers === true
         ? "Its page still answers, so it is waiting for something."
-        : "Its page does not answer, so its code is probably looping.";
+        : answers
+          ? `Its page fails with "${answers}".`
+          : "Its page does not answer, so its code is probably looping.";
   console.error(
-    `Stuck: ${module.relativeModuleId} has reported nothing for ${SILENCE_LIMIT_MS / 1000} s. Last seen ${lastSeen}. ${state}`,
+    `Stuck: ${module.relativeModuleId} has reported nothing for ${SILENCE_LIMIT_MS / 1000} s. Last seen ${lastSeen}. ${state}\n${processes}`,
   );
   if (page) await within(page.close());
 }
@@ -47,6 +93,19 @@ async function endStuckFile(module: TestModule, lastSeen: string) {
  */
 export function stuckBrowserFileReporter(): Reporter {
   const timers = new Map<string, NodeJS.Timeout>();
+  const lastFiles = new WeakMap<Page, string>();
+  const watchForCrash = (module: TestModule) => {
+    try {
+      const page = pageRunning(module);
+      if (!page) return;
+      if (!lastFiles.has(page)) {
+        page.on("crash", () => console.error(`Page crashed while running ${lastFiles.get(page)}.`));
+      }
+      lastFiles.set(page, module.relativeModuleId);
+    } catch {
+      // A reporter that throws fails the run, and this is only a log line.
+    }
+  };
   const progress = (module: TestModule, lastSeen: string) => {
     if (!module.project.config.browser.enabled) return;
     clearTimeout(timers.get(module.id));
@@ -54,6 +113,7 @@ export function stuckBrowserFileReporter(): Reporter {
       module.id,
       setTimeout(() => void endStuckFile(module, lastSeen), SILENCE_LIMIT_MS).unref(),
     );
+    watchForCrash(module);
   };
 
   return {
