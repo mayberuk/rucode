@@ -2285,7 +2285,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     setComposerCursor(nextCursor);
     updateTrigger();
-    if (contextIds.length === 0 && composerContextRecords.size === 0) return;
+    // Note records are not in `composerContextRecords`; without this the last note chip comes back.
+    if (
+      contextIds.length === 0 &&
+      composerContextRecords.size === 0 &&
+      composerNoteContexts.length === 0
+    ) {
+      return;
+    }
     const referenced = new Set(contextIds);
     const retained = retainedContextPayloads;
 
