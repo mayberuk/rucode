@@ -22,6 +22,7 @@ import * as Struct from "effect/Struct";
 
 import { ChiefDirectory } from "../chief/services.ts";
 import * as ServerConfig from "../config.ts";
+import { makeDispatchReadiness } from "../pluginCards/runs/readiness.ts";
 import type { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProcessRunner from "../processRunner.ts";
@@ -137,6 +138,8 @@ const make = Effect.gen(function* () {
   const installServices = yield* Effect.context<
     FileSystem.FileSystem | Path.Path | ProcessRunner.ProcessRunner | ServerEnvironment
   >();
+  // The list is rebuilt on every change, and reading this version starts dp.
+  const dispatch = yield* makeDispatchReadiness({ ttl: "1 minute" });
   const permit = yield* Semaphore.make(1);
   const changes = yield* Effect.acquireRelease(PubSub.unbounded<ThreadId>(), PubSub.shutdown);
 
@@ -337,7 +340,7 @@ const make = Effect.gen(function* () {
       }
       let version = installed.get(tried.product);
       if (version === undefined) {
-        version = yield* installedVersion(tried.product).pipe(
+        version = yield* installedVersion(tried.product, dispatch.current).pipe(
           Effect.provideContext(installServices),
         );
         installed.set(tried.product, version);

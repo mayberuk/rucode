@@ -529,6 +529,67 @@ it.layer(layerTest)("ReadyToTry", (it) => {
     }),
   );
 
+  it.effect("marks from one reading of dispatch for a minute, and checks a report afresh", () =>
+    Effect.gen(function* () {
+      const { fs, start } = yield* setup;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ready-dp-" });
+      yield* fs.copyFile(`${import.meta.dirname}/../pluginCards/runs/fixtures/fake-dp.sh`, `${home}/dp`);
+      yield* fs.chmod(`${home}/dp`, 0o755);
+      yield* fs.writeFileString(`${home}/1.out`, JSON.stringify({ version: "2.5.0" }));
+      for (const call of [2, 3]) {
+        yield* fs.writeFileString(`${home}/${call}.out`, JSON.stringify({ version: "2.6.0" }));
+      }
+      yield* fs.writeFileString(`${home}/next`, "1\n");
+      const starts = Effect.map(
+        fs.readFileString(`${home}/calls.log`),
+        (log) => log.trim().split("\n").length,
+      );
+
+      yield* Effect.gen(function* () {
+        const store = yield* start;
+        const marks = Effect.gen(function* () {
+          const entries = yield* store.list;
+          const found = yield* store.triedMarks(entries);
+          return entries.map((entry) => found.get(entry));
+        });
+        yield* store.report(threadId, {
+          ...report("CSV export"),
+          tried: {
+            threadId: otherThread,
+            product: "dispatch",
+            version: "2.5.0",
+            at: EVENING,
+            picture: "end.png",
+          },
+        });
+
+        for (let rebuild = 0; rebuild < 3; rebuild += 1) {
+          expect(yield* marks).toEqual([{ version: "2.5.0" }]);
+        }
+        yield* TestClock.adjust("59 seconds");
+        expect(yield* marks).toEqual([{ version: "2.5.0" }]);
+        expect(yield* starts).toBe(1);
+
+        yield* TestClock.adjust("1 second");
+        expect(yield* marks).toEqual([undefined]);
+        expect(yield* starts).toBe(2);
+
+        yield* store.report(otherThread, {
+          ...report("CSV import"),
+          installedOn: [{ place: "box-7", item: "dispatch", version: "2.6.0" }],
+        });
+        expect(yield* starts).toBe(3);
+      }).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.provideService(HostProcess.Hostname, "box-7"),
+        Effect.provideService(HostProcess.Environment, {
+          PATH: `${home}:/usr/bin:/bin`,
+          FAKE_DP_DIR: home,
+        }),
+      );
+    }),
+  );
+
   it.effect("refuses where the server did not set it up", () =>
     Effect.gen(function* () {
       const unavailable = yield* ReadyToTry.ReadyToTry;

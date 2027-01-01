@@ -9,7 +9,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
-import { makeDispatchReadiness } from "../pluginCards/runs/readiness.ts";
+import { type DispatchReadiness, makeDispatchReadiness } from "../pluginCards/runs/readiness.ts";
 import { resolveClaudeConfigDirPath } from "../provider/Drivers/ClaudeSkills.ts";
 
 const InstalledPlugins = Schema.fromJsonString(
@@ -53,25 +53,30 @@ const pluginVersions = Effect.fn("InstallCheck.pluginVersions")(function* (plugi
   return (everywhere.length > 0 ? everywhere : copies).map(({ version }) => version);
 });
 
+/** Starts dp each time. */
+const dispatchNow = Effect.flatMap(
+  makeDispatchReadiness({ ttl: 0 }),
+  (readiness) => readiness.refresh,
+);
+
 const versionsHere = Effect.fn("InstallCheck.versionsHere")(function* (
   item: string,
   serverVersion: string,
+  readDispatch: typeof dispatchNow | DispatchReadiness["current"] = dispatchNow,
 ) {
   if (sameName(item, "rucode")) return [serverVersion];
   if (!sameName(item, "dispatch")) return yield* pluginVersions(item);
-  const { dp } = yield* Effect.flatMap(
-    makeDispatchReadiness({ ttl: 0 }),
-    (readiness) => readiness.refresh,
-  );
+  const { dp } = yield* readDispatch;
   return dp.version === null ? [] : [dp.version];
 });
 
 /** The one version of `item` installed with this server, or null when it cannot tell. */
 export const installedVersion = Effect.fn("InstallCheck.installedVersion")(function* (
   item: string,
+  readDispatch?: DispatchReadiness["current"],
 ) {
   const { serverVersion } = yield* (yield* ServerEnvironment).getDescriptor;
-  const versions = new Set(yield* versionsHere(item, serverVersion));
+  const versions = new Set(yield* versionsHere(item, serverVersion, readDispatch));
   const [version] = versions;
   return versions.size === 1 && version !== "unknown" ? (version ?? null) : null;
 });
