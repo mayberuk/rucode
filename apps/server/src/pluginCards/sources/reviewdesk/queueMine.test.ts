@@ -7,7 +7,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as NodeOS from "node:os";
 
 import * as ProcessRunner from "../../../processRunner.ts";
-import { readQueueMine } from "./queueMine.ts";
+import { readQueueMine, ReportedOutcomes } from "./queueMine.ts";
 
 const AT = "2026-11-21T09:00:00Z";
 const NOW = "2026-11-21T10:00:00.000Z";
@@ -105,7 +105,7 @@ it.effect(
         yield* unpaired;
         yield* failed;
         yield* failed;
-      }).pipe(Effect.withLogger(logger));
+      }).pipe(Effect.withLogger(logger), Effect.provideService(ReportedOutcomes, new Set()));
 
       expect(warnings).toStrictEqual([
         [{ program: "reviewdesk", outcome: "missing", exitCode: null }],

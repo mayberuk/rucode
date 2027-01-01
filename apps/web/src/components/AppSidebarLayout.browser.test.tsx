@@ -48,6 +48,8 @@ describe("sidebar toggle shortcut", () => {
     await page.viewport(1280, 800);
     using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("Linux x86_64");
     document.documentElement.classList.add("wco");
+    // The icon column lines up with the collapsed sidebar's footer.
+    localStorage.setItem("chat_thread_sidebar_open", "false");
     const previousFontSize = document.documentElement.style.fontSize;
     try {
       await using screen = await render(

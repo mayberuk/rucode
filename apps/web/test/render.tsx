@@ -20,12 +20,22 @@ declare global {
 // React warns about every update outside act() while this flag is on, and a real
 // browser drives updates from userEvent, timers and network that act() cannot wrap.
 // So it is on only while act() runs, and nested calls restore the outer value.
+const runningActs: symbol[] = [];
+
 export async function act<T>(callback: () => T | Promise<T>): Promise<T> {
   const previous = globalThis.IS_REACT_ACT_ENVIRONMENT;
   globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  const call = Symbol();
+  runningActs.push(call);
   try {
-    return await reactAct(async () => await callback());
+    const result = await reactAct(async () => await callback());
+    // Overlapping calls stop React rendering for the rest of the file, far from the cause.
+    if (runningActs.at(-1) !== call) {
+      throw new Error("Overlapping act() calls: await each act() before starting another.");
+    }
+    return result;
   } finally {
+    runningActs.splice(runningActs.indexOf(call), 1);
     globalThis.IS_REACT_ACT_ENVIRONMENT = previous;
   }
 }

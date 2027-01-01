@@ -45,6 +45,15 @@ index 84bf845..6a1553d 100644
  const getCurrentSuite = V.TestRunner.getCurrentSuite;
  const runPromise = (effect, ctx) => Effect.runPromise(
  // Only the test is interruptible: once the signal aborts, the fiber stops
+@@ -172,7 +172,7 @@ parentPerTest = false) => (...args) => {
+   const excludeTestServices = options?.excludeTestServices ?? false;
+   const withTestEnv = excludeTestServices ? layer_ : Layer.provideMerge(layer_, TestEnv);
+   const memoMap = options?.memoMap ?? Effect.runSync(Layer.makeMemoMap);
+-  const buildPerTest = options?.buildPerTest ?? false;
++  const buildPerTest = options?.buildPerTest ?? process.env.EFFECT_VITEST_BUILD_PER_TEST === "1";
+   const suiteOptions = options?.concurrent === undefined ? {} : {
+     concurrent: options.concurrent
+   };
 diff --git a/dist/utils.js b/dist/utils.js
 index b97edbe..7dfd64a 100644
 --- a/dist/utils.js
@@ -105,6 +114,15 @@ index 3d9dbd3..50cd3b1 100644
  import type * as Vitest from "../index.ts"
  
  const getCurrentSuite = V.TestRunner.getCurrentSuite
+@@ -345,7 +345,7 @@ const makeLayer = <ExtraContext>(it: V.TestAPI<ExtraContext>) =>
+     ? layer_ as Layer.Layer<R, E>
+     : Layer.provideMerge(layer_, TestEnv)
+   const memoMap = options?.memoMap ?? Effect.runSync(Layer.makeMemoMap)
+-  const buildPerTest = options?.buildPerTest ?? false
++  const buildPerTest = options?.buildPerTest ?? process.env.EFFECT_VITEST_BUILD_PER_TEST === "1"
+   const suiteOptions = options?.concurrent === undefined ? {} : { concurrent: options.concurrent }
+   const timeout = hookTimeout(options?.timeout)
+   // Memoized even when the layer is not, so nested blocks reuse the services
 diff --git a/src/utils.ts b/src/utils.ts
 index 4473632..2d04404 100644
 --- a/src/utils.ts

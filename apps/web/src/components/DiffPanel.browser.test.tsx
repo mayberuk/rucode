@@ -176,6 +176,7 @@ vi.mock("./diffs/DiffFileTree", () => ({ DiffFileTree: () => null }));
 vi.mock("./DiffFilePathCopyButton", () => ({ DiffFilePathCopyButton: () => null }));
 
 import DiffPanel from "./DiffPanel";
+import { resetCodeViewScrollPositionsForTests } from "./diffs/useCodeViewScrollRestore";
 import { RightPanelSheet } from "./RightPanelSheet";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useDiffPanelSessionStore, useDiffPanelStore } from "~/diffPanelStore";
@@ -206,6 +207,8 @@ function preview(): ReviewDiffPreviewResult {
 }
 
 function setup(failedBaseRef: string | null) {
+  // Diff tests share a scope, so one would reopen where another left off.
+  resetCodeViewScrollPositionsForTests();
   const reset = () => {
     useDiffPanelStore.setState({
       byThreadKey: {},

@@ -85,6 +85,15 @@ function createDiffWorkerPool(poolSize: number) {
   };
 }
 
+/** Terminates the idle pool, so the next viewer starts one. No viewer may be mounted. */
+export function resetDiffWorkerPoolForTests(): void {
+  if (sharedWorkerPool === undefined) return;
+  clearTimeout(sharedWorkerPool.idleTimer);
+  sharedWorkerPool.unsubscribeTheme();
+  sharedWorkerPool.pool.terminate();
+  sharedWorkerPool = undefined;
+}
+
 function acquireDiffWorkerPool(poolSize: number) {
   const entry = (sharedWorkerPool ??= createDiffWorkerPool(poolSize));
   clearTimeout(entry.idleTimer);

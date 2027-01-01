@@ -403,6 +403,7 @@ it.each(["notes", "error"] as const)(
   "retries a failed request once and settles on %s",
   async (result) => {
     using picker = setup();
+    const retried = Promise.withResolvers<void>();
     const reply = Promise.withResolvers<void>();
     const firstError = new IssueOperationError({ operation: "list", detail: "Notes unavailable" });
     const secondError = new IssueOperationError({
@@ -413,7 +414,10 @@ it.each(["notes", "error"] as const)(
       .fn<(input: IssueListInput) => Effect.Effect<IssueListResult, IssueOperationError>>()
       .mockReturnValueOnce(Effect.fail(firstError))
       .mockReturnValueOnce(
-        Effect.promise(() => reply.promise).pipe(
+        Effect.promise(() => {
+          retried.resolve();
+          return reply.promise;
+        }).pipe(
           Effect.andThen(
             result === "notes"
               ? Effect.succeed(issueAnswer([checklist]))
@@ -435,6 +439,8 @@ it.each(["notes", "error"] as const)(
       button.click();
     });
     await expect.element(screen.getByText("Loading notes", { exact: true })).toBeVisible();
+    // The loading state shows before the request is sent.
+    await retried.promise;
     expect(request).toHaveBeenCalledTimes(2);
     await act(() => reply.resolve());
     if (result === "notes") {

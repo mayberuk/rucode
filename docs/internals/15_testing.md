@@ -42,6 +42,8 @@ boundary tests. Use PascalCase for shared fixtures and suites.
 - [CI](../../.github/workflows/ci.yml) runs the [wire and SQL benchmarks](../../apps/server/benchmarks).
   [Thread Transfer Report](../../.github/workflows/thread-transfer-report.yml) posts results on PRs.
   Run `vp run report:wire run --out /tmp/wire.json` for local wire checks.
+- Server tests build an `it.layer` block's layer again for each test. A block that must share one
+  passes `buildPerTest: false` and says why.
 
 ## Waiting for work
 

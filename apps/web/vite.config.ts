@@ -186,8 +186,10 @@ const browserTestProject = {
       commands: {
         // Playwright's mouse outlives each test, so whatever mounts under its last
         // position starts hovered. test/browserSetup.ts parks it off the page before each test.
+        // After a click, Chromium stops treating focus() as keyboard focus until a key is pressed.
         resetPointer: async ({ page }) => {
           await page.mouse.move(-1, -1);
+          await page.keyboard.press("Shift");
         },
         // A press held across a render: userEvent only offers whole clicks.
         pointerDown: async ({ page }) => {
