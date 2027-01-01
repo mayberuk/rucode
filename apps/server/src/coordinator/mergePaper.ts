@@ -80,7 +80,7 @@ const judge = (
   if (mark === undefined) return no("no review recorded");
   if (mark.withdrawn) return no("changes were requested after the review");
   if (mark.commit !== pullRequest.commit) {
-    return no(`reviewed at ${mark.commit.slice(0, 12)}, new commits followed`);
+    return no(`reviewed at ${mark.commit.slice(0, 12)}, not this one`);
   }
   const own = chats.some(({ threadId }) => threadId === mark.threadId)
     ? ", marked by its own chat"

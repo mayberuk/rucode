@@ -135,6 +135,9 @@ SQL
 )
 if [ -z "$paper" ]; then echo 'No paper records yet.'; exit; fi
 since=$(printf '%s' "$paper" | jq -r 'map(.seen) | min[0:10]')
+# The paper log goes on stdin, ahead of the merges: as one argument it outgrows the system's limit.
+{
+printf '%s\n' "$paper"
 printf '%s' "$paper" | jq -r 'map(.repository) | unique[]' |
 while read -r repository; do
   # A search in a repository `gh` cannot see answers with an empty list, not an error.
@@ -146,10 +149,12 @@ while read -r repository; do
   else
     jq -cn --arg repository "$repository" '{$repository, merges: [], problem: "its merges could not be read"}'
   fi
-done |
-jq -rs --argjson paper "$paper" '
+done
+} |
+jq -rs '
   def key: "\(.repository)#\(.number)@\(.head)";
-  map(select(.problem)) as $partial
+  .[0] as $paper | .[1:]
+  | map(select(.problem)) as $partial
   | [.[] | .repository as $repository | .merges[] | {$repository, number, head: .headRefOid}] as $merged
   | ($paper | map({(key): .}) | add) as $written
   | [$merged[] | . + ($written[key] as $record

@@ -1682,11 +1682,7 @@ describe("thread changes", () => {
           yield* review(13, commitA);
           yield* withdrawMark(store, { repository, number: 13 });
           yield* ticks(1);
-          const followed = row(
-            "would-not-merge",
-            "reviewed at 0123456789ab, new commits followed",
-            120,
-          );
+          const followed = row("would-not-merge", "reviewed at 0123456789ab, not this one", 120);
           assert.deepStrictEqual(yield* paper, {
             [idOf(12, commitA)]: merged,
             [idOf(12, commitB)]: followed,
@@ -1712,8 +1708,10 @@ describe("thread changes", () => {
             green(3, commitA, { repository: "github.com/elsewhere/repo" }),
           ]);
           yield* ticks(1);
-          yield* holds(parent, [green(15, commitA)]);
-          yield* holds(worker, [green(15, commitA)], pause);
+          // Only the paused chat watches 16; the other one holds it at the same commit.
+          yield* review(16, commitA, parent);
+          yield* holds(parent, [green(15, commitA), green(16, commitA, { checks: "unknown" })]);
+          yield* holds(worker, [green(15, commitA), green(16, commitA)], pause);
           yield* ticks(1);
           yield* holds(parent, []);
           yield* holds(worker, [green(13, commitB, { draft: true })]);
@@ -1736,6 +1734,10 @@ describe("thread changes", () => {
               worker,
             ]),
             [idOf(15, commitA)]: row("would-merge", merge, 210, [parent, worker]),
+            [idOf(16, commitA)]: row("would-merge", `${merge}, marked by its own chat`, 210, [
+              parent,
+              worker,
+            ]),
             [idOf(13, commitB)]: row(
               "would-not-merge",
               "conflicts with its base",

@@ -1835,10 +1835,10 @@ const make = Effect.gen(function* () {
     records: ReadonlyArray<CoordinatorThreadRecord>,
     nowMs: number,
   ) {
-    const green = records.flatMap((record) =>
+    const open = records.flatMap((record) =>
       (record.pullRequests.value ?? []).flatMap((pullRequest) => {
-        const { state, checks, headSha } = pullRequest;
-        return state === "open" && checks === "passing" && headSha !== undefined
+        const { state, headSha } = pullRequest;
+        return state === "open" && headSha !== undefined
           ? [{ record, pullRequest, commit: headSha }]
           : [];
       }),
@@ -1846,11 +1846,14 @@ const make = Effect.gen(function* () {
     // A merge permission looks at the repository only, so one answer serves all its pull requests.
     // A failed ask is not kept: the repository's next pull request asks again.
     const answers = new Map<string, boolean>();
-    for (const [key, holders] of Map.groupBy(green, ({ pullRequest, commit }) =>
+    for (const [key, holders] of Map.groupBy(open, ({ pullRequest, commit }) =>
       greenKey(pullRequest, commit),
     )) {
+      // A chat that does not watch the checks still holds the pull request.
+      const green = holders.find(({ pullRequest }) => pullRequest.checks === "passing");
+      if (green === undefined) continue;
       yield* Effect.gen(function* () {
-        const { pullRequest, commit } = holders[0]!;
+        const { pullRequest, commit } = green;
         const { number } = pullRequest;
         const repository = pullRequest.repository.toLowerCase();
         const told = Option.isSome(yield* toldOnce("pull-request-green-in-grant", key));
