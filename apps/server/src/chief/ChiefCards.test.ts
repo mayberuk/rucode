@@ -32,6 +32,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import packageJson from "../../package.json" with { type: "json" };
+
 import { decodeAnswer } from "../coordinator/CoordinatorGrant.testkit.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -801,7 +803,7 @@ it.effect("refuses ready work that does not say who tried it, unless the rule is
       const tried = {
         threadId: helper,
         product: "rucode",
-        version: "1.2.3",
+        version: packageJson.version,
         at,
         picture: "end.png",
       };
@@ -818,8 +820,21 @@ it.effect("refuses ready work that does not say who tried it, unless the rule is
       expect(
         yield* refused({ ...entry, tried: { ...tried, threadId: ThreadId.make("nobody") } }),
       ).toBe("No chat has that tried.threadId.");
+      const older = { ...entry, tried: { ...tried, version: "v0.0.0" } };
+      expect(yield* refused(older)).toBe(
+        `tried.version is 0.0.0, but ${packageJson.version} is installed: try it there again, or send tried.notTried.`,
+      );
+      // A linked computer's version cannot be read from here, so the report goes on to it.
+      expect(
+        yield* refused({ ...older, environmentId: EnvironmentId.make("work") }),
+      ).not.toContain("is installed");
       expect(yield* ready.list).toEqual([]);
 
+      yield* cards.readyToTry({
+        ...entry,
+        tried: { ...tried, product: "the iPhone app", version: "7" },
+      });
+      yield* cards.readyToTry({ ...entry, tried: { ...tried, version: `v${tried.version}` } });
       yield* cards.readyToTry({ ...entry, tried });
       expect(yield* ready.list).toMatchObject([{ tried }]);
       yield* cards.readyToTry({ ...entry, tried: { notTried: "needs your Mac" } });
@@ -858,6 +873,7 @@ it.effect("titles ready work by its name when the chat cannot be found", () =>
       undoDone: () => Effect.void,
       list: Effect.succeed([entry]),
       triedMarks: () => Effect.succeed(new Map()),
+      installedVersion: () => Effect.succeed(null),
       changes: Stream.empty,
     });
     yield* Effect.gen(function* () {

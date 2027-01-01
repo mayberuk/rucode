@@ -77,6 +77,8 @@ export class ReadyToTry extends Context.Reference<{
   readonly triedMarks: (
     entries: Entries,
   ) => Effect.Effect<ReadonlyMap<StoredReady, ReadyTriedMark>>;
+  /** Read afresh, unlike the marks. Null when this server cannot tell. */
+  readonly installedVersion: (product: string) => Effect.Effect<string | null>;
   readonly changes: Stream.Stream<ThreadId>;
 }>("t3/questions/ReadyToTry", {
   defaultValue: () => ({
@@ -86,6 +88,7 @@ export class ReadyToTry extends Context.Reference<{
     undoDone: () => notAvailable,
     list: Effect.succeed([]),
     triedMarks: () => Effect.succeed(new Map()),
+    installedVersion: () => Effect.succeed(null),
     changes: Stream.empty,
   }),
 }) {}
@@ -359,6 +362,8 @@ const make = Effect.gen(function* () {
     undoDone,
     list,
     triedMarks,
+    installedVersion: (product: string) =>
+      installedVersion(product).pipe(Effect.provideContext(installServices)),
     changes: Stream.fromPubSub(changes),
   };
 });

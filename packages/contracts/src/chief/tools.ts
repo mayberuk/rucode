@@ -130,7 +130,8 @@ export const ChiefApplyReadyParameters = Schema.Struct({
   picture: ReadyToTryItem.fields.picture.schema.check(isNonBlank),
   tried: Schema.optionalKey(
     ReadyTried.annotate({
-      description: "Who followed the steps, or why nobody could, in six words at most.",
+      description:
+        "Needed unless the person turned it off: who followed the steps in the installed app, or why nobody could (six words).",
     }),
   ),
 });

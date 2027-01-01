@@ -699,12 +699,19 @@ const make = Effect.gen(function* () {
         "tried.threadId must be the helper's chat, not yours or the one that built this.",
       );
     }
-    // A helper on a linked computer cannot be looked up from here.
+    // A helper or an install on a linked computer cannot be looked up from here.
     const isLinked =
       environmentId !== undefined &&
-      environment !== undefined &&
-      environmentId !== (yield* environment.getEnvironmentId);
-    if (isLinked || !projections) return;
+      (environment === undefined || environmentId !== (yield* environment.getEnvironmentId));
+    if (isLinked) return;
+    const installed = yield* ready.installedVersion(tried.product);
+    const named = tried.version.replace(/^v/, "");
+    if (installed !== null && installed !== named) {
+      return yield* refused(
+        `tried.version is ${named}, but ${installed} is installed: try it there again, or send tried.notTried.`,
+      );
+    }
+    if (!projections) return;
     const helper = yield* projections
       .findThread(tried.threadId)
       .pipe(Effect.mapError(readyFailure));
