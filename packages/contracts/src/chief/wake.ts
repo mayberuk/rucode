@@ -58,6 +58,7 @@ export const ChiefHeldMessage = Schema.Struct({
   awaited: Schema.NullOr(ChiefAwaited.fields.by),
   batchId: Schema.NullOr(Schema.String),
   heldWhileOff: Schema.optionalKey(Schema.Boolean),
+  urgent: Schema.optionalKey(Schema.Boolean),
   report: Schema.optionalKey(ChiefMailReport),
   /** When it goes at the latest. Missing on messages held before this was recorded. */
   dueAt: Schema.optionalKey(IsoDateTime),

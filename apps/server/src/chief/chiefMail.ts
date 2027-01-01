@@ -14,14 +14,17 @@ const RIDE_INTRO = "Another chat sent this, not the person. It came along with t
 export function holdMinutes(
   report: Pick<AgentReport, "kind" | "stopped"> | undefined,
   awaited: ChiefHeldMessage["awaited"],
+  urgent = false,
 ): number {
+  if (urgent) return 1;
   if (report?.kind === "question" && report.stopped !== undefined) return 1;
   if (awaited === "person") return 5;
   if (report === undefined || report.kind === "question" || awaited === "chief") return 10;
   return 60;
 }
 
-const urgency = ({ report, awaited }: ChiefHeldMessage) => holdMinutes(report, awaited);
+const urgency = ({ report, awaited, urgent }: ChiefHeldMessage) =>
+  holdMinutes(report, awaited, urgent);
 
 /** Most urgent chat first, and each chat's own messages in the order it sent them. */
 export function byUrgency<Row extends { readonly body: ChiefHeldMessage }>(
