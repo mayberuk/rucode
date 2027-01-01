@@ -8,6 +8,7 @@ import * as ListView from "../promises/ListView.ts";
 import * as PromiseEntries from "../promises/PromiseEntries.ts";
 import * as PromiseList from "../promises/PromiseList.ts";
 import * as ChiefCards from "./ChiefCards.ts";
+import * as BehindProjects from "./behindProjects.ts";
 import * as ChiefCopies from "./ChiefCopies.ts";
 import * as ChiefDirectory from "./ChiefDirectory.ts";
 import * as ChiefHold from "./ChiefHold.ts";
@@ -24,6 +25,7 @@ export const layerCoordinatorInputs = Layer.merge(DriverBudgets.layer, StopSwitc
 );
 
 export const layerChief = Layer.mergeAll(
+  BehindProjects.layer,
   ChiefCopies.layer,
   ChiefHold.layer,
   ChiefWakes.layer,

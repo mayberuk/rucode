@@ -40,6 +40,7 @@ import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ChiefCards from "./ChiefCards.ts";
 import * as ChiefDirectory from "./ChiefDirectory.ts";
+import * as PromiseEntries from "../promises/PromiseEntries.ts";
 import * as ChiefRecords from "./ChiefRecords.ts";
 import * as ChiefService from "./ChiefService.ts";
 import { server } from "./chiefFlow.testkit.ts";
@@ -575,6 +576,97 @@ it.effect("keeps the snapshot up to date with records, the profile and the chat"
   }),
 );
 
+it.effect("names the request each linked chat works on while the request is open", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture();
+    yield* Effect.gen(function* () {
+      const chief = yield* Services.ChiefService;
+      const entries = yield* PromiseEntries.PromiseEntries;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      yield* chief.create(input);
+      const seen = yield* Queue.unbounded<ChiefSnapshot>();
+      yield* chief.snapshot.pipe(
+        Stream.runForEach((snapshot) => Queue.offer(seen, snapshot)),
+        Effect.forkScoped({ startImmediately: true }),
+      );
+      const names = (...expected: ReadonlyArray<string>) =>
+        Stream.fromQueue(seen).pipe(
+          Stream.map(({ requests = [] }) =>
+            requests.map(({ threadId, name }) => `${threadId}: ${name}`),
+          ),
+          Stream.filter((found) => found.join() === expected.join()),
+          Stream.runHead,
+        );
+      yield* Queue.take(seen);
+      const message = {
+        threadId: named,
+        messageId: MessageId.make("asked"),
+        text: "Make search faster.",
+        at: "2026-12-30T10:00:00.000Z",
+      };
+      const { entryId } = yield* entries.add(
+        [message],
+        "Faster search",
+        [],
+        [{ environmentId: desk, kind: "thread", id: "build" }],
+      );
+      yield* names("build: Faster search");
+      const row = Option.getOrThrow(yield* store.getRecord("promise", entryId!));
+      yield* store.putRecord({ ...row, body: { ...row.body, name: "Instant search" } });
+      yield* names("build: Instant search");
+      yield* entries.decide([message], { entryId: entryId! }, "drop");
+      yield* names();
+      yield* entries.add(
+        [message],
+        "Search again",
+        [],
+        [{ environmentId: desk, kind: "thread", id: "build" }],
+      );
+      yield* names("build: Search again");
+      const build = [{ environmentId: desk, kind: "thread" as const, id: "build" }];
+      const also = { ...message, messageId: MessageId.make("asked-again") };
+      const second = yield* entries.add([also], "Fix the importer", [], build);
+      yield* names();
+      const same = Option.getOrThrow(yield* store.getRecord("promise", second.entryId!));
+      yield* store.putRecord({ ...same, body: { ...same.body, name: "Search again" } });
+      yield* names("build: Search again");
+      yield* store.putRecord(same);
+      yield* names();
+      yield* entries.add(
+        [message],
+        "Tidy the help pages",
+        [],
+        [{ environmentId: desk, kind: "thread", id: "docs" }],
+      );
+      yield* names("docs: Tidy the help pages");
+      yield* chief.update({ promises: "off" });
+      yield* names();
+      yield* chief.update({ promises: "trial" });
+      yield* names("docs: Tidy the help pages");
+      yield* store.putSetting(
+        "promiseChiefs",
+        {
+          chiefs: [
+            {
+              environmentId: EnvironmentId.make("environment:older"),
+              label: "older",
+              createdAt: "1960-01-01T00:00:00.000Z",
+            },
+          ],
+        },
+        "2026-12-30T10:00:00.000Z",
+      );
+      yield* chief.update({ quiet: true });
+      yield* names();
+      yield* store.putSetting("promiseChiefs", { chiefs: [] }, "2026-12-30T10:00:01.000Z");
+      yield* chief.update({ quiet: false });
+      yield* names("docs: Tidy the help pages");
+      yield* chief.update({ requestNames: false });
+      yield* names();
+    }).pipe(Effect.provide(PromiseEntries.layer.pipe(Layer.provideMerge(f.live))));
+  }),
+);
+
 it.effect("keeps the trial reading clock when switching on and restarts it after Off", () =>
   Effect.gen(function* () {
     const f = yield* fixture();
@@ -778,6 +870,7 @@ it.effect("keeps cards, memories and reminders in the overview when wakes reach 
         laterUntil: null,
         answer: null,
         always: null,
+        touches: [],
         draft: null,
       })),
       memories: ["Keep it short", "Use staging"].map((text) => ({
@@ -841,6 +934,7 @@ it.effect("keeps recent answers in the snapshot, after every open question", () 
         irreversible: false,
         refs: [{ kind: "thread" as const, environmentId: desk, id: "release" }],
         always: null,
+        touches: [],
       });
       const answer = { kind: "option", optionKey: "yes", text: null } as const;
       const snapshot = Stream.runHead(chief.snapshot).pipe(Effect.map(Option.getOrThrow));

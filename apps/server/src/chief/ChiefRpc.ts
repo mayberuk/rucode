@@ -14,7 +14,9 @@ import type { PlanSubscribeInput } from "@t3tools/contracts/planCheck";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 
+import { BehindProjects } from "./behindProjects.ts";
 import * as StopSwitch from "../coordinator/StopSwitch.ts";
 import * as PlanCheck from "../planCheck/PlanCheck.ts";
 import * as Plan from "../planCheck/service.ts";
@@ -80,9 +82,10 @@ export const makeHandlers = Effect.gen(function* () {
             })),
             Effect.orElseSucceed(() => ({ usd: null })),
           );
-
+  const behind = Option.getOrUndefined(yield* Effect.serviceOption(BehindProjects));
   return {
     [WS_METHODS.chiefSubscribe]: () => chief.snapshot,
+    [WS_METHODS.chiefBehindProjects]: () => behind?.changes ?? Stream.succeed([]),
     [WS_METHODS.chiefCreate]: chief.create,
     [WS_METHODS.chiefUpdate]: chief.update,
     [WS_METHODS.chiefAnswer]: cards.answer,

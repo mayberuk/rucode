@@ -537,3 +537,19 @@ it("the count of lines left out is right with a hundred chats", () => {
   expect(turn.leftOut + turn.lines.length).toBe(100);
   expect(turn.text).toContain(`${turn.leftOut} more`);
 });
+
+it("ends with the numbers of the running chats no request is linked to", () => {
+  const list: ListInput = {
+    ...input({}),
+    view: "now",
+    entries: [promise("search", "Faster search", ["Linked"])],
+    work: [answered([job("Linked"), job("Alone")])],
+  };
+  const all = listText({ ...list, unlinkedSaid: new Set() }, { lines: 12 });
+  const number = all.lines.findIndex(({ text }) => text.startsWith("Alone:")) + 1;
+  expect(number).toBeGreaterThan(0);
+  expect(all.text.split("\n").at(-1)).toBe(`Not linked to an open request: ${number}.`);
+  expect(
+    listText({ ...list, unlinkedSaid: new Set(all.unlinked) }, { lines: 12 }).text,
+  ).not.toContain("Not linked");
+});

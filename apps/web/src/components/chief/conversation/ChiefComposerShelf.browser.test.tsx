@@ -1230,6 +1230,49 @@ describe("work in Chief's chat", () => {
     await expect.element(page.getByText(`Answer 0 for ${OTHER}.`)).toBeVisible();
   });
 
+  it("keeps a chat's title whole on a phone beside a long report", async () => {
+    const title = "Upstream sync: take the new release";
+    const update =
+      "Server type errors 618 to 2; watches and moving a chat settled; old and new versions can talk.";
+    const [thread] = coordinator.threads;
+    await using _chat = await openChat(
+      CHIEF,
+      {
+        handedOn: [
+          {
+            messageId: MessageId.make(`${CHIEF}-user-0`),
+            at: LATER_THAT_DAY,
+            threads: [{ environmentId: ENVIRONMENT_ID, threadId: OTHER }],
+          },
+        ],
+      },
+      {
+        phone: true,
+        rpc: {
+          [WS_METHODS.coordinatorSubscribe]: () =>
+            Stream.concat(
+              Stream.succeed({
+                ...coordinator,
+                threads: [
+                  {
+                    ...thread!,
+                    title,
+                    status: facts({ threadStatus: "running", update, needs: "nothing" }),
+                  },
+                ],
+              }),
+              Stream.never,
+            ),
+        },
+      },
+    );
+
+    const shown = page.getByText(title, { exact: true });
+    await expect.element(shown).toBeVisible();
+    const element = shown.element();
+    expect(element.scrollWidth).toBeLessThanOrEqual(element.clientWidth);
+  });
+
   it("offers finished work to try once no question is waiting", async () => {
     const verdicts: ChiefAnswerReadyInput[] = [];
     await using chat = await openChat(

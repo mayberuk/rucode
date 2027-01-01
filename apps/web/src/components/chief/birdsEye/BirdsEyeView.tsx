@@ -1,8 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { profileForEnvironment } from "@t3tools/client-runtime/state/sidebar-profiles/membership";
 import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import type { ChiefCard } from "@t3tools/contracts/chief";
+import type { ChiefBehindProject, ChiefCard } from "@t3tools/contracts/chief";
+import * as Option from "effect/Option";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { part, plural, useGT } from "gt-react";
 import {
   ArrowUpRightIcon,
@@ -14,15 +20,19 @@ import {
   type LucideIcon,
   Maximize2Icon,
   MessageCircleQuestionMarkIcon,
+  MessageSquareIcon,
   Minimize2Icon,
+  FolderGit2Icon,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { useNewThreadHandler } from "../../../hooks/useHandleNewThread";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { useFormattingLocale } from "../../../i18n/I18nProvider";
 import { useThreadShell } from "../../../state/entities";
 import { useEnvironments } from "../../../state/environments";
 import { environmentSummaries } from "../../../state/presentation";
+import { chiefBehindProjectsAtomFamily } from "../../../rpc/chief";
 import { ThreadDetailsControl } from "../../chat/ThreadDetailsControl";
 import {
   THREAD_DETAILS_PANEL_LOCKED_ROW_CLASS as ROW,
@@ -54,11 +64,18 @@ export type BirdsEyeLayout = "small" | "large" | "phone";
 
 function useWorkspaceIcon() {
   const profiles = useAtomValue(sidebarProfilesAtom);
-  return (environmentId: EnvironmentId): LucideIcon =>
+  return (
+    environmentId: EnvironmentId,
+    unprofiled: LucideIcon = MessageCircleQuestionMarkIcon,
+  ): LucideIcon =>
     profiles.length === 0
-      ? MessageCircleQuestionMarkIcon
+      ? unprofiled
       : PROFILE_ICONS[profileForEnvironment(environmentId, profiles).icon];
 }
+
+/** A row's name: two lines where narrow, one that takes all the free room where wide. */
+const ROW_NAME =
+  "line-clamp-2 min-w-0 whitespace-normal wrap-anywhere font-normal text-foreground/90 @xl/birds-eye:line-clamp-1 @xl/birds-eye:flex-1";
 
 function QuestionLine({
   card,
@@ -106,6 +123,52 @@ function QuestionLine({
   );
 }
 
+function BehindLine({
+  project,
+  when,
+  onOpen,
+}: {
+  project: ChiefBehindProject;
+  when: string;
+  onOpen: () => void;
+}) {
+  const gt = useGT();
+  const count = project.files ?? 0;
+  const reason = {
+    "changed-files": gt`${plural(
+      { count: count },
+      {
+        one: part`${{ count: count }} changed file in the way`,
+        other: part`${{ count: count }} changed files in the way`,
+      },
+    )}`,
+    "local-commits": gt`local commits in the way`,
+    "other-branch": gt`on another branch`,
+    "no-upstream": gt`no upstream branch`,
+    // The time already says it.
+    "not-pulled": "",
+  }[project.reason];
+  return (
+    <ThreadDetailsControl
+      variant="ghost"
+      multiline
+      onClick={onOpen}
+      className="items-start pointer-coarse:min-h-11"
+    >
+      <FolderGit2Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon-muted" />
+      <span className="flex min-w-0 flex-1 flex-col @xl/birds-eye:flex-row @xl/birds-eye:items-center @xl/birds-eye:gap-3">
+        <span dir="auto" className={ROW_NAME}>
+          {project.name}
+        </span>
+        <span className="flex min-w-0 gap-2 text-xs font-normal text-muted-foreground tabular-nums">
+          {reason ? <span className="truncate">{reason}</span> : null}
+          <span className="shrink-0">{when}</span>
+        </span>
+      </span>
+    </ThreadDetailsControl>
+  );
+}
+
 function WorkLine({
   item,
   icon: Icon,
@@ -117,7 +180,7 @@ function WorkLine({
   when: string;
   onOpen: () => void;
 }) {
-  const detail = "truncate empty:hidden @xl/birds-eye:empty:block";
+  const detail = "shrink-0 empty:hidden";
   return (
     <ThreadDetailsControl
       variant="ghost"
@@ -127,13 +190,18 @@ function WorkLine({
     >
       <Icon aria-hidden className="mt-0.5 size-4 shrink-0 text-icon-muted" />
       <span className="flex min-w-0 flex-1 flex-col @xl/birds-eye:flex-row @xl/birds-eye:items-center @xl/birds-eye:gap-3">
-        <span dir="auto" className="min-w-0 flex-1 truncate font-normal text-foreground/90">
+        <span dir="auto" className={ROW_NAME}>
           {item.title}
         </span>
         <span className="flex min-w-0 gap-2 text-xs font-normal text-muted-foreground tabular-nums @xl/birds-eye:contents">
-          <span className={`${detail} @xl/birds-eye:w-32`}>{item.stage}</span>
-          <span className={`${detail} @xl/birds-eye:w-16`}>{item.pullRequest}</span>
-          <span className={`${detail} @xl/birds-eye:w-28 @xl/birds-eye:text-end`}>{when}</span>
+          {item.chatTitle ? (
+            <span dir="auto" className="min-w-0 truncate @xl/birds-eye:max-w-48">
+              {item.chatTitle}
+            </span>
+          ) : null}
+          <span className={detail}>{item.stage}</span>
+          <span className={detail}>{item.pullRequest}</span>
+          <span className={detail}>{when}</span>
         </span>
       </span>
     </ThreadDetailsControl>
@@ -166,7 +234,12 @@ export function BirdsEyeView({
   const chiefLostSince = useChiefLostSince();
   const connected = useAtomValue(environmentSummaries.connectedEnvironmentIdsAtom);
   const iconFor = useWorkspaceIcon();
+  const newThread = useNewThreadHandler();
   const shown = useBirdsEyeStore((state) => state.shown);
+  const behind =
+    Option.getOrNull(
+      AsyncResult.value(useAtomValue(chiefBehindProjectsAtomFamily({ environmentId, input: {} }))),
+    ) ?? [];
   const { environments } = useEnvironments();
   const lostAt = new Map(
     status.homes.flatMap(({ environmentId: home, feed }) =>
@@ -197,6 +270,7 @@ export function BirdsEyeView({
     connected: new Set(connected),
     snapshot: status.snapshot,
     work: status.listed,
+    behind,
     workLoading: status.homes.some(({ feed }) => feed.kind === "loading"),
     ready: [...status.first, ...status.more],
     readyLoading: false,
@@ -239,7 +313,11 @@ export function BirdsEyeView({
   const [chosen, setChosen] = useState<SectionId | null | undefined>(undefined);
   const sections = [
     ["waiting", view.waiting.lines.length, view.waiting.loading],
-    ["notMoving", view.notMoving.lines.length, view.notMoving.loading],
+    [
+      "notMoving",
+      view.notMoving.lines.length + view.notMoving.projects.length,
+      view.notMoving.loading,
+    ],
     ["running", view.running.lines.length, view.running.loading],
     ["comingUp", view.comingUp.lines.length, view.comingUp.loading],
     ["done", doneCount, view.done.loading],
@@ -293,7 +371,7 @@ export function BirdsEyeView({
       <WorkLine
         key={item.key}
         item={item}
-        icon={iconFor(item.environmentId)}
+        icon={iconFor(item.environmentId, MessageSquareIcon)}
         when={when(item)}
         onOpen={() => status.openWork(item.key)}
       />
@@ -324,17 +402,36 @@ export function BirdsEyeView({
 
   const still = view.notMoving.lines;
   const quiet = (item: BirdsEyeWork) => gt`quiet ${{ time: quietFor(item.heardAt, now, locale) }}`;
-  const notMoving = present(view.notMoving) ? (
+  const { projects } = view.notMoving;
+  const behindFor = (project: ChiefBehindProject) =>
+    gt`not updated for ${{ time: quietFor(project.since, now, locale) }}`;
+  const notMoving = present({
+    lines: [...still, ...projects],
+    loading: view.notMoving.loading,
+  }) ? (
     <BirdsEyeSection
       icon={ClockAlertIcon}
       title={gt`Not moving`}
-      count={still.length}
-      summary={still[0] ? quiet(still[0]) : null}
+      count={still.length + projects.length}
+      summary={still[0] ? quiet(still[0]) : projects[0] ? behindFor(projects[0]) : null}
       loading={view.notMoving.loading}
-      empty={still.length === 0}
+      empty={still.length + projects.length === 0}
       {...accordion("notMoving")}
     >
       {capped("moreStill", gt`More not moving`, still, quiet)}
+      {projects.map((project) => (
+        <BehindLine
+          key={project.projectId}
+          project={project}
+          when={behindFor(project)}
+          onOpen={() => {
+            onLeave();
+            void newThread(scopeProjectRef(environmentId, project.projectId), {
+              environmentSelection: "manual",
+            });
+          }}
+        />
+      ))}
     </BirdsEyeSection>
   ) : null;
 

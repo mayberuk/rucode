@@ -95,7 +95,7 @@ function ChiefSwitch({
 }: {
   readonly title: string;
   readonly description?: string | undefined;
-  readonly field: "on" | "quiet" | "maySettings" | "birdsEye";
+  readonly field: "on" | "quiet" | "maySettings" | "birdsEye" | "requestNames" | "behindProjects";
   readonly chief: ResolvedChief;
   readonly disabled: boolean;
 }) {
@@ -202,7 +202,7 @@ function PromisesRow({
       description={
         <span id={descriptionId} className="wrap-anywhere">
           {listRunsOn === undefined
-            ? gt`Trial answers when you ask and only writes down its warnings.`
+            ? gt`In a trial it answers when you ask. Its warnings are only logged.`
             : gt`The list runs on ${{ label: listRunsOn }}. This choice does nothing here.`}
         </span>
       }
@@ -348,6 +348,18 @@ function ChiefRows({
         disabled={disabled}
       />
       <ChiefSwitch title={gt`Bird's-eye view`} field="birdsEye" chief={chief} disabled={disabled} />
+      <ChiefSwitch
+        title={gt`Show chats by request name`}
+        field="requestNames"
+        chief={chief}
+        disabled={disabled}
+      />
+      <ChiefSwitch
+        title={gt`List projects that stopped updating`}
+        field="behindProjects"
+        chief={chief}
+        disabled={disabled}
+      />
       <NotifyRow chief={chief} disabled={disabled} />
       {settings === undefined ? null : <QuietHoursRow chief={chief} settings={settings} />}
       <SettingsRow title={gt`What it remembers`}>

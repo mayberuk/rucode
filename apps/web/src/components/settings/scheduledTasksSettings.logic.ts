@@ -38,6 +38,7 @@ import { weekdayShortLabel as sharedWeekdayShortLabel } from "@t3tools/client-ru
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { type M, mSource, getLocale, msg, type Msg } from "gt-react";
 
+import { minutesLeft } from "../../hooks/useNowUntil";
 import type { MessageResolver } from "../../i18n/messages";
 import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { formatDateTimeTimestamp, formatTimeOfDay } from "../../timestampFormat";
@@ -485,7 +486,7 @@ export function scheduledRelativeLabel(
   if (diffMs <= 0) {
     return formatRelativeTimeLabel(value, resolve, nowMs) || resolve(msg("Not scheduled"));
   }
-  const minutes = Math.ceil(diffMs / 60_000);
+  const minutes = minutesLeft(new Date(value).getTime(), nowMs);
   if (minutes < 2) return resolve(msg("in under a minute"));
   if (minutes < 60) return resolve(msg`in ${{ minutes }}m`);
   const hours = Math.round(minutes / 60);

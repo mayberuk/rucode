@@ -65,6 +65,7 @@ const ask: typeof ChiefAskParameters.Type = {
   irreversible: false,
   refs: [ref],
   always: null,
+  touches: [],
 };
 const yes = { kind: "option", optionKey: "yes", text: null } as const;
 /** What a person reads: Markdown shows nothing for link definitions. */
@@ -788,5 +789,26 @@ it.effect("titles ready work by its name when the chat cannot be found", () =>
       });
       expect(item.threadTitle).toBe("The new release");
     }).pipe(Effect.provide(f.build().pipe(Layer.provideMerge(reports))));
+  }).pipe(Effect.provide(database)),
+);
+
+it.effect("keeps what a question sets off once answered, and reads a card saved without it", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const marked = yield* cards.ask({ ...ask, touches: ["money"] });
+      yield* cards.answer({ cardId: marked.id, answer: yes });
+      expect((yield* f.read(marked.id)).touches).toEqual(["money"]);
+
+      const older = yield* cards.ask({ ...ask, refs: [{ ...ref, id: "older" }] });
+      const row = Option.getOrThrow(yield* store.getRecord("chief-card", older.id));
+      const { touches: _, ...unmarked } = row.body;
+      yield* store.putRecord({ ...row, body: unmarked });
+      const answered = yield* cards.answer({ cardId: older.id, answer: yes });
+      expect(answered).toMatchObject({ status: "answered" });
+      expect(answered.touches).toBeUndefined();
+    }).pipe(Effect.provide(f.build()));
   }).pipe(Effect.provide(database)),
 );

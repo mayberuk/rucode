@@ -21,6 +21,14 @@ export const chiefSnapshotAtomFamily = createEnvironmentRpcSubscriptionAtomFamil
   },
 );
 
+export const chiefBehindProjectsAtomFamily = createEnvironmentRpcSubscriptionAtomFamily(
+  connectionAtomRuntime,
+  {
+    label: "environment-data:chief:behind-projects",
+    tag: WS_METHODS.chiefBehindProjects,
+  },
+);
+
 const readChiefMail = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:chief:read-mail",
   tag: WS_METHODS.chiefReadMail,

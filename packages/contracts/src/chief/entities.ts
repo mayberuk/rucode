@@ -1,7 +1,14 @@
 import * as Schema from "effect/Schema";
 
 import { CHIEF_SNAPSHOT_COPY_LIMIT, ChiefCopy } from "./copy.ts";
-import { EnvironmentId, IsoDateTime, MessageId, ThreadId, isNonBlank } from "../baseSchemas.ts";
+import {
+  EnvironmentId,
+  IsoDateTime,
+  MessageId,
+  ProjectId,
+  ThreadId,
+  isNonBlank,
+} from "../baseSchemas.ts";
 import { PromiseChiefs, PromiseMode } from "../promises/entities.ts";
 import { CHIEF_RIDE_LIMIT, ChiefRide } from "./mail.ts";
 import { CHIEF_SNAPSHOT_WAKE_LIMIT, ChiefWake } from "./wake.ts";
@@ -69,6 +76,10 @@ export const ChiefCard = Schema.Struct({
   checking: Schema.optionalKey(Schema.Boolean),
   answer: Schema.NullOr(ChiefCardAnswer),
   always: Schema.NullOr(Schema.Struct({ offer: Title, remember: Text(500) })),
+  /** What answering it sets off. Older cards have none. */
+  touches: Schema.optionalKey(
+    Schema.Array(Schema.Literals(["message", "money", "looks", "new-work"])),
+  ),
   draft: Schema.NullOr(ChiefMessageDraft),
 }).check(
   Schema.makeFilter((card) => {
@@ -169,8 +180,35 @@ export const ChiefProfile = Schema.Struct({
   promises: Schema.optionalKey(PromiseMode),
   /** Whether Chief's chat has the Bird's-eye view. On when missing. */
   birdsEye: Schema.optionalKey(Schema.Boolean),
+  /** Chief's panel names a chat's row after the request it works on. On unless set to false. */
+  requestNames: Schema.optionalKey(Schema.Boolean),
+  /** Chief's panel lists project folders that stay behind. On unless set to false. */
+  behindProjects: Schema.optionalKey(Schema.Boolean),
 });
 export type ChiefProfile = typeof ChiefProfile.Type;
+
+export const ChiefRequest = Schema.Struct({
+  ...ChiefThreadRef.fields,
+  name: Title,
+});
+export type ChiefRequest = typeof ChiefRequest.Type;
+
+/** A project folder that has missed main for more than a day. */
+export const ChiefBehindProject = Schema.Struct({
+  projectId: ProjectId,
+  name: Schema.String,
+  /** When the oldest commit it lacks was made. */
+  since: At,
+  reason: Schema.Literals([
+    "changed-files",
+    "local-commits",
+    "other-branch",
+    "no-upstream",
+    "not-pulled",
+  ]),
+  files: Schema.optionalKey(Schema.Int),
+});
+export type ChiefBehindProject = typeof ChiefBehindProject.Type;
 
 export const ChiefSnapshot = Schema.Struct({
   chiefThreadId: Schema.NullOr(ChiefThreadRef.fields.threadId),
@@ -182,6 +220,8 @@ export const ChiefSnapshot = Schema.Struct({
     ).check(Schema.isMaxLength(CHIEF_SNAPSHOT_WAKE_LIMIT)),
   ),
   rides: Schema.optionalKey(Schema.Array(ChiefRide).check(Schema.isMaxLength(CHIEF_RIDE_LIMIT))),
+  /** The open request each linked chat works on. */
+  requests: Schema.optionalKey(Schema.Array(ChiefRequest).check(Schema.isMaxLength(500))),
   /** Messages typed in this server's chats that tagged Chief, without those Chief answered. */
   copies: Schema.optionalKey(
     Schema.Array(ChiefCopy).check(Schema.isMaxLength(CHIEF_SNAPSHOT_COPY_LIMIT)),

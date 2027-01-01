@@ -19,11 +19,13 @@ import {
   ChiefMemory,
   ChiefProfile,
   ChiefSnapshot,
+  ChiefBehindProject,
 } from "./entities.ts";
 import { ChiefReadMailInput, ChiefReadMailResult } from "./mail.ts";
 
 export const CHIEF_WS_METHODS = {
   chiefSubscribe: "chief.subscribe",
+  chiefBehindProjects: "chief.behindProjects",
   chiefCreate: "chief.create",
   chiefUpdate: "chief.update",
   chiefAnswer: "chief.answer",
@@ -47,6 +49,7 @@ export const CHIEF_WS_METHODS = {
 
 export const CHIEF_RPC_SCOPES = {
   [CHIEF_WS_METHODS.chiefSubscribe]: AuthOrchestrationReadScope,
+  [CHIEF_WS_METHODS.chiefBehindProjects]: AuthOrchestrationReadScope,
   [CHIEF_WS_METHODS.chiefCreate]: AuthOrchestrationOperateScope,
   [CHIEF_WS_METHODS.chiefUpdate]: AuthOrchestrationOperateScope,
   [CHIEF_WS_METHODS.chiefAnswer]: AuthOrchestrationOperateScope,
@@ -92,6 +95,8 @@ export const ChiefUpdateInput = Schema.Struct({
   notify: Schema.optionalKey(ChiefProfile.fields.notify),
   promises: ChiefProfile.fields.promises,
   birdsEye: ChiefProfile.fields.birdsEye,
+  requestNames: ChiefProfile.fields.requestNames,
+  behindProjects: ChiefProfile.fields.behindProjects,
 });
 export type ChiefUpdateInput = typeof ChiefUpdateInput.Type;
 export const ChiefCardInput = Schema.Struct({ cardId: ChiefCard.fields.id });
@@ -148,6 +153,12 @@ export const ChiefRpcs = [
   Rpc.make(CHIEF_WS_METHODS.chiefSubscribe, {
     payload: NoFields,
     success: ChiefSnapshot,
+    error,
+    stream: true,
+  }),
+  Rpc.make(CHIEF_WS_METHODS.chiefBehindProjects, {
+    payload: NoFields,
+    success: Schema.Array(ChiefBehindProject),
     error,
     stream: true,
   }),

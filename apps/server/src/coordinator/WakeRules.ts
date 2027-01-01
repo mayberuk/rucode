@@ -68,7 +68,7 @@ import { listLaunches } from "./launchRecord.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import type { InitiativeParts } from "./unstartedParts.ts";
 import { PERSON_DECISION, WAIT_END_FACT } from "./wakeDigest.ts";
-import { STOPPED_FACT, WakeScheduler } from "./WakeScheduler.ts";
+import { IDLE_FACTS, STOPPED_FACT, WakeScheduler } from "./WakeScheduler.ts";
 
 interface WakeThread {
   readonly title: string;
@@ -84,6 +84,7 @@ interface ThreadState {
   readonly commandRunning: boolean;
   readonly lastRunEndedAt: IsoDateTime | null;
   readonly settled: boolean;
+  readonly snoozedUntil: IsoDateTime | null;
 }
 
 export interface StopFacts {
@@ -100,6 +101,9 @@ export interface OpenThreadQuestion {
   readonly text: string;
   readonly full?: string;
 }
+
+const snoozed = (state: ThreadState | null, nowMs: number) =>
+  state?.snoozedUntil != null && Date.parse(state.snoozedUntil) > nowMs;
 
 /**
  * What the rules observe beyond the coordinator's own services. The snapshot reads the same host,
@@ -435,6 +439,9 @@ const make = Effect.gen(function* () {
   const holdActive = (record: CoordinatorThreadRecord | null, nowMs: number) =>
     record?.hold != null && Date.parse(record.hold.until) > nowMs;
 
+  const ruleSnoozed = ({ snoozedUntil }: RuleState, nowMs: number) =>
+    snoozedUntil !== null && Date.parse(snoozedUntil) > nowMs;
+
   const recordFire = Effect.fn("WakeRules.recordFire")(function* (
     input: Pick<Fire, "ruleId" | "threadId" | "threadTitle" | "source" | "panelOnly" | "urgent">,
     recordId: string,
@@ -444,10 +451,9 @@ const make = Effect.gen(function* () {
   ) {
     const now = yield* nowIso;
     const { state, unreadableSince } = yield* readRuleState(input.ruleId);
-    const snoozed = state.snoozedUntil !== null && Date.parse(state.snoozedUntil) > nowMs;
     const outcome = held
       ? "held"
-      : snoozed
+      : ruleSnoozed(state, nowMs)
         ? "snoozed"
         : input.panelOnly
           ? "panel"
@@ -478,14 +484,27 @@ const make = Effect.gen(function* () {
   const firedOnce = (ruleId: RuleId, onceKey: string) =>
     store.getRecord("rule-fire", onceRecordId(ruleId, onceKey)).pipe(Effect.mapError(storeFailed));
 
+  /** A record marked snoozed told nobody, so its alert may be said again. */
+  const toldOnce = (ruleId: RuleId, onceKey: string) =>
+    firedOnce(ruleId, onceKey).pipe(
+      Effect.map(Option.filter(({ status }) => status !== "snoozed")),
+    );
+
   const fire = Effect.fn("WakeRules.fire")(function* (input: Fire) {
     const nowMs = yield* Clock.currentTimeMillis;
+    // Before the fire is recorded, so the alert can still come once the snooze ends.
+    if (IDLE_FACTS.has(input.kind) && input.threadId !== null) {
+      if (snoozed(yield* inputs.threadState(input.threadId), nowMs)) return;
+    }
     const recordId =
       input.onceKey === undefined
         ? `fire_${NodeCrypto.randomUUID()}`
         : onceRecordId(input.ruleId, input.onceKey);
+    const { state } = yield* readRuleState(input.ruleId).pipe(Effect.mapError(storeFailed));
+    // While the rule itself is snoozed its record stands, or every check would write it again.
+    const told = IDLE_FACTS.has(input.kind) && !ruleSnoozed(state, nowMs) ? toldOnce : firedOnce;
     if (input.onceKey !== undefined) {
-      if (Option.isSome(yield* firedOnce(input.ruleId, input.onceKey))) return;
+      if (Option.isSome(yield* told(input.ruleId, input.onceKey))) return;
     }
     if (input.ruleId !== "pause-reached-end") {
       for (const threadId of input.heldBy ?? (input.threadId === null ? [] : [input.threadId])) {
@@ -504,11 +523,14 @@ const make = Effect.gen(function* () {
         source: input.source,
         observedAt: input.observedAt,
         count: 1,
+        ...(input.onceKey !== undefined && IDLE_FACTS.has(input.kind)
+          ? { fireIds: [recordId] }
+          : {}),
       },
       Effect.gen(function* () {
         // The other idle check can have saved this key since the look above.
         if (input.onceKey !== undefined) {
-          const seen = yield* firedOnce(input.ruleId, input.onceKey);
+          const seen = yield* told(input.ruleId, input.onceKey);
           if (Option.isSome(seen)) return "queued" as const;
         }
         const outcome = yield* recordFire(input, recordId, text, nowMs).pipe(
@@ -1087,7 +1109,7 @@ const make = Effect.gen(function* () {
     stoppedAt: IsoDateTime,
   ) {
     const last = standstillKey(driver, newest, STANDSTILL_MARKS_MS.at(-1)!);
-    const told = yield* firedOnce("idle-nothing-to-wait-on", last);
+    const told = yield* toldOnce("idle-nothing-to-wait-on", last);
     return Option.isNone(told) || told.value.createdAt >= stoppedAt;
   });
 
@@ -1615,7 +1637,9 @@ const make = Effect.gen(function* () {
     return {
       known: state !== null,
       idleSince,
-      changes: budgetChanges([], [{ ...record, idleSince, watchDueAt }], nowMs),
+      changes: budgetChanges([], [{ ...record, idleSince, watchDueAt }], nowMs).filter(
+        ({ what }) => !(what === "nobody" && snoozed(state, nowMs)),
+      ),
     };
   });
 
@@ -1732,13 +1756,10 @@ const make = Effect.gen(function* () {
         const key = keyOf(what);
         const idleKey =
           what === "nobody" && idleSince !== null ? idleOnceKey(threadId, idleSince) : undefined;
-        // A snoozed fire told nobody, so it does not use up the chat's alert.
         const idleTold =
           idleKey === undefined
             ? Effect.succeed(false)
-            : firedOnce("idle-nothing-to-wait-on", idleKey).pipe(
-                Effect.map((seen) => Option.isSome(seen) && seen.value.status !== "snoozed"),
-              );
+            : toldOnce("idle-nothing-to-wait-on", idleKey).pipe(Effect.map(Option.isSome));
         // `kept` also holds the idle alerts told before they were saved under this key.
         if (kept.includes(key) || (yield* idleTold)) continue;
         const money = what === "past-plan" || what === "spending-faster";
@@ -1747,10 +1768,16 @@ const make = Effect.gen(function* () {
           ruleId,
           threadId,
           threadTitle: record.title,
-          fact: { kind: "driver-plan", text: truncate(detail, SUMMARY_MAX) },
+          fact: {
+            kind: what === "nobody" ? "nobody" : "driver-plan",
+            text: truncate(detail, SUMMARY_MAX),
+          },
           source: money ? "usage-pricing" : "rucode-events",
           observedAt: now,
           count: 1,
+          ...(what === "nobody" && idleKey !== undefined
+            ? { fireIds: [onceRecordId(ruleId, idleKey)] }
+            : {}),
         };
         yield* scheduler.enqueueByRule(
           item,

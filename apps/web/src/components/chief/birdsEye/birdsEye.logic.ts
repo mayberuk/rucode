@@ -1,6 +1,13 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { comingUp, openQuestions } from "@t3tools/client-runtime/state/chief/view";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ChiefCard, ChiefComingUp, ChiefDone, ChiefFinished } from "@t3tools/contracts/chief";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ChiefBehindProject,
+  ChiefCard,
+  ChiefComingUp,
+  ChiefDone,
+  ChiefFinished,
+} from "@t3tools/contracts/chief";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import type { UsageAccountReading, UsageWindowForecast } from "@t3tools/contracts/usageLedger";
 import type { AccountFleetAccount } from "@t3tools/shared/accountRegistry";
@@ -16,6 +23,8 @@ export const LINES_SHOWN = 5;
 export interface BirdsEyeWork {
   readonly key: string;
   readonly title: string;
+  /** The chat's own title, where `title` is a request's name. */
+  readonly chatTitle?: string | undefined;
   readonly place: "moving" | "still";
   readonly environmentId: EnvironmentId;
   /** The server whose coordinator reported it. */
@@ -73,6 +82,8 @@ export function birdsEyeSections<
   } | null;
   readonly work: ReadonlyArray<BirdsEyeWork>;
   readonly workLoading: boolean;
+  /** Project folders on Chief's machine that stay behind. */
+  readonly behind?: ReadonlyArray<ChiefBehindProject>;
   readonly ready: ReadonlyArray<Ready>;
   readonly readyLoading: boolean;
   /** The question lines on screen before, in their order. */
@@ -93,7 +104,23 @@ export function birdsEyeSections<
   const questions = shownQuestions(waiting, input.shown);
 
   const work = input.work.filter((item) => !gone(item.environmentId) && !gone(item.reportedBy));
+  // Stuck work that only waits for an answer already shows under "Waits for you".
+  const asked = new Set(
+    waiting.flatMap((card) => {
+      const chat = linkedChat(card);
+      return chat
+        ? scopedThreadKey(scopeThreadRef(chat.environmentId, ThreadId.make(chat.id)))
+        : [];
+    }),
+  );
   const workLoading = !chiefLost && input.workLoading;
+  const listed = work.filter(({ place, key }) => place === "moving" || !asked.has(key));
+  const titles = new Map<string, number>();
+  for (const { title } of listed) titles.set(title, (titles.get(title) ?? 0) + 1);
+  // Only rows that read the same need to say which chat each one is.
+  const rows = listed.map((item) =>
+    (titles.get(item.title) ?? 0) > 1 ? item : { ...item, chatTitle: "" },
+  );
 
   const ready = input.ready.filter(
     (item) => !gone(item.environmentId) && input.connected.has(item.environmentId),
@@ -131,13 +158,14 @@ export function birdsEyeSections<
       more: waiting.length > questions.length,
     },
     notMoving: {
-      lines: work
+      lines: rows
         .filter(({ place }) => place === "still")
         .toSorted((a, b) => Date.parse(a.heardAt) - Date.parse(b.heardAt)),
+      projects: chiefLost ? [] : (input.behind ?? []),
       loading: workLoading,
-    } satisfies Section<BirdsEyeWork>,
+    },
     running: {
-      lines: work
+      lines: rows
         .filter(({ place }) => place === "moving")
         .toSorted(
           (a, b) =>

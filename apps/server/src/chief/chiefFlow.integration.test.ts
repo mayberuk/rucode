@@ -166,6 +166,7 @@ const askAbout = (...refs: ChiefWorkRef[]): typeof ChiefAskParameters.Type => ({
   irreversible: false,
   refs,
   always: null,
+  touches: [],
 });
 
 let sent = 0;
@@ -735,6 +736,7 @@ it.effect(
           otherwise: null,
           askAgainAt: "2027-01-01T00:00:00.000Z",
           always: null,
+          touches: [],
         });
         yield* cards.answer({
           cardId: card.id,

@@ -21,8 +21,13 @@ import {
 } from "./nowList.ts";
 import { liveLink } from "./PromiseEntries.ts";
 
-export interface ListInput extends NowInput, Partial<ChiefListParameters> {}
+export interface ListInput extends NowInput, Partial<ChiefListParameters> {
+  /** Set to name the running chats no request is linked to, each only until it is in here. */
+  readonly unlinkedSaid?: ReadonlySet<string>;
+}
 export interface ListText extends ChiefListResult {
+  /** The chats the last line named. */
+  readonly unlinked?: ReadonlyArray<string>;
   readonly lines: ReadonlyArray<ListLine>;
   readonly coverage: string;
 }
@@ -236,15 +241,28 @@ function groupedText(
     });
     const leftOut = items.filter(({ group }) => all || group !== "held").length - lines.length;
     const last = all && leftOut ? footer + " " + leftOut + " more on other pages." : footer;
-    const text = [...(groups.length ? groups : ["Nothing is running or waiting."]), last].join(
-      "\n\n",
-    );
+    const said = input.view === "now" ? input.unlinkedSaid : undefined;
+    const unlinked = said
+      ? lines.flatMap(({ group, key, ref }, n) =>
+          group === "running" && ref.entryId === undefined && !said.has(key)
+            ? [{ key, line: n + 1 }]
+            : [],
+        )
+      : [];
+    const text = [
+      ...(groups.length ? groups : ["Nothing is running or waiting."]),
+      last,
+      ...(unlinked.length
+        ? [`Not linked to an open request: ${unlinked.map(({ line }) => line).join(", ")}.`]
+        : []),
+    ].join("\n\n");
     const refs = lines.flatMap(({ ref }, n) =>
       Object.keys(ref).length ? [{ line: n + 1, ...ref }] : [],
     );
     return {
       text,
       leftOut,
+      ...(unlinked.length ? { unlinked: unlinked.map(({ key }) => key) } : {}),
       lines: lines.map(({ key, text, facts, waitsForYou }) => ({
         key,
         text,

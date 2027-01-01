@@ -1,3 +1,4 @@
+import { liveLink } from "../promises/PromiseEntries.ts";
 import { CommandId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   CHIEF_RIDE_LIMIT,
@@ -10,6 +11,7 @@ import {
   type ChiefCard,
   type ChiefCreateInput,
   type ChiefProfile,
+  type ChiefRequest,
   type ChiefUpdateInput,
 } from "@t3tools/contracts/chief";
 import { type CoordinatorError, CoordinatorDirectoryResult } from "@t3tools/contracts/coordinator";
@@ -435,6 +437,33 @@ const make = Effect.gen(function* () {
     Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
   );
 
+  const requests = store
+    .listRecords({
+      kind: "promise",
+      status: "open",
+      oldestFirst: true,
+      limit: -1,
+      skipUnreadable: true,
+    })
+    .pipe(
+      Effect.map((rows) => {
+        const byChat = new Map<string, ChiefRequest>();
+        const several = new Set<string>();
+        for (const { body } of rows)
+          for (const link of body.links) {
+            const { kind, environmentId, id } = liveLink(link, body.links);
+            if (kind !== "thread") continue;
+            const chat = JSON.stringify([environmentId, id]);
+            // A chat on several different requests keeps its own title: any one name could be wrong.
+            if ((byChat.get(chat)?.name ?? body.name) !== body.name) several.add(chat);
+            byChat.set(chat, { environmentId, threadId: ThreadId.make(id), name: body.name });
+          }
+        for (const chat of several) byChat.delete(chat);
+        return [...byChat.values()].slice(-500);
+      }),
+      Effect.mapError(() => failure("store-failed", "Could not access Chief's records.")),
+    );
+
   const copies = store
     .listRecords({ kind: "chief-copy", limit: RECENT_COPIES, skipUnreadable: true })
     .pipe(
@@ -471,6 +500,12 @@ const make = Effect.gen(function* () {
       ...(host === null ? {} : { listRunsOn: host.label }),
       wakes: yield* wakes,
       rides: yield* ridesOf(chief.thread.id),
+      // A linked Chief keeps the list on its own server, so the requests here are not the current ones.
+      ...((chief.profile.requestNames ?? true) &&
+      promiseModeOf(chief.profile) !== "off" &&
+      host === null
+        ? { requests: yield* requests }
+        : {}),
       copies: tagged,
       cards: [...(yield* cards.open), ...(yield* answeredCards)].slice(0, 100),
       comingUp: yield* records.comingUp.list,
@@ -501,7 +536,7 @@ const make = Effect.gen(function* () {
             Stream.map(() => undefined),
           ),
           recordChanges.pipe(
-            Stream.filter((kind) => kind.startsWith("chief-")),
+            Stream.filter((kind) => kind.startsWith("chief-") || kind === "promise"),
             Stream.map(() => undefined),
           ),
           Stream.fromSubscription(profiles).pipe(Stream.map(() => undefined)),

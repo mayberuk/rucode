@@ -27,9 +27,10 @@ const thread = threadWithHistory("thread-send-later", 1);
 async function openChat(
   messages: ReadonlyArray<SendLaterMessage> = [],
   capabilities: Record<string, unknown> = { sendLater: true },
+  now = NOW,
 ) {
   await using stack = new AsyncDisposableStack();
-  vi.setSystemTime(NOW);
+  vi.setSystemTime(now);
   stack.defer(() => void vi.useRealTimers());
   appAtomRegistry.reset();
   stack.defer(() => appAtomRegistry.reset());
@@ -139,6 +140,27 @@ it("says why a message is held and sends it on request", async () => {
   await page.getByRole("button", { name: "Send now" }).click();
 
   await vi.waitFor(() => expect(sent).toEqual([{ messageId }]));
+});
+
+it("reads time left rounded up to the next full minute, part way through a minute", async () => {
+  const at = NOW + 30_000;
+  const waiting = (id: string, secondsLeft: number): SendLaterMessage => ({
+    messageId: MessageId.make(id),
+    threadId: thread.id,
+    text: id,
+    attachments: [],
+    sendAt: new Date(at + secondsLeft * 1_000).toISOString(),
+    createdAt: "2026-03-17T14:00:00.000Z",
+    held: null,
+  });
+  await using _chat = await openChat(
+    [waiting("soon", 59), waiting("later", 4 * 60 + 59)],
+    { sendLater: true },
+    at,
+  );
+
+  await expect.element(page.getByText("soon")).toBeVisible();
+  expect(document.body.textContent?.match(/in \d+ min/g)).toEqual(["in 1 min", "in 5 min"]);
 });
 
 it("offers no clock where the server cannot send later", async () => {

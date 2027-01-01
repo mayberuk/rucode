@@ -1,3 +1,4 @@
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ChiefCard } from "@t3tools/contracts/chief";
 import { describe, expect, it } from "vite-plus/test";
@@ -197,5 +198,60 @@ describe("birdsEyeSections", () => {
   it("keeps a question that is being checked in its place", () => {
     const { lines } = birdsEyeSections(input).waiting;
     expect(lines[1]).toMatchObject({ id: "c2", checking: true });
+  });
+
+  it("leaves out stuck work whose chat already waits for an answer", () => {
+    const stuck = (id: string) =>
+      work(scopedThreadKey(scopeThreadRef(HOME, ThreadId.make(id))), "still");
+    const view = birdsEyeSections({
+      ...input,
+      snapshot: {
+        ...input.snapshot!,
+        cards: [card("asked", day(1)), card("closed", day(1), { status: "answered" })],
+      },
+      work: [stuck("chat-asked"), stuck("chat-closed")],
+    });
+    expect(view.notMoving.lines.map(({ key }) => key)).toEqual([stuck("chat-closed").key]);
+  });
+
+  it("hides only the chat a question's row shows, not every chat it refers to", () => {
+    const stuck = (id: string) =>
+      work(scopedThreadKey(scopeThreadRef(HOME, ThreadId.make(id))), "still");
+    const both = card("asked", day(1), {
+      refs: ["chat-asked", "chat-also"].map((id) => ({
+        environmentId: HOME,
+        kind: "thread" as const,
+        id,
+      })),
+    });
+    const view = birdsEyeSections({
+      ...input,
+      snapshot: { ...input.snapshot!, cards: [both] },
+      work: [stuck("chat-asked"), stuck("chat-also")],
+    });
+    expect(view.notMoving.lines.map(({ key }) => key)).toEqual([stuck("chat-also").key]);
+  });
+
+  it("says which chat a row is only where two listed rows carry the same name", () => {
+    const row = (key: string, title: string, place: BirdsEyeWork["place"], chatTitle: string) =>
+      work(key, place, { title, chatTitle });
+    const view = birdsEyeSections({
+      ...input,
+      work: [
+        row("export", "Export invoices", "moving", "Invoice export"),
+        row("tests", "Export invoices", "still", "Invoice tests"),
+        row("sidebar", "Keep the sidebar still", "moving", "Sidebar rename"),
+      ],
+    });
+    expect(
+      [...view.running.lines, ...view.notMoving.lines].map(({ key, chatTitle }) => [
+        key,
+        chatTitle,
+      ]),
+    ).toEqual([
+      ["export", "Invoice export"],
+      ["sidebar", ""],
+      ["tests", "Invoice tests"],
+    ]);
   });
 });

@@ -1,6 +1,6 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
+import type { ChiefBehindProject, ChiefCard, ChiefSnapshot } from "@t3tools/contracts/chief";
 import type { CoordinatorSnapshot } from "@t3tools/contracts/coordinator";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
@@ -20,6 +20,7 @@ import {
   installFakeDriver,
   installFakeEnvironment,
   threadWithHistory,
+  PROJECT_ID,
 } from "../../../../test/fakeEnvironment";
 
 await installFakeDriver();
@@ -29,6 +30,7 @@ const { appAtomRegistry } = await import("../../../rpc/atomRegistry");
 const { runAtomCommand } = await import("@t3tools/client-runtime/state/runtime");
 const { useRightPanelStore } = await import("../../../rightPanelStore");
 const { useBirdsEyeStore } = await import("./birdsEyeStore");
+const { DraftId, useComposerDraftStore } = await import("../../../composerDraftStore");
 
 const NOW = Date.parse("2026-03-17T20:00:00.000Z");
 const AT = new Date(NOW).toISOString();
@@ -172,6 +174,7 @@ const expanded = (locator: Locator, value: string) =>
 async function openList(options: {
   readonly cards: ReadonlyArray<ChiefCard>;
   readonly work?: CoordinatorSnapshot;
+  readonly behind?: ReadonlyArray<ChiefBehindProject>;
   readonly width?: number;
   readonly pair?: (stack: AsyncDisposableStack) => Promise<void>;
 }) {
@@ -205,10 +208,12 @@ async function openList(options: {
   );
   stack.use(answerRpc(WS_METHODS.chiefSubscribe, chief.subscribe));
   stack.use(answerRpc(WS_METHODS.coordinatorSubscribe, coordinator.subscribe));
+  const behind = feed(options.behind ?? []);
+  stack.use(answerRpc(WS_METHODS.chiefBehindProjects, behind.subscribe));
   await options.pair?.(stack);
-  stack.use(await openApp(`/${ENVIRONMENT_ID}/${CHIEF}`));
+  const { router } = stack.use(await openApp(`/${ENVIRONMENT_ID}/${CHIEF}`));
   const owned = stack.move();
-  return { chief, coordinator, [Symbol.asyncDispose]: () => owned.disposeAsync() };
+  return { chief, coordinator, behind, router, [Symbol.asyncDispose]: () => owned.disposeAsync() };
 }
 
 const retry = (environmentId: EnvironmentId) =>
@@ -354,5 +359,48 @@ describe("the Bird's-eye view", () => {
     await expanded(header("Running"), "true");
     await expanded(header("Waits for you"), "false");
     await shows(running.getByText("Paint the shed"));
+  });
+
+  it("shows a folder that stays behind until it is up to date", async () => {
+    await using list = await openList({
+      cards: [],
+      behind: [
+        {
+          projectId: PROJECT_ID,
+          name: "Shed manual",
+          since: "2020-01-01T00:00:00.000Z",
+          reason: "changed-files",
+          files: 3,
+        },
+      ],
+    });
+    await shows(notMoving.getByText("3 changed files in the way"));
+    await userEvent.click(notMoving.getByText("Shed manual"));
+    await vi.waitFor(() => expect(list.router.state.location.pathname).toMatch(/^\/draft\//));
+    const draftId = DraftId.make(list.router.state.location.pathname.slice("/draft/".length));
+    // Auto routing would move it to a machine where the folder is fine.
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)).toMatchObject({
+      environmentId: ENVIRONMENT_ID,
+      projectId: PROJECT_ID,
+      environmentSelection: "manual",
+    });
+    await list.behind.send([]);
+    await leaves(notMoving.getByText("Shed manual"));
+  });
+
+  it("names a row by the request its chat works on", async () => {
+    await using list = await openList({ cards: [], work: coordinating("Paint the shed") });
+    await list.chief.send({
+      ...chiefSnapshot([]),
+      requests: [
+        {
+          environmentId: ENVIRONMENT_ID,
+          threadId: ThreadId.make("Paint the shed"),
+          name: "Winter-proof the garden shed",
+        },
+      ],
+    });
+    await shows(running.getByText("Winter-proof the garden shed"));
+    await leaves(running.getByText("Paint the shed"));
   });
 });

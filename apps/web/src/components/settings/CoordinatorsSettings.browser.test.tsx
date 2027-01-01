@@ -941,7 +941,7 @@ describe("CoordinatorsSettings", () => {
     describe("the list of promises", () => {
       const choice = () => page.getByRole("combobox", { name: "List of promises" });
       const option = (name: string) => page.getByRole("option", { name, exact: true });
-      const description = "Trial answers when you ask and only writes down its warnings.";
+      const description = "In a trial it answers when you ask. Its warnings are only logged.";
 
       it.each([
         ["Off", "off", "on", "On"],

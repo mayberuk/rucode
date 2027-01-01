@@ -291,6 +291,7 @@ const inputs = Layer.effect(
           commandRunning: false,
           lastRunEndedAt: null,
           settled: false,
+          snoozedUntil: null,
         }),
       machine: Effect.succeed({
         value: null,

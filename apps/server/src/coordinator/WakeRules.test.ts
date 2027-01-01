@@ -56,6 +56,7 @@ import {
 } from "./WakeRules.ts";
 import {
   CacheWindowSource,
+  PersonActivity,
   WakeDelivery,
   WakeScheduler,
   layer as schedulerLayer,
@@ -182,6 +183,7 @@ const quiet: ThreadState = {
   commandRunning: false,
   lastRunEndedAt: null,
   settled: false,
+  snoozedUntil: null,
 };
 
 const NOTHING_WAITS: StopFacts = { resultDelivered: false, willBeWoken: false, lastWords: null };
@@ -277,6 +279,12 @@ const doubles = Layer.unwrap(
     return Layer.mergeAll(
       Layer.mock(CoordinatorRegistry)({
         coordinatorThreadId: Effect.succeed(coordinator),
+        sourceHealth: Effect.succeed({
+          source: "rucode-events",
+          state: "live",
+          lastHeardAt: at(0),
+          budgetSeconds: 3600,
+        }),
         records: Effect.map(Ref.get(rig.records), (records) => [...records.values()]),
         budgetRecords: () => Effect.map(Ref.get(rig.records), (records) => [...records.values()]),
         record: (threadId) =>
@@ -378,6 +386,14 @@ const doubles = Layer.unwrap(
               : Effect.die(`window read for ${threadId}`),
         }),
       ),
+      Layer.succeed(PersonActivity, {
+        lastMessageAt: () => Effect.succeed(null),
+        snoozedUntil: (threadId) =>
+          Effect.map(Ref.get(rig.threadStates), (states) => {
+            const until = states.get(threadId)?.snoozedUntil;
+            return until == null ? null : Date.parse(until);
+          }),
+      }),
       Layer.succeed(
         WakeDelivery,
         WakeDelivery.of({
@@ -1263,6 +1279,24 @@ describe("thread changes", () => {
 
   const stopped = { kind: "thread-idle", threadId: worker, since: at(-120), early: true } as const;
 
+  it.effect.each([
+    ["stopped with nothing to wake it", true],
+    ["idle", false],
+  ] as const)("says nothing about a snoozed chat being %s", ([, early]) =>
+    Effect.gen(function* () {
+      const { rig, scheduler } = yield* begin;
+      yield* Ref.set(rig.stopFacts, { ...NOTHING_WAITS, lastWords: "I wait for your word." });
+      yield* Ref.set(
+        rig.threadStates,
+        new Map([[worker, { ...quiet, lastRunEndedAt: at(-120), snoozedUntil: at(3600) }]]),
+      );
+      yield* publish(early ? stopped : { kind: "thread-idle", threadId: worker, since: at(-120) });
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+      assert.isEmpty(yield* scheduler.pending);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
   it.effect("a chat stopped with nothing to wake it alerts at once, with its words, once", () =>
     Effect.gen(function* () {
       const { rig } = yield* begin;
@@ -2141,6 +2175,85 @@ describe("dispatch runs", () => {
         (yield* scheduler.pending).map((item) => item.threadId),
         [worker],
       );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a standstill met while its rule is snoozed is recorded once", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      yield* rules.snooze(person, "idle-nothing-to-wait-on", at(7200));
+      yield* put(gate(0, "failed", ["coverage"]));
+      yield* publish({ kind: "thread-idle", threadId: worker, since: at(0) });
+      yield* ticks(61);
+      const { lastFiredAt } = yield* firesOf(rules, "idle-nothing-to-wait-on");
+      assert.isNotNull(lastFiredAt);
+      yield* ticks(20);
+      assert.strictEqual(
+        (yield* firesOf(rules, "idle-nothing-to-wait-on")).lastFiredAt,
+        lastFiredAt,
+      );
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a snoozed chat is not reported as left idle until its snooze ends", () =>
+    Effect.gen(function* () {
+      const { rules } = yield* begin;
+      const standstill = Effect.map(rules.budgetWatch, ({ drivers }) =>
+        (drivers ?? []).map(({ kind, subjectId }) => [kind, subjectId]),
+      );
+      yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
+      yield* setState(worker, { lastRunEndedAt: at(-900), snoozedUntil: at(60) });
+      yield* ticks(1);
+      assert.deepStrictEqual(yield* standstill, []);
+      assert.isEmpty(yield* idleSaid);
+      yield* ticks(3);
+      assert.deepStrictEqual(yield* standstill, [["nobody", worker]]);
+      assert.lengthOf(yield* idleSaid, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("a waiting alert that nobody works on a chat is dropped once it is snoozed", () =>
+    Effect.gen(function* () {
+      const { scheduler } = yield* begin;
+      yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
+      yield* setState(worker, { lastRunEndedAt: at(-900) });
+      yield* ticks(1);
+      assert.deepStrictEqual(
+        (yield* scheduler.pending).map((item) => item.fact.text),
+        ["nobody has worked on this for at least 10 minutes"],
+      );
+
+      yield* setState(worker, { lastRunEndedAt: at(-900), snoozedUntil: at(3600) });
+      assert.isEmpty(yield* scheduler.pending);
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+
+      yield* ticks(130);
+      assert.lengthOf(yield* idleSaid, 1);
+      yield* ticks(30);
+      assert.isEmpty(yield* idleSaid);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("an end-of-turn idle alert dropped by a snooze is said again, once", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const turnEnded = publish({ kind: "thread-idle", threadId: worker, since: at(-900) });
+      yield* setRecord(worker, { status: fact(null), lastHeardAt: at(-900) });
+      yield* setState(worker, { lastRunEndedAt: at(-900) });
+      yield* turnEnded;
+      yield* setState(worker, { lastRunEndedAt: at(-900), snoozedUntil: at(3600) });
+      yield* sentinel;
+      assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE()]);
+
+      yield* setState(worker, { lastRunEndedAt: at(-900) });
+      yield* turnEnded;
+      const again = yield* idleSaid;
+      assert.lengthOf(again, 1);
+      assert.include(again[0]!, "idle since");
+      yield* turnEnded;
+      yield* ticks(30);
+      assert.isEmpty(yield* idleSaid);
     }).pipe(Effect.provide(testLayer)),
   );
 

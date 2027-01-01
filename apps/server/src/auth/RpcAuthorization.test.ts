@@ -46,6 +46,7 @@ import * as RpcTest from "effect/rpc/RpcTest";
 import * as ChiefLive from "../chief/ChiefLive.ts";
 import * as ChiefRpc from "../chief/ChiefRpc.ts";
 import * as ServerConfig from "../config.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
 import { CoordinatorDirectory } from "../coordinator/CoordinatorDirectory.ts";
 import * as ChiefTurn from "../chief/ChiefTurn.ts";
@@ -115,6 +116,8 @@ describe("RPC authorization scopes", () => {
         ChiefLive.layerChief.pipe(
           Layer.provide(
             Layer.mergeAll(
+              // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- without a Chief no project folder is read.
+              Layer.mock(GitVcsDriver.GitVcsDriver)({}),
               ServerSecretStore.layer.pipe(
                 Layer.provide(ServerConfig.layerTest("/repo", { prefix: "t3-reader-" })),
               ),

@@ -739,14 +739,23 @@ const make = Effect.gen(function* () {
           leftOut: 0,
           coverage: "",
         };
-      return yield* render(
+      const said = Option.getOrElse(yield* store.getSetting("promiseUnlinked"), () => []);
+      const result = yield* render(
         {
           ...input,
           ...(typeof view === "string" ? { view } : view),
           ...(page === undefined ? {} : { page }),
+          unlinkedSaid: new Set(said),
         },
         false,
       );
+      if (result.unlinked)
+        yield* store.putSetting(
+          "promiseUnlinked",
+          [...said, ...result.unlinked].slice(-500),
+          iso(input.now),
+        );
+      return result;
     }, Effect.mapError(storeFailed)),
     trial: Effect.fn("PromiseList.trial")(function* (from: string, to: string) {
       return trialReport(
