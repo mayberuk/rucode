@@ -1,12 +1,12 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it } from "vite-plus/test";
-import { cdp } from "vite-plus/test/browser";
 
 import "~/index.css";
 
 import { render } from "../../../test/render";
 import type { ComposerFileAttachment, ComposerImageAttachment } from "../../composerDraftStore";
 import { DraftId } from "../../composerDraftStore";
+import { coarsePointer } from "../settings/accountPools/testkit/phone";
 import { ComposerAttachmentFileList, ComposerAttachmentMediaRow } from "./ComposerAttachmentStrip";
 
 it("lays a right-to-left attached file name out right to left", async () => {
@@ -37,12 +37,7 @@ it("lays a right-to-left attached file name out right to left", async () => {
 });
 
 it("opens a picture tapped in the middle on touch screens instead of removing it", async () => {
-  await using _touch = {
-    [Symbol.asyncDispose]: async () => {
-      await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: false });
-    },
-  };
-  await cdp().send("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 1 });
+  using _touch = coarsePointer();
   const image: ComposerImageAttachment = {
     type: "image",
     id: "image-1",
