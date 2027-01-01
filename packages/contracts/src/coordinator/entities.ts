@@ -914,7 +914,10 @@ const RemotePullRequest = Schema.Struct({
   title: Text(REMOTE_THREAD_TITLE_MAX),
   repository: Text(300),
   url: Text(2000),
-  headSha: Schema.optionalKey(Text(64)),
+  // Only a linked server sends a report, so no agent needs these three listed.
+  headSha: Schema.optionalKey(Text(64)).annotateKey({ advertise: false }),
+  draft: CoordinatorPullRequest.fields.draft.annotateKey({ advertise: false }),
+  conflicting: CoordinatorPullRequest.fields.conflicting.annotateKey({ advertise: false }),
 });
 
 /** Sent by a linked server, so every field that reaches the snapshot is bounded. */
