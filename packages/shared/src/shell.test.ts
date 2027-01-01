@@ -56,6 +56,11 @@ const nativeProbe = vi.hoisted(() => ({
   originalSync: undefined as unknown as (file: string, ...rest: Array<unknown>) => unknown,
 }));
 
+// Files share a module graph, so shell.ts may already hold the real child_process.
+vi.hoisted(() => {
+  vi.resetModules();
+});
+
 vi.mock("node:child_process", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:child_process")>();
   nativeProbe.original = original.execFile;

@@ -11,6 +11,11 @@ import { expect, vi } from "vite-plus/test";
 
 import { makeAsyncRotatingFileSink, RotatingFileSink, RotatingFileSinkError } from "./logging.ts";
 
+// Files share a module graph, so the code under test may already hold the real module.
+vi.hoisted(() => {
+  vi.resetModules();
+});
+
 vi.mock("node:fs", { spy: true });
 const { renameSync, rmSync } = await vi.importActual<typeof NodeFS>("node:fs");
 const modes = ["synchronous", "asynchronous"] as const;
