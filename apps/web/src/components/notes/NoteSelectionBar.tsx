@@ -1,8 +1,14 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { NoteTab } from "@t3tools/shared/noteList";
-import { part, plural, useGT } from "gt-react";
-import { useState } from "react";
+import { noteLinksClipboard } from "@t3tools/shared/noteLinks";
+import { part, plural, useGT, useMessages } from "gt-react";
+import { CheckIcon, CopyIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { showAnchoredCopyErrorToast } from "~/components/ui/anchoredCopyToast";
+import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useHandleNewThread } from "~/hooks/useHandleNewThread";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { registerCommands } from "~/shortcuts/dispatcher";
 import { useProjects } from "~/state/entities";
 import { toastManager } from "~/components/ui/toast";
 import { startChatWithNotes } from "./startChatWithNotes";
@@ -31,6 +37,37 @@ export function NoteSelectionBar(props: {
   const { defaultProjectRef, handleNewThread } = useHandleNewThread();
   const [opening, setOpening] = useState(false);
   const disabled = count === 0 || props.pending || opening;
+  const m = useMessages();
+  const copyButton = useRef<HTMLButtonElement>(null);
+  const { copyToClipboard, isCopied } = useCopyToClipboard<void>({
+    onError: (error) => showAnchoredCopyErrorToast(copyButton, error, m),
+  });
+  const copy = useStableCallback(() => {
+    if (disabled) return;
+    const { text, html } = noteLinksClipboard(
+      notes.map(({ environmentId, row }) => ({ environmentId, key: row.key, title: row.title })),
+    );
+    copyToClipboard(text, undefined, { "text/html": html });
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a window keydown listener for copying the selection
+  useEffect(
+    () =>
+      registerCommands(
+        {},
+        {
+          observe: (event, consumed) => {
+            if (consumed || event.repeat || event.shiftKey || event.altKey) return;
+            if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "c") return;
+            // Selected text, and a field being typed in, keep the browser's own copy.
+            if (window.getSelection()?.toString()) return;
+            if (document.activeElement?.matches("textarea, input:not([type=checkbox])")) return;
+            event.preventDefault();
+            copy();
+          },
+        },
+      ),
+    [copy],
+  );
   const start = async () => {
     if (disabled) return;
     setOpening(true);
@@ -76,6 +113,23 @@ export function NoteSelectionBar(props: {
           <SelectedCount count={count} />
         </div>
       )}
+      <span role="status" className="sr-only">
+        {isCopied
+          ? gt`${plural({ count }, { one: part`Copied ${{ count }} note`, other: part`Copied ${{ count }} notes` })}`
+          : ""}
+      </span>
+      <Button
+        ref={copyButton}
+        size={small ? "icon-sm" : "sm"}
+        variant="secondary"
+        aria-label={small ? (isCopied ? gt`Copied` : gt`Copy`) : undefined}
+        aria-keyshortcuts="Control+C Meta+C"
+        disabled={disabled}
+        onClick={copy}
+      >
+        {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
+        {small ? null : isCopied ? gt`Copied` : gt`Copy`}
+      </Button>
       <Button
         size="sm"
         variant="secondary"

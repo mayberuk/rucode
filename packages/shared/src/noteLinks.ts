@@ -23,13 +23,41 @@ const decodeEnvironmentId = Schema.decodeUnknownOption(EnvironmentId);
 const segment = (id: string) =>
   encodeURIComponent(id).replaceAll("(", "%28").replaceAll(")", "%29");
 
+const noteLinkHref = ({ environmentId, key }: NoteLink) =>
+  `${PREFIX}${segment(environmentId)}/${segment(key)}`;
+
 /** A Markdown link, so the title stays readable wherever the text is pasted. */
-export function formatNoteLink({ environmentId, key }: NoteLink, title: string): string {
+export function formatNoteLink(link: NoteLink, title: string): string {
   const label = title
     .replace(/\s+/g, " ")
     .trim()
     .replace(/[\\[\]<]/g, "\\$&");
-  return `[${label || key}](${PREFIX}${segment(environmentId)}/${segment(key)})`;
+  return `[${label || link.key}](${noteLinkHref(link)})`;
+}
+
+const escapeHtml = (value: string) =>
+  value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+
+/** Notes for the clipboard: Markdown for plain text fields, linked titles for rich ones. */
+export function noteLinksClipboard(notes: ReadonlyArray<NoteLink & { readonly title: string }>): {
+  readonly text: string;
+  readonly html: string;
+} {
+  const links = notes.map((note) => formatNoteLink(note, note.title));
+  const anchors = notes.map(
+    (note) =>
+      `<a href="${escapeHtml(noteLinkHref(note))}">${escapeHtml(note.title || note.key)}</a>`,
+  );
+  return notes.length === 1
+    ? { text: links[0]!, html: anchors[0]! }
+    : {
+        text: links.map((link) => `- ${link}`).join("\n"),
+        html: `<ul>${anchors.map((anchor) => `<li>${anchor}</li>`).join("")}</ul>`,
+      };
 }
 
 export function parseNoteLinkHref(href: string): NoteLink | null {

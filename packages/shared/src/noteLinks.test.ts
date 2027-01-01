@@ -5,7 +5,12 @@ import {
   formatComposerContextReference,
   toKindScopedComposerContextId,
 } from "./composerContextReferences.ts";
-import { formatNoteLink, noteReferencesToLinks, replaceNoteLinks } from "./noteLinks.ts";
+import {
+  formatNoteLink,
+  noteLinksClipboard,
+  noteReferencesToLinks,
+  replaceNoteLinks,
+} from "./noteLinks.ts";
 
 const note = { environmentId: EnvironmentId.make("device-1"), key: "2026-12-29-kj0sm2j9" };
 
@@ -31,6 +36,20 @@ describe("note links", () => {
   it("keeps a key that would end a Markdown destination", () => {
     const named = { ...note, key: "release (v2) plan/b" };
     expect(linksIn(formatNoteLink(named, "Plan"))).toEqual([{ ...named, title: "Plan" }]);
+  });
+
+  it("copies several notes as a list, one link each", () => {
+    const other = { ...note, key: "2026-12-30-a1b2c3d4" };
+    const { text, html } = noteLinksClipboard([
+      { ...note, title: "Fix <input>" },
+      { ...other, title: "Order flowers" },
+    ]);
+    expect(linksIn(text)).toEqual([
+      { ...note, title: "Fix <input>" },
+      { ...other, title: "Order flowers" },
+    ]);
+    expect(text.split("\n")).toHaveLength(2);
+    expect(html).toContain(">Fix &lt;input&gt;</a></li>");
   });
 
   it("leaves links written as code", () => {

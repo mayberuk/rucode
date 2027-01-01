@@ -67,6 +67,9 @@ Choose **Review five at a time** to go through open notes one by one: **Start it
 Choose **Select** or hold a note on a touch screen. Tap notes to select them, or Shift-click
 to select a range. **Cancel** or `Esc` returns to the list and keeps your unfinished add line.
 
+- **Copy**, or `Ctrl+C` (`⌘C` on macOS), puts a link to each selected note on the clipboard. Pasted
+  into a chat, they attach the notes. Elsewhere, and on a device that can't open a note's machine,
+  they read as titled links. Copying a sent message or a draft keeps its note links the same way.
 - Close or reopen the selection, or move it between **Open** and **Someday**. **Undo** reverses
   the changes together. Notes a thread is working on stay open when you move others to Someday.
 - **Start a chat** opens a draft with the notes attached. You decide what to write and when to
