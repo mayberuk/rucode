@@ -28,10 +28,10 @@ const noteLinkHref = ({ environmentId, key }: NoteLink) =>
 
 /** A Markdown link, so the title stays readable wherever the text is pasted. */
 export function formatNoteLink(link: NoteLink, title: string): string {
-  const label = title
-    .replace(/\s+/g, " ")
-    .trim()
-    .replace(/[\\[\]<]/g, "\\$&");
+  const text = title.replace(/\s+/g, " ").trim();
+  // An unpaired backtick would open a code span that swallows the link.
+  const unpaired = (text.match(/`/g)?.length ?? 0) % 2 === 1;
+  const label = text.replace(unpaired ? /[\\[\]<`]/g : /[\\[\]<]/g, "\\$&");
   return `[${label || link.key}](${noteLinkHref(link)})`;
 }
 
@@ -95,7 +95,7 @@ export function replaceNoteLinks(
     if (link && start !== undefined && end !== undefined) {
       const source = markdown.slice(start + offset, end + offset);
       const title = source.startsWith("[")
-        ? source.slice(1, source.lastIndexOf("](")).replace(/\\([\\[\]<])/g, "$1")
+        ? source.slice(1, source.lastIndexOf("](")).replace(/\\([\\[\]<`])/g, "$1")
         : link.key;
       const rewritten = replace(link, title);
       if (rewritten === undefined) return;

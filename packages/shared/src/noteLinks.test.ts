@@ -33,6 +33,12 @@ describe("note links", () => {
     expect(linksIn(`- ${formatNoteLink(note, title)}`)).toEqual([{ ...note, title }]);
   });
 
+  it("keeps a title's lone backtick from pairing with code after the link", () => {
+    expect(linksIn(`${formatNoteLink(note, "Fix ` key")} uses \`foo\``)).toEqual([
+      { ...note, title: "Fix ` key" },
+    ]);
+  });
+
   it("keeps a key that would end a Markdown destination", () => {
     const named = { ...note, key: "release (v2) plan/b" };
     expect(linksIn(formatNoteLink(named, "Plan"))).toEqual([{ ...named, title: "Plan" }]);
