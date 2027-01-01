@@ -41,7 +41,7 @@ unpack_packages() {
     archive="$scratch/${url##*/}"
     curl -fsSL --retry 3 "$url" -o "$archive"
     hash="$(ZIG_GLOBAL_CACHE_DIR="$cache" "$zig" fetch "$archive")"
-    git -C "$source" grep -A1 -hF "\"$url\"" -- '*build.zig.zon' | grep -qF ".hash = \"$hash\"" || {
+    git -C "$source" grep -A1 -hF "\"$url\"" -- '*build.zig.zon' | grep -F ".hash = \"$hash\"" >/dev/null || {
       echo "::error::$url is not the package Ghostty pins."
       exit 1
     }

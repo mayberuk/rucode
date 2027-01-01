@@ -21,6 +21,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
@@ -48,6 +49,7 @@ import { FEEDBACK_CLI_CLIENT_LABEL } from "../feedback/FeedbackReport.ts";
 import * as Feedback from "../feedback/FeedbackService.ts";
 import * as GitManager from "../git/GitManager.ts";
 import * as ServerHttp from "../http.ts";
+import * as LargeToolAnswers from "../observability/LargeToolAnswers.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import * as PullRequestSyncReactor from "../orchestration-v2/PullRequestSyncReactor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -298,6 +300,59 @@ const callTool = (name: string, args: Record<string, unknown>) =>
         Effect.provideService(McpSchema.McpServerClient, client),
       );
   });
+
+it.effect("logs only the size of MCP text answers over 12,000 characters", () => {
+  const ProbeToolkit = Toolkit.make(
+    Tool.make("answer_size_probe", {
+      description: "Returns text of a requested size.",
+      parameters: Schema.Struct({ characters: Schema.Literals([12_000, 12_001]) }),
+      success: Schema.Struct({ text: Schema.String }),
+    }).annotate(Tool.Readonly, true),
+  );
+  const fixedCharacters = JSON.stringify({ text: "" }).length;
+  const filler = (characters: number) => "x".repeat(characters - fixedCharacters);
+  const layerProbe = McpHttpServer.toolkitRegistration(
+    ProbeToolkit,
+    McpToolAccess.toLayer(ProbeToolkit, {
+      answer_size_probe: McpToolAccess.reads(({ characters }) =>
+        Effect.succeed({ text: filler(characters) }),
+      ),
+    }),
+  ).pipe(
+    Layer.provide(LargeToolAnswers.layer),
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-large-tool-answers-" })),
+    Layer.provideMerge(NodeServices.layer),
+  );
+
+  return Effect.gen(function* () {
+    const time = "2026-10-03T14:00:00.000Z";
+    yield* TestClock.setTime(Date.parse(time));
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const { serverTracePath } = yield* ServerConfig.ServerConfig;
+    const logPath = path.join(path.dirname(serverTracePath), "large-tool-answers.ndjson");
+
+    const atLimit = yield* callTool("answer_size_probe", { characters: 12_000 });
+    expect(atLimit).toMatchObject({
+      isError: false,
+      content: [{ type: "text", text: JSON.stringify({ text: filler(12_000) }) }],
+    });
+    const atLimitLog = (yield* fs.exists(logPath)) ? yield* fs.readFileString(logPath) : "";
+    expect(atLimitLog).toBe("");
+
+    const aboveLimit = yield* callTool("answer_size_probe", { characters: 12_001 });
+    expect(aboveLimit).toMatchObject({
+      isError: false,
+      content: [{ type: "text", text: JSON.stringify({ text: filler(12_001) }) }],
+    });
+    const log = yield* fs.readFileString(logPath);
+    const [line = "", ...rest] = log.split("\n");
+    expect(rest).toEqual([""]);
+    expect(decodeJsonText(line)).toEqual({ time, tool: "answer_size_probe", characters: 12_001 });
+    expect(log).not.toContain(filler(12_001));
+  }).pipe(Effect.provide(layerProbe));
+});
 
 const callSnapshot = (args: Record<string, unknown>) => callTool("preview_snapshot", args);
 
