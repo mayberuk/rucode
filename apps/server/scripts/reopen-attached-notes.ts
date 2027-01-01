@@ -8,6 +8,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeOS from "node:os";
 import * as NodeSqlite from "node:sqlite";
+import * as NodeUrl from "node:url";
 import type { Note } from "@t3tools/contracts/note";
 import * as NotesDriver from "@t3tools/issue-tracker-notes/server/driver";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
@@ -73,9 +74,12 @@ function chatOf(database: NodeSqlite.DatabaseSync, threadId: string, key: string
   const first = database
     .prepare("SELECT payload_json FROM orchestration_v2_projection_messages WHERE message_id = ?")
     .get(`note:start:${threadId}`);
+  const said = String(first?.["payload_json"] ?? "");
+  // The message names the note by its file address, which percent-encodes a hand-named file.
+  const inAddress = NodeUrl.pathToFileURL(`/${key}.md`).pathname.split("/").at(-1)!;
   return {
     title: String(thread["title"]),
-    startedForNote: first !== undefined && String(first["payload_json"]).includes(key),
+    startedForNote: said.includes(key) || said.includes(inAddress),
   };
 }
 
@@ -111,7 +115,7 @@ function judge(note: Note, chat: Chat | null): Pick<Entry, "how" | "decision" | 
     ? {
         how,
         decision: "reopen",
-        why: "the chat only had it attached, and settling that chat closed it",
+        why: "attached to the chat, not started for it, then closed by settling; the chat may still have done it",
       }
     : leave("its history does not read as a pick-up followed by this close");
 }

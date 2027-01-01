@@ -42,6 +42,11 @@ it.layer(NodeServices.layer)("reopen-attached-notes", (it) => {
         return key;
       });
 
+      const generated = yield* closedBy("Started from a hand-named file", "named");
+      yield* fs.rename(
+        path.join(notesDirectory, `${generated}.md`),
+        path.join(notesDirectory, "My note.md"),
+      );
       const attached = yield* closedBy("Only attached", "talk");
       const started = yield* closedBy("Started", "work");
       const merged = yield* closedBy("Merged", "talk", "https://example.test/acme/app/pull/1");
@@ -58,9 +63,10 @@ it.layer(NodeServices.layer)("reopen-attached-notes", (it) => {
       database.exec(`
         CREATE TABLE orchestration_v2_projection_threads (thread_id TEXT PRIMARY KEY, title TEXT);
         CREATE TABLE orchestration_v2_projection_messages (message_id TEXT PRIMARY KEY, payload_json TEXT);
-        INSERT INTO orchestration_v2_projection_threads VALUES ('talk', 'A talk'), ('work', 'Work');
+        INSERT INTO orchestration_v2_projection_threads VALUES ('talk', 'A talk'), ('work', 'Work'), ('named', 'Named');
         INSERT INTO orchestration_v2_projection_messages
-          VALUES ('note:start:work', 'Link: file:///notes/${started}.md');
+          VALUES ('note:start:work', 'Link: file:///notes/${started}.md'),
+            ('note:start:named', 'Link: file:///notes/My%20note.md');
       `);
       database.close();
 
@@ -77,6 +83,7 @@ it.layer(NodeServices.layer)("reopen-attached-notes", (it) => {
           [started]: "leave",
           [merged]: "leave",
           [unknown]: "leave",
+          "My note": "leave",
         },
       );
       assert.deepStrictEqual(yield* Effect.forEach(keys, read), original);
