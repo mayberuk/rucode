@@ -1,4 +1,6 @@
 import * as NodeEvents from "node:events";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the watcher must exist before the first read, which Effect's watch stream does not promise.
+import * as NodeFS from "node:fs";
 import * as NodeVM from "node:vm";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Playwright download mocks perform real file operations outside the Effect runtime.
 import * as NodeFSP from "node:fs/promises";
@@ -3715,7 +3717,21 @@ it.live("a desktop tab's first snapshot lists what its page logged and requested
             : route.fulfill({ status: 404 }),
         ),
       );
-      const [port] = (yield* fs.readFileString(`${profile}/DevToolsActivePort`)).split("\n");
+      // Chrome writes this file on its own time, which can be after the launch resolves.
+      const port = yield* Effect.callback<string>((resume) => {
+        const file = `${profile}/DevToolsActivePort`;
+        const watcher = NodeFS.watch(profile);
+        const read = () => {
+          if (!NodeFS.existsSync(file)) return;
+          const [first, rest] = NodeFS.readFileSync(file, "utf8").split("\n");
+          if (rest === undefined) return;
+          watcher.close();
+          resume(Effect.succeed(first!));
+        };
+        watcher.on("change", read);
+        read();
+        return Effect.sync(() => watcher.close());
+      });
       // The desktop loads the page itself, before the server connects to it.
       realDesktopPage = async () => {
         await desktop.pages()[0]!.goto(url, { waitUntil: "networkidle" });
