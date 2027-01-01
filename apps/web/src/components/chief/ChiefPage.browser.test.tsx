@@ -744,9 +744,10 @@ describe("Chief's page", () => {
   });
 
   it("keeps a narrow visit's closed start out of the saved choice", async () => {
-    const saved = () =>
-      JSON.parse(localStorage.getItem(useRightPanelStore.persist.getOptions().name!)!).state
-        .threadPanelVisibilityByThreadKey;
+    const saved = () => {
+      const stored = localStorage.getItem(useRightPanelStore.persist.getOptions().name!);
+      return stored === null ? {} : JSON.parse(stored).state.threadPanelVisibilityByThreadKey;
+    };
     {
       await using _chief = await openChief(DONE, { width: 1100 });
       await expectChiefChat();

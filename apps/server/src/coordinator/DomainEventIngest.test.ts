@@ -24,7 +24,7 @@ import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { readFact } from "@t3tools/shared/coordinator";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, beforeEach, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -397,6 +397,10 @@ const failingLatestSequence = (budget: { latestSequenceReads: number }) =>
   );
 
 const factFault = { failing: false };
+// A test that ends with the fault on must not fail the next one's setup.
+beforeEach(() => {
+  factFault.failing = false;
+});
 const reportFailed = Deferred.makeUnsafe<void>();
 
 const turnEvent = (model: string, input: number, output: number) =>

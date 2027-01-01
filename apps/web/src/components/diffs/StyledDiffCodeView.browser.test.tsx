@@ -15,9 +15,12 @@ vi.mock(import("../../hooks/useTheme"), async (original) => ({
 import { buildFileDiffEntries, getRenderablePatch } from "../../lib/diffRendering";
 import { getDiffHeaderClickAction, getDiffHeaderFileKey } from "./diffHeaderClick";
 import { StyledDiffCodeView } from "./StyledDiffCodeView";
+import { resetDiffWorkerPoolForTests } from "../DiffWorkerPoolProvider";
 
 /** Records each worker pool's initialization so the test can wait for highlighting. */
 function captureWorkerPools() {
+  // The pool outlives its viewers, and only a pool that starts from here on is seen.
+  resetDiffWorkerPoolForTests();
   const pools = new Map<WorkerPoolManager, Promise<void>>();
   const initialize = WorkerPoolManager.prototype.initialize;
   const spy = vi.spyOn(WorkerPoolManager.prototype, "initialize").mockImplementation(function (

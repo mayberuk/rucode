@@ -82,7 +82,8 @@ it("mounts only the timeline rows near the viewport of a huge pull request", asy
       <PullRequestTimelineTab
         scrollerRef={() => {}}
         detail={detail}
-        environmentId={EnvironmentId.make("environment")}
+        // Its own environment: the reveal tests leave a saved position near the bottom.
+        environmentId={EnvironmentId.make("virtual-environment")}
         reference={detail}
         order="oldest"
         onOpenCommit={() => {}}

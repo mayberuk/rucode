@@ -243,6 +243,8 @@ export default mergeConfig(
           : []),
       ],
       sequence: { sequencer: WeightedShardSequencer },
+      // Tests in one `it.layer` block must not share a database or a clock, or their order matters.
+      env: { EFFECT_VITEST_BUILD_PER_TEST: "1" },
       setupFiles: [
         "./src/testUtils/isolatedHome.setup.ts",
         "./src/testUtils/gitConfig.setup.ts",

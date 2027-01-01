@@ -30,7 +30,6 @@ const { environmentCatalog } = await import("../../connection/catalog");
 const { environmentPresentations } = await import("../../state/presentation");
 const { environmentShell } = await import("../../state/shell");
 const { useUiStateStore } = await import("../../uiStateStore");
-const { pluginLiveStateAtomFamily } = await import("../../rpc/pluginCards");
 const { liveMapStateAtom, mapFooterAtom } = await import("./liveMapState");
 
 const LAPTOP = EnvironmentId.make("environment-laptop");
@@ -346,10 +345,6 @@ describe("the live map's state", () => {
     );
     using _environment = install(chat("desk"));
     await using _app = await openApp("/");
-    // Earlier tests in this file left the shared subscription on an unanswered stream.
-    appAtomRegistry.refresh(
-      pluginLiveStateAtomFamily({ environmentId: ENVIRONMENT_ID, input: {} }),
-    );
     // setSystemTime alone fakes only the date, so the app's own timer still fires.
     using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
     const start = Date.parse("2026-12-20T09:00:00.000Z");
