@@ -218,6 +218,10 @@ describe("a waiting row", () => {
   ])("draws a pill in place of the row's own %s label", async (kind, watched) => {
     const thread = makeThreadFixture({ title: "Fix login", ...watched });
     const label = () => screen.container.querySelector("[data-watcher-label]");
+    // A label gains a duration once its start has passed, so the clock stays before the watch.
+    using clock = new DisposableStack();
+    vi.setSystemTime(watchedPullRequest.linkedAt);
+    clock.defer(() => vi.useRealTimers());
     await using screen = await render(<Row thread={thread} />);
     expect(label()!.textContent).toBe(kind);
 
