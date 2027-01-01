@@ -4,6 +4,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { UsageAccountReading } from "@t3tools/contracts/usageLedger";
 import { mergeAccountFleet } from "@t3tools/shared/accountRegistry";
 import * as DateTime from "effect/DateTime";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
@@ -15,8 +16,10 @@ import {
   useAccountFleetWithReadings,
   useAccountSwitchingSettings,
 } from "../../state/accountSwitching";
+import { environmentIdsKey } from "../../state/environmentAtomList";
 import { useEnvironments } from "../../state/environments";
 import { environmentPresentations } from "../../state/presentation";
+import { environmentSessionStatesAtom } from "../../state/session";
 import { refreshUsageRead } from "../../state/usageInsights";
 import { ThreadDetailsSection } from "../chat/ThreadDetailsSection";
 import { ClaudeAI, OpenAI } from "../Icons";
@@ -66,6 +69,17 @@ export function UsageLimits({
   const m = useMessages();
   const { load, usage, environmentIds } = useAccountFleetWithReadings();
   const { environments } = useEnvironments();
+  // No usage is asked for until a host says this session may read it, so nothing is pending yet.
+  const awaitingScope = useAtomValue(
+    environmentSessionStatesAtom(
+      environmentIdsKey(
+        environments
+          .filter(({ entry, connection }) => entry.enabled && connection.phase === "connected")
+          .map(({ environmentId }) => environmentId),
+      ),
+    ),
+    (states) => states.some(AsyncResult.isInitial),
+  );
   const settings = useAccountSwitchingSettings();
   const { knownBook } = useAtomValue(accountPools.fleetAtom);
   const workspaces = usePrimarySettings((shared) => shared.sidebarProfiles);
@@ -152,7 +166,7 @@ export function UsageLimits({
   const loading =
     lastRead.at === null &&
     usage.value === null &&
-    usage.pending &&
+    (usage.pending || awaitingScope) &&
     usage.failedEnvironments.length === 0;
 
   const left = (percent: number) => gt`${{ percent }}% left`;
