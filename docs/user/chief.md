@@ -56,7 +56,7 @@ Each time Chief wakes, it checks every initiative.
 - **Is someone on it?** Chief gets the coordinator to start approved work that's ready.
 - **What is it waiting for?** Chief answers what it can and keeps other work moving.
 - **Is it going in circles or costing too much?** Chief asks the coordinator to change course and fix what keeps going wrong.
-- **Is it good enough to show?** Chief sends unfinished work back. Anything marked **Ready to try** is something you can see or use yourself, with a picture, a plain name and the first step. It also says **Tried on** a version, while that version is still the one installed, or **Not tried** and why. To turn this off, use **Have ready work tried first** in Chief's settings.
+- **Is it good enough to show?** Chief sends unfinished work back. Anything marked **Ready to try** is something you can see or use yourself, with a picture, a plain name and the first step. It also says **Worked for an agent on** a product and version, while that version is still the one installed, or **No agent could try it** and why. To turn this off, use **Have an agent try finished work first** in Chief's settings.
 - **What can start next?** Work that can start now doesn't have to wait for the rest.
 
 Chief makes at most five look-ups per turn and hands longer jobs to a coordinator or a small helper. Chief's own tools, chats, helpers, tool searches and notes don't count. Calls a helper makes don't count either. RuCode stops Chief at that limit. Where it can only stop Chief's use of RuCode's tools, Chief counts its own commands and file reads. Chief keeps just the helper's answer. When planning, small helpers do the reading and the chat keeps only their answers.

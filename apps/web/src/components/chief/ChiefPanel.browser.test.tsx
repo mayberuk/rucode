@@ -124,7 +124,7 @@ describe("ChiefPanel", () => {
     await userEvent.click(row);
 
     await expect.element(row).toHaveAttribute("aria-expanded", "true");
-    await expect.element(page.getByText(/needs your Mac/)).toBeVisible();
+    await expect.element(page.getByText("No agent could try it: needs your Mac")).toBeVisible();
     await expect.element(page.getByText(notes.firstStep, { exact: true })).toBeVisible();
     await expect.element(page.getByText(/long chat/)).not.toBeInTheDocument();
     await userEvent.click(page.getByRole("button", { name: "Open", exact: true }));

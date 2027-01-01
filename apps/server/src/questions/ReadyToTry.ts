@@ -350,7 +350,7 @@ const make = Effect.gen(function* () {
       }
       if (version !== null && version === bareVersion(tried.version)) {
         const isRuCode = tried.product.trim().toLowerCase() === "rucode";
-        marks.set(entry, { version: isRuCode ? version : `${tried.product} ${version}` });
+        marks.set(entry, { version: `${isRuCode ? "RuCode" : tried.product} ${version}` });
       }
     }
     return marks;

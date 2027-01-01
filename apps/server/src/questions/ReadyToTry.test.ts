@@ -506,7 +506,7 @@ it.layer(layerTest)("ReadyToTry", (it) => {
       expect(yield* marks).toEqual([undefined]);
 
       yield* store.report(threadId, tried("rucode", packageJson.version));
-      expect(yield* marks).toEqual([{ version: packageJson.version }]);
+      expect(yield* marks).toEqual([{ version: `RuCode ${packageJson.version}` }]);
       yield* store.report(threadId, tried("rucode", "0.0.0-older"));
       expect(yield* marks).toEqual([undefined]);
       yield* store.report(threadId, tried("the iPhone app", "1.4.0"));

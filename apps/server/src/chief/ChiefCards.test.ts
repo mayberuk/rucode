@@ -838,7 +838,7 @@ it.effect("refuses ready work that does not say who tried it, unless the rule is
       const refused = (input: Parameters<typeof cards.readyToTry>[0]) =>
         Effect.map(Effect.flip(cards.readyToTry(input)), ({ detail }) => detail);
       expect(yield* refused(entry)).toBe(
-        "Have a fresh helper follow the same steps in the installed app, changing nothing of the person's (use a test chat), then send tried, or send tried.notTried saying why it can't.",
+        "Have a fresh helper follow the same steps in the installed app, changing nothing of the person's (use a test chat); send tried if they worked, or tried.notTried saying why it can't.",
       );
       const notTheHelper =
         "tried.threadId must be the helper's chat, not yours or the one that built this.";

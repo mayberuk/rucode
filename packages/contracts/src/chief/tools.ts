@@ -131,7 +131,7 @@ export const ChiefApplyReadyParameters = Schema.Struct({
   tried: Schema.optionalKey(
     ReadyTried.annotate({
       description:
-        "Needed unless the person turned it off: who followed the steps in the installed app (picture the end), or why nobody could (six words).",
+        "Needed unless the person turned it off: who saw the steps work in the installed app (picture the end), or why nobody could (six words).",
     }),
   ),
 });

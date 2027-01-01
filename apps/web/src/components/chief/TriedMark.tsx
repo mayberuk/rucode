@@ -12,11 +12,11 @@ export function TriedMark({ mark }: { readonly mark: ReadyTriedMark | undefined 
     <span className="block text-xs font-normal text-muted-foreground wrap-anywhere">
       {"version" in mark ? (
         <T>
-          Tried on <Var>{mark.version}</Var>
+          Worked for an agent on <Var>{mark.version}</Var>
         </T>
       ) : (
         <T>
-          Not tried:{" "}
+          No agent could try it:{" "}
           <Var>
             <bdi>{mark.notTried}</bdi>
           </Var>

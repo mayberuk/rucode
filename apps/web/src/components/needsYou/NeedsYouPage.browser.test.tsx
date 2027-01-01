@@ -1047,7 +1047,7 @@ describe("with Chief on", () => {
 
   it("takes the marks off an open list when the switch is turned off", async () => {
     // An entry from a linked computer keeps its mark, since that server has no Chief to ask.
-    const snapshots = Effect.runSync(Queue.unbounded<boolean>());
+    let turnSwitch = (_triedFirst: boolean) => {};
     const snapshot = (triedFirst: boolean) => ({
       chiefThreadId: CHIEF,
       profile: {
@@ -1066,21 +1066,26 @@ describe("with Chief on", () => {
     });
     const switching = async () => {
       const answer = answerRpc(WS_METHODS.chiefSubscribe, () =>
-        Stream.concat(Stream.make(true), Stream.fromQueue(snapshots)).pipe(Stream.map(snapshot)),
+        Stream.callback<boolean>((queue) =>
+          Effect.sync(() => {
+            turnSwitch = (triedFirst) => void Queue.offerUnsafe(queue, triedFirst);
+            turnSwitch(true);
+          }),
+        ).pipe(Stream.map(snapshot)),
       );
       return { [Symbol.asyncDispose]: async () => answer[Symbol.dispose]() };
     };
     await using _app = await openPage(
       inbox({
         chiefThreadId: CHIEF,
-        ready: [ready("thread-work", { triedMark: { version: "0.1.208" } })],
+        ready: [ready("thread-work", { triedMark: { version: "RuCode 0.1.208" } })],
       }),
       { beforeOpen: switching, path: READY_PATH },
     );
-    await expect.element(text("Tried on 0.1.208")).toBeVisible();
+    await expect.element(text("Worked for an agent on RuCode 0.1.208")).toBeVisible();
 
-    await act(() => Effect.runPromise(Queue.offer(snapshots, false)));
-    await expect.element(text("Tried on 0.1.208")).not.toBeInTheDocument();
+    await act(async () => turnSwitch(false));
+    await expect.element(text("Worked for an agent on RuCode 0.1.208")).not.toBeInTheDocument();
   });
 
   it("still shows the finished work", async () => {

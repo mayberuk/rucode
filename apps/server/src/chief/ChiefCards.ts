@@ -692,7 +692,7 @@ const make = Effect.gen(function* () {
     const refused = (detail: string) => new ChiefError({ reason: "ready-failed", detail });
     if (tried === undefined) {
       return yield* refused(
-        "Have a fresh helper follow the same steps in the installed app, changing nothing of the person's (use a test chat), then send tried, or send tried.notTried saying why it can't.",
+        "Have a fresh helper follow the same steps in the installed app, changing nothing of the person's (use a test chat); send tried if they worked, or tried.notTried saying why it can't.",
       );
     }
     if (tried.threadId === threadId || tried.threadId === here.thread.id) {
