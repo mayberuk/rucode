@@ -107,7 +107,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha="$(git rev-parse HEAD)"
-          if git ls-remote --heads origin | grep -q "^$sha"; then
+          if git ls-remote --heads origin | grep "^$sha" >/dev/null; then
             exit 0
           fi
           status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq .status || true)"
@@ -276,7 +276,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           sha="$(git rev-parse HEAD)"
-          if git ls-remote --heads origin | grep -q "^$sha"; then
+          if git ls-remote --heads origin | grep "^$sha" >/dev/null; then
             exit 0
           fi
           status="$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq .status || true)"

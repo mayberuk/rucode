@@ -76,6 +76,7 @@ import * as DeviceService from "../device/DeviceService.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
+import * as LargeToolAnswers from "../observability/LargeToolAnswers.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -1907,11 +1908,12 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
   const checkTool = yield* makeToolCheck;
   const chiefHandoff = yield* makeChiefHandoff;
   const chiefNotes = yield* makeChiefNotes;
+  const largeToolAnswers = yield* LargeToolAnswers.LargeToolAnswers;
   const tracingServer = McpServer.McpServer.of({
     ...server,
     addTool: Effect.fn("McpServer.addTool", { attributes: routineSpan })(function (options) {
       const name = options.tool.name;
-      const handle = chatHandoffTools.has(name)
+      const run = chatHandoffTools.has(name)
         ? (payload: unknown) =>
             Effect.gen(function* () {
               const taken = yield* chiefNotes(name, payload);
@@ -1921,6 +1923,17 @@ const withToolSpans = Effect.fn("McpHttpServer.withToolSpans")(function* <A, E, 
               return yield* record === undefined ? result : Effect.tap(result, record);
             })
         : options.handle;
+      const handle = (payload: unknown) =>
+        run(payload).pipe(
+          Effect.tap((result) => {
+            if (isInputRequired(result)) return Effect.void;
+            const characters = result.content.reduce(
+              (total, part) => total + (part.type === "text" ? part.text.length : 0),
+              0,
+            );
+            return largeToolAnswers.record(name, characters);
+          }),
+        );
       return server.addTool({
         ...options,
         // Never the current span: Toolkit.handle annotates that one with the raw arguments.
@@ -2644,6 +2657,6 @@ export const layerMilestoneEvents = Layer.effectDiscard(
 
 export const layer = layerMcpTransport(
   Layer.mergeAll(layerTools, layerToolSearch, layerMilestoneEvents).pipe(
-    Layer.provide(ToolFailures.layer),
+    Layer.provide(Layer.merge(ToolFailures.layer, LargeToolAnswers.layer)),
   ),
 );
