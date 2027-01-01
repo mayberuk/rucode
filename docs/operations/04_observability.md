@@ -80,7 +80,7 @@ tokens, secrets and thread content. Never share publicly. Delete it when finishe
 ## What Chief would not have to ask
 
 Set `state` to the server's state folder above. The database is `statev2.sqlite` in that folder.
-Use `-readonly` for both queries.
+Use `-readonly` for both queries. Use the counts in this order.
 
 Count the questions from the seven-day trial of #246 by what answering sets off. The cutoff
 uses the same `T`-separated timestamp format as `created_at`.
@@ -91,6 +91,11 @@ SELECT coalesce(json_extract(body_json,'$.touches'),'not marked') AS touches, co
 FROM coordinator_records WHERE kind='chief-card' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days') GROUP BY 1;
 SQL
 ```
+
+From the first query, add up `answered` for questions whose `touches` is empty, only `money`, or
+only `new-work`. If the seven-day trial has fewer than five, stop here and remove the standing
+permission lookup. Never count `message` or `looks`. The standing list allows no posts in the
+person's name and covers no changes to looks.
 
 Count the questions that name an action, grouped by kind of action.
 
@@ -103,6 +108,11 @@ FROM coordinator_records WHERE kind='chief-card' AND json_extract(body_json,'$.g
 SQL
 ```
 
-Compare `agreed` with `answered` for each kind of action. Agreement means the person chose the
-option that would let the standing permission apply. Chief still asks every question. Irreversible
-actions and actions whose permission could not be read count as disallowed.
+From the second query, a kind qualifies when `answered` is at least five and `agreed` equals
+`answered`. One different answer keeps that kind off. Agreement means the person chose the option
+that would let the standing permission apply. Irreversible actions and actions whose permission
+could not be read count as disallowed.
+
+Chief still asks every question today. A small follow-up would let Chief go ahead on its own for
+a kind that qualifies. The second query starts counting with this release, so the earliest decision
+is about a week after installation.
