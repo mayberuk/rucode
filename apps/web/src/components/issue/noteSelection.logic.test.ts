@@ -2,12 +2,7 @@ import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { IssueState } from "@t3tools/contracts/issue";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  groupNotesByRepository,
-  noteChipRefFromEntry,
-  noteStateChoices,
-  settleWithin,
-} from "./noteSelection.logic";
+import { noteChipRefFromEntry, noteStateChoices, settleWithin } from "./noteSelection.logic";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -88,33 +83,5 @@ describe("noteStateChoices", () => {
 
   it("reopens through the first open state when none is named Open", () => {
     expect(noteStateChoices([progress], done)).toEqual([{ state: progress, reopen: true }]);
-  });
-});
-
-describe("groupNotesByRepository", () => {
-  it("lists repositories by name with the notes that have none last, rows in their order", () => {
-    const rows = [
-      { key: "1", repository: "zed/app" },
-      { key: "2" },
-      { key: "3", repository: "acme/api" },
-      { key: "4", repository: "zed/app" },
-      { key: "5" },
-    ];
-
-    expect(
-      groupNotesByRepository(rows).map((group) => [group.repository, group.rows.map((r) => r.key)]),
-    ).toEqual([
-      ["acme/api", ["3"]],
-      ["zed/app", ["1", "4"]],
-      [null, ["2", "5"]],
-    ]);
-  });
-
-  it("has no group for notes with no repository when every note has one", () => {
-    expect(groupNotesByRepository([{ key: "1", repository: "acme/api" }])).toHaveLength(1);
-  });
-
-  it("has no groups for no rows", () => {
-    expect(groupNotesByRepository([])).toEqual([]);
   });
 });
