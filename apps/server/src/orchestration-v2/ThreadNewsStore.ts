@@ -141,6 +141,8 @@ export function relevance(item: ThreadNewsItem, links: readonly ThreadPullReques
       return watch.quietChecks?.told && watch.quietRound === d.round ? "current" : "stale";
     case "no-checks":
       return watch.checksPending || watch.passed || watch.failedChecks.length ? "stale" : "current";
+    case "checks-unread":
+      return watch.checksUnreadSince === null ? "current" : "stale";
     default:
       return "current";
   }

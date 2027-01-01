@@ -47,12 +47,6 @@ const RawPipelineSchema = Schema.Struct({
   source: Schema.optional(Schema.NullOr(Schema.String)),
 });
 
-const RawTriggerJobSchema = Schema.Struct({
-  name: Schema.String,
-  allow_failure: Schema.optional(Schema.NullOr(Schema.Boolean)),
-  downstream_pipeline: Schema.optional(Schema.NullOr(RawPipelineSchema)),
-});
-
 const RawDiffRefs = Schema.Struct({
   base_sha: Schema.String,
   head_sha: Schema.String,
@@ -248,6 +242,7 @@ export interface GitLabMergeRequestDetail extends GitLabMergeRequestListItem {
   readonly closedAt: string | null;
   readonly reviewers: ReadonlyArray<PullRequestActor>;
   readonly checks: ReadonlyArray<ProviderCheck>;
+  readonly checksReadState?: "no-run" | "unread" | "listed";
   readonly viewerCanMerge: boolean;
   /** GitLab is still working out whether this conflicts, so a later read can answer it. */
   readonly mergeabilityPending?: boolean;
@@ -545,7 +540,8 @@ function toJobCheck(
     readonly link: CheckLink;
   },
 ): ProviderCheck {
-  // A trigger job reads as its downstream pipeline, as `decodeTriggerJobChecksJson` explains.
+  // Without `strategy: depend` a trigger job succeeds once its downstream pipeline starts, so
+  // it reads as that pipeline's status.
   const downstream = job.downstreamPipeline;
   const rawStatus = downstream ? downstream.status : job.status;
   const status = toPipelineStatus(rawStatus);
@@ -606,12 +602,7 @@ function toTriggerJobChecks(
   return explained ? jobs : [trigger, ...jobs];
 }
 
-/**
- * The head pipeline as one check per job, named after its stage, with a child pipeline's jobs in
- * place of the trigger job that started it. A stage whose jobs GitLab did not list whole stays one
- * check with GitLab's stage status. Null where there are no stages to show, or GitLab returned only
- * some of them, so the caller keeps the single pipeline check.
- */
+/** Empty when GitLab has no pipeline for the head commit yet; null when the stages cannot be read. */
 export function decodePipelineStageChecksJson(
   raw: string,
   origin: string,
@@ -629,6 +620,8 @@ export function decodePipelineStageChecksJson(
   ) {
     return Result.succeed(null);
   }
+  if (pipeline === null) return Result.succeed([]);
+  if (pipeline === undefined) return Result.succeed(null);
   // GitLab job pages are relative (`/group/project/-/jobs/1`). External commit statuses
   // put the other system's URL on detailedStatus.detailsPath as an absolute http(s) link.
   const link = (path: string | null) => {
@@ -759,7 +752,6 @@ function toDetail(raw: typeof RawMergeRequestSchema.Type): GitLabMergeRequestDet
 const decodeUnknownList = decodeJsonResult(Schema.Array(Schema.Unknown));
 const decodeMergeRequestEntry = Schema.decodeUnknownExit(RawMergeRequestSchema);
 const decodeMergeRequest = decodeJsonResult(RawMergeRequestSchema);
-const decodeTriggerJobEntry = Schema.decodeUnknownExit(RawTriggerJobSchema);
 const decodeNoteEntry = Schema.decodeUnknownExit(RawNoteSchema);
 const decodeUserEntry = Schema.decodeUnknownExit(RawUserSchema);
 const decodeCommitEntry = Schema.decodeUnknownExit(RawCommitSchema);
@@ -849,41 +841,6 @@ export function decodeMergeBlockerJson(raw: string): Result.Result<string | null
     (mergeRequest) =>
       MERGE_BLOCKERS.get(mergeRequest.detailed_merge_status?.trim().toLowerCase() ?? "") ?? null,
   );
-}
-
-export interface GitLabTriggerJobChecks {
-  readonly checks: ReadonlyArray<PullRequestCheck>;
-  readonly rawCount: number;
-}
-
-/**
- * Without `strategy: depend` a trigger job succeeds as soon as it starts its downstream
- * pipeline, so the head pipeline stays green when that pipeline fails. Each row carries the
- * downstream pipeline's own status instead of the trigger job's.
- */
-export function decodeTriggerJobChecksJson(
-  raw: string,
-): Result.Result<GitLabTriggerJobChecks, DecodeFailure> {
-  const decoded = decodeUnknownList(raw);
-  if (!Result.isSuccess(decoded)) {
-    return Result.fail(decoded.failure);
-  }
-  const checks: PullRequestCheck[] = [];
-  for (const entry of decoded.success) {
-    const job = decodeTriggerJobEntry(entry);
-    if (Exit.isFailure(job)) continue;
-    const name = trimmed(job.value.name);
-    const downstream = job.value.downstream_pipeline;
-    if (name === null || !downstream) continue;
-    const status = toPipelineStatus(downstream.status);
-    checks.push({
-      name,
-      status: withAllowedFailure(status, job.value.allow_failure),
-      description: "Downstream pipeline",
-      url: trimmed(downstream.web_url),
-    });
-  }
-  return Result.succeed({ checks, rawCount: decoded.success.length });
 }
 
 export function decodeViewerJson(raw: string): Result.Result<string | null, DecodeFailure> {

@@ -72,7 +72,7 @@ export type PullRequestAddress =
 export const PullRequestStanding = Schema.Struct({
   state: Schema.Literals(["open", "closed", "merged"]),
   /** `none` when the host lists no checks for it. */
-  checks: Schema.Literals(["passing", "failing", "pending", "none"]),
+  checks: Schema.Literals(["passing", "failing", "pending", "none", "unread"]),
   mergeability: Schema.Literals(["mergeable", "conflicting", "unknown"]),
   url: Schema.String,
 });
@@ -97,7 +97,7 @@ const NO_CHECKS_AFTER_MS = 2 * 60_000;
 
 /** Required checks decide when the host marks any as required; otherwise all of them do. */
 export const standingOf = (
-  detail: Pick<PullRequestDetail, "state" | "checks" | "mergeability" | "url">,
+  detail: Pick<PullRequestDetail, "state" | "checks" | "checksReadState" | "mergeability" | "url">,
 ): PullRequestStanding => {
   const listed = detail.checks.filter((check) => check.placeholder !== true);
   const counted = listed.some((check) => check.required === true)
@@ -114,7 +114,16 @@ export const standingOf = (
   return {
     state: detail.state,
     // Pending first: the wait is for none of them still running, even once one has failed.
-    checks: counted.length === 0 ? "none" : pending ? "pending" : failing ? "failing" : "passing",
+    checks:
+      detail.checksReadState === "unread"
+        ? "unread"
+        : counted.length === 0
+          ? "none"
+          : pending
+            ? "pending"
+            : failing
+              ? "failing"
+              : "passing",
     mergeability: detail.mergeability,
     url: detail.url,
   };
@@ -129,6 +138,7 @@ export const isSettled = (
   if (standing.state !== "open") return true;
   if (until !== "checks") return false;
   if (standing.checks === "none") return withoutChecksMs >= NO_CHECKS_AFTER_MS;
+  if (standing.checks === "unread") return withoutChecksMs >= 15 * 60_000;
   return standing.checks !== "pending";
 };
 

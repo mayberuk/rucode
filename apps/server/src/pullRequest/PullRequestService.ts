@@ -21,6 +21,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import {
+  checksStateFromRead,
   PullRequestOperationError,
   PullRequestUnavailableError,
   resolvePullRequestAuthorFilter,
@@ -2562,6 +2563,9 @@ const make = Effect.gen(function* () {
             reviewers: changeRequest.reviewers,
             labels: changeRequest.labels,
             checks: changeRequest.checks.map(({ nativeId: _, ...check }) => check),
+            ...(changeRequest.checksReadState === undefined
+              ? {}
+              : { checksReadState: changeRequest.checksReadState }),
             mergeCapabilities: changeRequest.mergeCapabilities,
             viewerPermissions: changeRequest.viewerPermissions,
             ...(viewer === null || viewer.trim().length === 0 ? {} : { viewer }),
@@ -4230,8 +4234,10 @@ const make = Effect.gen(function* () {
     detail: PullRequestDetail,
     previous: PullRequestSummary | undefined,
   ): PullRequestSummary => ({
-    // Detail does not carry review/check summaries. Keep the last summary observation.
     ...previous,
+    ...(detail.checksReadState === undefined
+      ? {}
+      : { checksState: checksStateFromRead(detail.checksReadState, detail.checks) }),
     provider: detail.provider,
     projectId: detail.projectId,
     repository: detail.repository,

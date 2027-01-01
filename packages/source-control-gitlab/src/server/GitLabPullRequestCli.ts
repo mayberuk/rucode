@@ -18,7 +18,6 @@ import {
   type PullRequestActor,
   type PullRequestReferenceCandidate,
   type PullRequestReferenceSigil,
-  type PullRequestCheck,
   type PullRequestComment,
   type PullRequestCommit,
   type PullRequestInvolvement,
@@ -77,7 +76,6 @@ import {
   decodeRepositoryBlobsJson,
   decodeListStatesJson,
   decodeSourceBranchJson,
-  decodeTriggerJobChecksJson,
   decodeViewerJson,
   gitLabAwardName,
   MAINTAINER_EDITS_PERMISSION_GRAPHQL_QUERY,
@@ -1718,34 +1716,6 @@ export const make = Effect.gen(function* () {
     return detail;
   });
 
-  // Best-effort: an unanswered trigger job read, or a full page that may have left out the one
-  // whose pipeline failed, adds no rows and leaves the detail as it was.
-  const triggerJobChecks = (input: {
-    readonly cwd: string;
-    readonly host?: string | undefined;
-    readonly pipeline: { readonly id: number; readonly projectId: number };
-  }): Effect.Effect<ReadonlyArray<PullRequestCheck>, GitLabPullRequestCliError> =>
-    orWhenUnanswered(
-      api({
-        cwd: input.cwd,
-        host: input.host,
-        // `bridges` rather than `trigger_jobs`: GitLab 19.2 deprecates it but still serves it, and
-        // older self-managed installs know no other name.
-        path: `projects/${input.pipeline.projectId}/pipelines/${input.pipeline.id}/bridges?${query([
-          ["per_page", String(MAX_PAGE_SIZE)],
-        ])}`,
-      }).pipe(
-        Effect.map((result) => {
-          const decoded = decodeTriggerJobChecksJson(result.stdout.trim());
-          return Result.isSuccess(decoded) && decoded.success.rawCount < MAX_PAGE_SIZE
-            ? decoded.success.checks
-            : [];
-        }),
-      ),
-      [],
-    );
-
-  // Best-effort: an unanswered stage read keeps the merge request's single pipeline check.
   const pipelineStageChecks = (input: {
     readonly cwd: string;
     readonly host?: string | undefined;
@@ -2503,17 +2473,27 @@ export const make = Effect.gen(function* () {
                 ),
               };
         if (input.downstreamChecks === false || detail.headPipeline === undefined) return detail;
-        // The stages already carry each trigger job's downstream pipeline.
         const stages = yield* pipelineStageChecks({ ...input, url: detail.url });
-        if (stages !== null) return { ...detail, checks: stages };
-        const downstream = yield* triggerJobChecks({
-          cwd: input.cwd,
-          host: input.host,
-          pipeline: detail.headPipeline,
-        });
-        return downstream.length === 0
-          ? detail
-          : { ...detail, checks: [...detail.checks, ...downstream] };
+        if (stages === null) {
+          return {
+            ...detail,
+            checksReadState: "unread" as const,
+            checks: [
+              {
+                name: "Pipeline",
+                status: "pending" as const,
+                description: null,
+                url: null,
+                placeholder: true,
+              },
+            ],
+          };
+        }
+        return {
+          ...detail,
+          checks: stages,
+          checksReadState: stages.length === 0 ? ("no-run" as const) : ("listed" as const),
+        };
       },
     ),
 

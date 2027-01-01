@@ -192,6 +192,34 @@ describe("decodePipelineStageChecksJson", () => {
     });
   }
 
+  it("distinguishes a missing pipeline from an unread pipeline", () => {
+    expect(
+      expectSuccess(decodePipelineStageChecksJson(stagesJson(null), "https://gitlab.example.com")),
+    ).toEqual([]);
+    expect(
+      expectSuccess(decodePipelineStageChecksJson(stagesJson([]), "https://gitlab.example.com")),
+    ).toBeNull();
+    expect(
+      expectSuccess(
+        decodePipelineStageChecksJson(stagesJson([], true), "https://gitlab.example.com"),
+      ),
+    ).toBeNull();
+    expect(
+      expectSuccess(
+        decodePipelineStageChecksJson(
+          JSON.stringify({
+            errors: [{ message: "unavailable" }],
+            data: { project: { mergeRequest: { headPipeline: null } } },
+          }),
+          "https://gitlab.example.com",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      expectSuccess(decodePipelineStageChecksJson("{}", "https://gitlab.example.com")),
+    ).toBeNull();
+  });
+
   it("shows every job under its stage", () => {
     const checks = expectSuccess(
       decodePipelineStageChecksJson(

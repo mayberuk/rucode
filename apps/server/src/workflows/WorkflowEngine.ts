@@ -717,16 +717,22 @@ const make = Effect.fn("WorkflowEngine.make")(function* (
         Effect.flatMap(
           Effect.fnUntraced(function* (detail) {
             const standing = standingOf(detail);
-            // How long the host has listed no checks, not how long the wait is open: a push can
-            // clear the list for a moment in the middle of a long wait.
-            if (standing.checks !== "none") noChecksSince.delete(id);
-            else if (!noChecksSince.has(id)) noChecksSince.set(id, now);
-            const without = now - (noChecksSince.get(id) ?? now);
+            const unreadId = `${id}:unread`;
+            const waitingId = standing.checks === "unread" ? unreadId : id;
+            if (standing.checks !== "none" && standing.checks !== "unread") {
+              noChecksSince.delete(id);
+              noChecksSince.delete(unreadId);
+            } else {
+              noChecksSince.delete(standing.checks === "unread" ? id : unreadId);
+              if (!noChecksSince.has(waitingId)) noChecksSince.set(waitingId, now);
+            }
+            const without = now - (noChecksSince.get(waitingId) ?? now);
             if (!isSettled(watch.until, standing, without)) return;
             const woke = { expired: false, value: standing };
             if (!(yield* store.waitSignalled(wait.run_id, wait.name, woke))) return;
             lookedAt.delete(id);
             noChecksSince.delete(id);
+            noChecksSince.delete(unreadId);
             yield* wake(wait, woke);
           }),
         ),
