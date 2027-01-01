@@ -29,6 +29,11 @@ const checkpointWorkerOverrides = vi.hoisted(() => ({
   maxAgeMs: undefined as number | undefined,
 }));
 
+// Files share a module graph, so the client may already hold the real worker_threads.
+vi.hoisted(() => {
+  vi.resetModules();
+});
+
 vi.mock("node:worker_threads", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeWorkerThreads>();
   class RecordedWorker extends actual.Worker {
