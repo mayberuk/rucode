@@ -44,6 +44,25 @@ test(
     await app.screenshot("after-reload");
 
     await expect(composer).not.toContainText(NOTE);
+
+    await composer.tap();
+    await browser.keyboard.press("Alt+Shift+N");
+    await screen.getByRole("option").waitFor();
+    await browser.keyboard.press("Enter");
+    await expect(composer).toContainText(NOTE);
+    await screen.getByRole("button", "Submit message").tap();
+    await expect
+      .poll(() =>
+        browser.evaluate(
+          (note) =>
+            [...document.querySelectorAll('[data-message-role="user"]')].some((message) =>
+              message.textContent?.includes(note),
+            ) === true,
+          NOTE,
+        ),
+      )
+      .toBe(true);
+    await app.screenshot("note-only-sent");
   },
 );
 

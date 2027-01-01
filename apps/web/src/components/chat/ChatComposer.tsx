@@ -1656,7 +1656,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       composerReviewComments.length +
       composerThreadContexts.length +
       composerEnvironmentContexts.length +
-      composerSlackContexts.length,
+      composerSlackContexts.length +
+      composerNoteContexts.length,
   });
   const composerTriggerKind = composerTrigger?.kind ?? null;
   const slashCommandAtPromptStart =
