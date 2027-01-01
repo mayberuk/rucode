@@ -428,12 +428,17 @@ export function useComposerContextImport(input: {
     for (const candidate of orderedRecords) {
       const linked = decodeNoteLinkRecord(candidate);
       if (linked) {
-        // A link to a note this client cannot open stays a link.
+        // A link stays a link when this client cannot open the note, or in an answer to an agent's
+        // question, which carries no notes to the agent.
         const note = noteChip(
           { environmentId: linked.environmentId, row: { ...linked, repository: null } },
           readProjects().filter((project) => project.archivedAt == null),
         );
-        if (note && readPreparedConnection(note.environmentId)) {
+        if (
+          note &&
+          questionAttachmentTarget === null &&
+          readPreparedConnection(note.environmentId)
+        ) {
           addComposerDraftNoteContexts(attachmentDraftTarget, [note], { appendReference: false });
           rewritten.set(candidate.contextId, noteContextId(note));
         }

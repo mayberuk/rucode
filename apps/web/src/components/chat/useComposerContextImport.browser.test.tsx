@@ -31,6 +31,7 @@ import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { responseContextRecord } from "../../lib/composerContextRecords";
 import { rememberCopiedComposerAttachments } from "../../lib/copiedComposerAttachments";
+import { noteContextId, noteLinkRecord } from "../../lib/noteContext";
 import {
   questionAttachmentDraftId,
   countQuestionAttachments,
@@ -49,6 +50,10 @@ vi.mock("~/state/use-atom-query-runner", async (importOriginal) => ({
 vi.mock("../../state/use-atom-command", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../state/use-atom-command")>()),
   useAtomCommand: () => () => {},
+}));
+vi.mock("~/state/entities", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/entities")>()),
+  readProjects: () => [{ environmentId: "clipboard-target", id: "project", archivedAt: null }],
 }));
 vi.mock("~/state/session", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/state/session")>()),
@@ -415,6 +420,50 @@ it.each([
       slackContexts: [slack],
     });
   }
+});
+
+it.each([
+  { into: "a message", question: false },
+  { into: "an answer to a question", question: true },
+])("makes a pasted note link a chip only where notes are sent: $into", async ({ question }) => {
+  const target = DraftId.make(`note-link-${question}`);
+  const store = useComposerDraftStore.getState();
+  using _draft = { [Symbol.dispose]: () => store.clearComposerContent(target) };
+  const environmentId = EnvironmentId.make("clipboard-target");
+  const key = "2026-12-29-kj0sm2j9";
+  const record = noteLinkRecord({ environmentId, key }, "Fix the crash");
+  let importer!: Importer;
+  await using _screen = await render(
+    <Harness
+      input={{
+        environmentId,
+        linkedEnvironments: new Map(),
+        activeThread: undefined,
+        activeThreadId: null,
+        composerDraftTarget: target,
+        attachmentDraftTarget: target,
+        attachmentTargetKey: target,
+        questionAttachmentTarget: question ? target : null,
+        pendingUserInputs: [],
+        composerContextRecords: new Map(),
+        composerImages: [],
+        pendingThreadImportsRef: { current: new Map() },
+        addComposerFilesToDraft: () => ({ committedIds: [] }),
+      }}
+      ready={(value) => {
+        importer = value;
+      }}
+    />,
+  );
+
+  let mapped!: ReadonlyMap<string, string>;
+  await act(() => {
+    mapped = importer.importContextRecords([record], null, target);
+  });
+
+  const chip = noteContextId({ environmentId, host: "notes", scope: "notes", key });
+  expect([...mapped]).toEqual(question ? [] : [[record.contextId, chip]]);
+  expect(store.getComposerDraft(target)?.noteContexts ?? []).toHaveLength(question ? 0 : 1);
 });
 
 it.each([
