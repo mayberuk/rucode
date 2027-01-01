@@ -13,7 +13,7 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { assert, describe, it } from "@effect/vitest";
+import { assert, beforeEach, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Context from "effect/Context";
@@ -554,13 +554,16 @@ describe("holding wakes while the person is chatting with the coordinator", () =
       ),
     ),
   );
+  beforeEach(() => {
+    spokeAt = null;
+    snoozedUntil = null;
+  });
   const speakAt = (seconds: number) => {
     spokeAt = START + seconds * 1000;
   };
 
   it.effect("the person's message takes the queue along; what comes later waits for quiet", () =>
     Effect.gen(function* () {
-      spokeAt = null;
       const { scheduler, rig } = yield* begin;
       yield* scheduler.enqueue(deadline, false);
       yield* TestClock.adjust("36 minutes");
@@ -588,8 +591,6 @@ describe("holding wakes while the person is chatting with the coordinator", () =
 
   it.effect("an idle alert waiting in the batch is dropped once its chat is snoozed", () =>
     Effect.gen(function* () {
-      spokeAt = null;
-      snoozedUntil = null;
       const { scheduler, rig } = yield* begin;
       yield* scheduler.enqueue(deadline, false);
       yield* scheduler.enqueue(idle, false);
@@ -609,8 +610,6 @@ describe("holding wakes while the person is chatting with the coordinator", () =
 
   it.effect("a restart after a failed delivery does not bring a dropped idle alert back", () =>
     Effect.gen(function* () {
-      spokeAt = null;
-      snoozedUntil = null;
       const { scheduler, rig } = yield* begin;
       yield* scheduler.enqueue(deadline, false);
       yield* scheduler.enqueue(idle, false);
@@ -642,7 +641,6 @@ describe("holding wakes while the person is chatting with the coordinator", () =
 
   it.effect("the person's message takes an urgent item along without the 5 s wait", () =>
     Effect.gen(function* () {
-      spokeAt = null;
       const { scheduler, rig } = yield* begin;
       yield* scheduler.enqueue(failed, true);
       yield* TestClock.adjust("2 seconds");
