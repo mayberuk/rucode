@@ -32,6 +32,8 @@ export function NoteSelectionBar(props: {
   const { tab, notes } = props;
   const count = notes.length;
   const small = useMediaQuery("max-sm");
+  // A size down on a phone, so four buttons still share one row.
+  const size = small ? "xs" : "sm";
   const { permissions, run } = useBulkNotes(notes);
   const projects = useProjects();
   const { defaultProjectRef, handleNewThread } = useHandleNewThread();
@@ -120,7 +122,7 @@ export function NoteSelectionBar(props: {
       </span>
       <Button
         ref={copyButton}
-        size={small ? "icon-sm" : "sm"}
+        size={small ? "icon-xs" : "sm"}
         variant="secondary"
         aria-label={small ? (isCopied ? gt`Copied` : gt`Copy`) : undefined}
         aria-keyshortcuts="Control+C Meta+C"
@@ -131,7 +133,7 @@ export function NoteSelectionBar(props: {
         {small ? null : isCopied ? gt`Copied` : gt`Copy`}
       </Button>
       <Button
-        size="sm"
+        size={size}
         variant="secondary"
         disabled={disabled || !permissions.status}
         onClick={() => change(tab === "closed" ? "reopen" : "close")}
@@ -140,7 +142,7 @@ export function NoteSelectionBar(props: {
       </Button>
       {tab !== "closed" && (
         <Button
-          size="sm"
+          size={size}
           variant="secondary"
           disabled={disabled || !permissions.move}
           onClick={() => change(tab === "someday" ? "open" : "someday")}
@@ -154,7 +156,11 @@ export function NoteSelectionBar(props: {
               : gt`Move to Someday`}
         </Button>
       )}
-      <Button size="sm" disabled={disabled} onClick={() => void start()}>{gt`Start a chat`}</Button>
+      <Button
+        size={size}
+        disabled={disabled}
+        onClick={() => void start()}
+      >{gt`Start a chat`}</Button>
     </div>
   );
 }
