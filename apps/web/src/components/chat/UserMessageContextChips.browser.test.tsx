@@ -5,6 +5,7 @@ import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { IssueTrackerKind, type ThreadIssueLink } from "@t3tools/contracts/issue";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { formatNoteLink } from "@t3tools/shared/noteLinks";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { ComponentProps, ReactNode } from "react";
@@ -269,7 +270,7 @@ it("renders the snapshot title with the icon inheriting the chip's message ink i
 
   expect(chip).toHaveTextContent(title);
   expect(chip).toHaveAttribute("data-slot", "context-chip");
-  expect(chip).toHaveAttribute("data-markdown-copy", copyMarkdown);
+  expect(chip).toHaveAttribute("data-markdown-copy", formatNoteLink(noteRef, title));
   expect(chip).not.toHaveAttribute("data-context-unresolved");
   expect(getComputedStyle(chip).color).toBe("rgb(0, 0, 255)");
   expect(getComputedStyle(chip.querySelector(".lucide-notebook-pen")!).color).toBe(

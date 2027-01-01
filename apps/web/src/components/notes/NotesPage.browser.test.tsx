@@ -1629,35 +1629,15 @@ describe("a note sent into a chat", () => {
       displayKey: key,
       title: `Title of ${key}`,
     });
-  it("is Picked up with that chat when it was Open", async () => {
-    await using notes = await openNotes("/notes", [
-      makeNote("waiting"),
-      makeNote("done", { status: "closed", closedAt: daysAgo(1) }),
-    ]);
+  it("stays Open", async () => {
+    await using notes = await openNotes("/notes", [makeNote("waiting")]);
     await expect.element(title("waiting")).toBeVisible();
 
-    await send("done");
+    await send("waiting");
+    // A second round trip, so anything the first send started has reached the server.
     await send("waiting");
 
-    await vi.waitFor(() =>
-      expect(rowTexts()).toEqual([["Title of waiting", "Picked up · Dec 24"]]),
-    );
-    expect(notes.calls.setStatus).toEqual([
-      { key: "waiting", status: "picked-up", threadId: WORK },
-    ]);
-  });
-
-  it("is still sent when its status cannot be changed", async () => {
-    await using _notes = await openNotes("/notes", [makeNote("waiting")]);
-    await expect.element(title("waiting")).toBeVisible();
-    const refused = Promise.withResolvers<void>();
-    using _refusal = answerRpc(WS_METHODS.notesSetStatus, () => {
-      refused.resolve();
-      return Effect.fail(new NoteError({ reason: "failed", detail: "The folder is locked." }));
-    });
-
-    await expect(send("waiting")).resolves.toBeUndefined();
-    await refused.promise;
-    await expect.element(title("waiting")).toBeVisible();
+    expect(notes.calls.setStatus).toEqual([]);
+    expect(rowTexts()).toEqual([["Title of waiting", "Dec 24"]]);
   });
 });

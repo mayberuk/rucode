@@ -687,10 +687,12 @@ it("lists another machine's notes beside this project's, marked with its machine
     { state: "open", host: "notes", limit: 200, sort: "created" },
     LAPTOP_ID,
   );
-  const marked = remote.getByText("Open · Laptop", { exact: true }).element();
+  const marked = remote.getByText("acme/widgets · Open · Laptop", { exact: true }).element();
   expect(marked.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
   expect(marked.querySelector("svg")?.classList).toContain("lucide-laptop");
-  const unmarked = row(checklist.title).getByText("2 images · Open", { exact: true }).element();
+  const unmarked = row(checklist.title)
+    .getByText("acme/widgets · 2 images · Open", { exact: true })
+    .element();
   expect(unmarked.querySelector("svg")).toBeNull();
   expect(marked.getBoundingClientRect().height).toBe(unmarked.getBoundingClientRect().height);
   await expect.element(searching()).not.toBeInTheDocument();
@@ -895,7 +897,7 @@ it("fits a long machine name at phone width and lets a tap select the row", asyn
   const hints = document.querySelector('[data-slot="command-footer"] > span');
   expect(hints?.textContent).toContain("Move");
   expect(hints).not.toBeVisible();
-  const line = remote.getByText(`Open · ${label}`, { exact: true }).element();
+  const line = remote.getByText(`acme/widgets · Open · ${label}`, { exact: true }).element();
   expect(line.scrollWidth).toBeGreaterThan(line.clientWidth);
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
   expect(remote.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);
