@@ -193,7 +193,7 @@ it.effect("list without --limit reads two pages and stops at 500 runs", () =>
       { action: "list" },
       { action: "list", before: "run-250", limit: 250 },
     ]);
-    assert.deepStrictEqual(JSON.parse(result.output.at(-1)!), runs);
+    assert.deepStrictEqual(JSON.parse(String(result.output.at(-1))), runs);
     assert.include(result.errors, "More runs follow: pass --before run-500 for the next page.");
   }),
 );

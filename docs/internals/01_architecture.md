@@ -19,7 +19,7 @@ connected hosts once. Client preferences stay local.
 
 Route new chat starts through `ThreadLaunchService.launch` with an origin, or wrap a direct dispatch in
 `startThread`. The [origin table](../../apps/server/src/orchestration-v2/threadOrigins.ts) records what
-each route promises. Nothing catches a new direct `thread.create`.
+each route promises. Nothing catches a new direct `thread.create`. The routes below have no origin.
 `ThreadImportService`, `AgentSessionImporter`, `LegacyV1ThreadImporter`, `CliSessionSync` and
 `CodexSessionSync` bring in existing chats or other programs' sessions. Providers create their own subagents.
 Forks copy a chat. Chief, the coordinator and the promise list have fixed chats. Clients can also send
