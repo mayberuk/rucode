@@ -30,6 +30,7 @@ const { appAtomRegistry } = await import("../../../rpc/atomRegistry");
 const { runAtomCommand } = await import("@t3tools/client-runtime/state/runtime");
 const { useRightPanelStore } = await import("../../../rightPanelStore");
 const { useBirdsEyeStore } = await import("./birdsEyeStore");
+const { DraftId, useComposerDraftStore } = await import("../../../composerDraftStore");
 
 const NOW = Date.parse("2026-03-17T20:00:00.000Z");
 const AT = new Date(NOW).toISOString();
@@ -376,6 +377,13 @@ describe("the Bird's-eye view", () => {
     await shows(notMoving.getByText("3 changed files in the way"));
     await userEvent.click(notMoving.getByText("Shed manual"));
     await vi.waitFor(() => expect(list.router.state.location.pathname).toMatch(/^\/draft\//));
+    const draftId = DraftId.make(list.router.state.location.pathname.slice("/draft/".length));
+    // Auto routing would move it to a machine where the folder is fine.
+    expect(useComposerDraftStore.getState().getDraftSession(draftId)).toMatchObject({
+      environmentId: ENVIRONMENT_ID,
+      projectId: PROJECT_ID,
+      environmentSelection: "manual",
+    });
     await list.behind.send([]);
     await leaves(notMoving.getByText("Shed manual"));
   });

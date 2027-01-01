@@ -426,7 +426,9 @@ export function BirdsEyeView({
           when={behindFor(project)}
           onOpen={() => {
             onLeave();
-            void newThread(scopeProjectRef(environmentId, project.projectId));
+            void newThread(scopeProjectRef(environmentId, project.projectId), {
+              environmentSelection: "manual",
+            });
           }}
         />
       ))}
