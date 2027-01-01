@@ -326,7 +326,7 @@ workflow(
 );
 ```
 
-`pullRequests.wait` polls about once a minute. `until` is `"checks"` (no checks still pending), `"merged"`, or `"closed"`. Merging or closing ends any wait, so always check `state` before `checks` (`"passing" | "failing" | "pending" | "none"`). `headSha` is the commit the checks ran on. It is absent when the host does not say, and a merge needs it, so stop without it:
+`pullRequests.wait` polls about once a minute. `until` is `"checks"` (no checks still pending), `"merged"`, or `"closed"`. Merging or closing ends any wait, so always check `state` before `checks` (`"passing" | "failing" | "pending" | "none"`). `headSha` is the commit the checks ran on. It is absent when the host does not say, and a merge needs it, so stop without it. `merge` reads the pull request again and refuses unless it is open, its checks pass and the head is the named commit, so a pull request with no listed checks is refused. `enable-auto-merge` merges at once where the host requires no checks.
 
 ```ts
 Effect.fn(function* () {

@@ -123,6 +123,27 @@ export const standingOf = (
   };
 };
 
+/** Why a merge of `expected` must not be sent, if it must not. */
+const mergeRefusal = (
+  { state, checks, headSha }: PullRequestStanding,
+  expected: string,
+): string | undefined => {
+  if (state !== "open") return `The pull request is ${state}, not open.`;
+  if (headSha === undefined || !PullRequestService.isHeadSha(headSha, expected)) {
+    return `The head is now ${headSha ?? "unknown"}, not ${expected}.`;
+  }
+  switch (checks) {
+    case "passing":
+      return undefined;
+    case "pending":
+      return "The checks on this commit are still pending.";
+    case "failing":
+      return "The checks on this commit are failing.";
+    case "none":
+      return "The host lists no checks for this commit, and that is not a pass.";
+  }
+};
+
 /** Whether a wait `until` this is over, the host having listed no checks for `withoutChecksMs`. */
 export const isSettled = (
   until: PullRequestUntil,
@@ -309,7 +330,7 @@ export const subjectReference = (what: string, subject: SubjectInput) => {
   throw new Error(`${what} takes ${SUBJECT_EXAMPLE}.`);
 };
 
-/** What `pullRequests.act` takes after the pull request. A merge names the commit it is for. */
+/** A merge names the commit it is for. */
 export type PullRequestAct =
   | readonly [
       action: "merge" | "enable-auto-merge",
@@ -701,6 +722,21 @@ export const layer = Layer.effect(
             });
           }
           const ref = yield* pullRequestRef(pullRequest);
+          // The commit may have come from a read or a signal that never saw its checks pass.
+          if (action === "merge" && expectedHeadSha !== undefined) {
+            // `detail` answers from a held copy for a while, even with `allowStale: false`.
+            yield* pullRequests.invalidate({ reference: ref });
+            const detail = yield* pullRequests
+              .detail({ ...ref, allowStale: false })
+              .pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new WorkflowForgeError({ reason: "Could not read the pull request", cause }),
+                ),
+              );
+            const reason = mergeRefusal(standingOf(detail), expectedHeadSha);
+            if (reason !== undefined) return yield* new WorkflowForgeError({ reason });
+          }
           yield* pullRequests
             .runAction({
               ...ref,

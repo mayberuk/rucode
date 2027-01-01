@@ -93,6 +93,15 @@ const changeRequestDetail: ProviderChangeRequestDetail = {
   },
 };
 
+const passedCheck = { name: "ci", status: "success" as const, description: null, url: null };
+
+const readyToMerge: ProviderChangeRequestDetail = {
+  ...changeRequestDetail,
+  state: "open",
+  mergedAt: null,
+  checks: [passedCheck],
+};
+
 const issueDetail = (key: string): TrackerIssueDetail => ({
   key,
   displayKey: `#${key}`,
@@ -143,6 +152,7 @@ const makeForge = (
   workspaceRoot: string,
   listIssues?: IssueService.IssueService["Service"]["list"],
   runAction: PullRequestProviderApi["runAction"] = () => Effect.void,
+  detail: () => ProviderChangeRequestDetail = () => changeRequestDetail,
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -150,7 +160,7 @@ const makeForge = (
         projects: [makeProject(workspaceRoot)],
         providers: [
           fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-            getChangeRequest: () => Effect.succeed(changeRequestDetail),
+            getChangeRequest: () => Effect.sync(detail),
             runAction,
           }),
         ],
@@ -197,6 +207,9 @@ it.effect("what a step does through the forge is kept against it, one key per th
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-workflow-forge-" });
+    let merged = false;
+    const merge = () => Effect.sync(() => void (merged = true));
+    const detail = () => (merged ? changeRequestDetail : readyToMerge);
     yield* Effect.gen(function* () {
       const { issues, pullRequests } = yield* WorkflowForge.WorkflowForge;
       const noted: Array<ReferenceInput> = [];
@@ -249,7 +262,7 @@ it.effect("what a step does through the forge is kept against it, one key per th
         repository: "me/app",
         number: 7,
       });
-    }).pipe(Effect.provide(makeForge(workspaceRoot)));
+    }).pipe(Effect.provide(makeForge(workspaceRoot, undefined, merge, detail)));
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
@@ -259,6 +272,7 @@ it.effect("a workflow merges only the commit it names", () =>
     const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-workflow-forge-" });
     const sent: Array<Parameters<PullRequestProviderApi["runAction"]>[0]> = [];
     const provider = (input: (typeof sent)[number]) => Effect.sync(() => void sent.push(input));
+    let current = readyToMerge;
     yield* Effect.gen(function* () {
       const address = { project: workspaceRoot, url: "https://github.com/Me/App/pull/7" };
       const head = "1".repeat(40);
@@ -298,7 +312,30 @@ it.effect("a workflow merges only the commit it names", () =>
         }
       }
       assert.lengthOf(sent, 1);
-    }).pipe(Effect.provide(makeForge(workspaceRoot, undefined, provider)));
+
+      const checked = (...statuses: ReadonlyArray<"pending" | "failure">) => ({
+        ...readyToMerge,
+        checks: statuses.map((status) => ({ ...passedCheck, status })),
+      });
+      for (const [found, says] of [
+        [checked("pending"), "still pending"],
+        [checked("failure"), "are failing"],
+        [checked(), "lists no checks"],
+        [{ ...readyToMerge, state: "closed" as const }, "is closed, not open"],
+        [{ ...readyToMerge, headSha: "2".repeat(40) }, "The head is now"],
+      ] as const) {
+        current = found;
+        const refused = yield* Effect.flip(
+          workflowPullRequests.act(address, "merge", { expectedHeadSha: head }),
+        );
+        assert.include(text(refused), says);
+      }
+      assert.lengthOf(sent, 1);
+
+      current = readyToMerge;
+      yield* workflowPullRequests.act(address, "merge", { expectedHeadSha: head.slice(0, 7) });
+      assert.lengthOf(sent, 2);
+    }).pipe(Effect.provide(makeForge(workspaceRoot, undefined, provider, () => current)));
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 

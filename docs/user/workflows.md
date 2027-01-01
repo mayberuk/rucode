@@ -70,9 +70,15 @@ Effect.fn(function* () {
 });
 ```
 
-`merge` and `enable-auto-merge` need `expectedHeadSha`. With auto-merge the host may also merge later pushes once their checks pass. A host that gives no `headSha` cannot be merged on this way.
+`merge` and `enable-auto-merge` need `expectedHeadSha`. `merge` reads the pull request again and refuses unless it is open, its checks pass and its head is the named commit. A pull request with no listed checks is refused. `enable-auto-merge` leaves the waiting to the host: it merges at once where the host requires no checks, and the host may also merge later pushes once their checks pass. A host that gives no `headSha` cannot be merged on this way.
 
 The merge goes inside `step.try` so that a failure comes back as `failed` with a `reason`. If the head moved, wait again and merge under new step names (such as `checks-2` and `merge-2`) instead of retrying the same commit.
+
+Known limits of `merge`:
+
+- Bitbucket does not apply the named commit when it merges, so a push at that moment can be included.
+- GitLab's rebase method merges the rebased commit, not the one you named.
+- GitHub's checks can have run on a test merge with an older base.
 
 ## CLI commands
 
