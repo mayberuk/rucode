@@ -319,13 +319,26 @@ it.effect(
         for (const card of [refused, permanent, concurrent, unavailable])
           yield* cards.withdraw({ cardId: card.id, why: "The question was observed." });
 
+        yield* assertAsked(
+          yield* cards.ask(
+            yield* input("Publish the repository irreversibly?", makePublic, irreversible),
+          ),
+          {
+            optionKey: "yes",
+            request: makePublic,
+            allowed: false,
+            entryId: "grant_seed-13-make-public",
+            reason: "irreversible",
+          },
+        );
+
         chiefPresent = false;
         yield* assertAsked(
           yield* cards.ask(yield* input("Merge while Chief has no chat?", merge)),
           unreadable(merge),
         );
       }).pipe(Effect.provide(live.pipe(Layer.provide(grant))));
-      expect(checked).toEqual([merge, makePublic, merge, slow, failed]);
+      expect(checked).toEqual([merge, makePublic, merge, slow, failed, makePublic]);
 
       chiefPresent = true;
       yield* Effect.gen(function* () {
