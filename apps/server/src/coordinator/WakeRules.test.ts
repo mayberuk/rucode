@@ -1570,6 +1570,11 @@ describe("thread changes", () => {
             yield* ticks(1);
             yield* flush([line(12, "fedcba987654")]);
 
+            yield* report(pullRequest(15, { headSha: commitA, checks: "failing" }));
+            yield* flush();
+            yield* report(pullRequest(15, { headSha: commitC, state: "merged" }));
+            yield* flush();
+
             yield* report(pullRequest(12, { headSha: commitA, repository: longMergeRepository }));
             yield* flush([
               `- Fix the sidebar: pull request #12 in github.com/mayberuk/${"r".repeat(53)}… passes its checks at 0123456789ab and the grant allows merging it [pull-request-green-in-grant; rucode-events]`,

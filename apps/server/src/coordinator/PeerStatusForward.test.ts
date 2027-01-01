@@ -43,6 +43,7 @@ const merged = {
   repository: "github.com/org/repo",
   state: "merged",
   mergedAt: epoch,
+  headSha: "a1",
   checks: "passing",
   url: "https://github.com/org/repo/pull/8",
 } as const;
