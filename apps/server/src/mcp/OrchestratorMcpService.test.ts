@@ -45,6 +45,7 @@ import {
   type OrchestratorMcpThreadListResult,
   type OrchestratorMcpCreateThreadsInput,
   OrchestratorMcpCreateThreadsResult,
+  OrchestratorMcpThreadReadView,
   type OrchestratorMcpFailure,
   OrchestratorMcpThreadSendResult,
 } from "@t3tools/contracts/orchestratorMcp";
@@ -161,6 +162,7 @@ const sharedModelIds = (
   return entry?.models.map((model) => model.id);
 };
 const decodeSend = Schema.decodeUnknownEffect(OrchestratorMcpThreadSendResult);
+const decodeThreadReadView = Schema.decodeUnknownEffect(OrchestratorMcpThreadReadView);
 const encodeCreatedThreads = Schema.encodeEffect(OrchestratorMcpCreateThreadsResult);
 const decodeTarget = Schema.decodeUnknownEffect(OrchestratorMcpTarget);
 
@@ -559,6 +561,7 @@ const layerIsolatedMcpEnvironment = (options: {
   readonly settings?: TestServerSettingsInput;
   readonly providers?: ReadonlyArray<ServerProvider>;
   readonly adapters: ReadonlyArray<ProviderAdapter.ProviderAdapter["Service"]>;
+  readonly resolveCommit?: GitVcsDriver.GitVcsDriver["Service"]["resolveCommit"];
   readonly wrapThreads?: (
     real: ThreadManagementService.ThreadManagementService["Service"],
   ) => ThreadManagementService.ThreadManagementService["Service"];
@@ -641,11 +644,20 @@ const layerIsolatedMcpEnvironment = (options: {
             return options.wrapRemoteDelegation!(real, orchestrator);
           }),
         );
+  const { resolveCommit } = options;
   return OrchestratorMcpService.layer.pipe(
     Layer.provide(layerProviders),
     Layer.provide(layerAdapters),
     Layer.provide(layerThreads),
     Layer.provide(layerRemote),
+    Layer.provide(
+      resolveCommit === undefined
+        ? Layer.empty
+        : Layer.effect(
+            GitVcsDriver.GitVcsDriver,
+            Effect.map(GitVcsDriver.GitVcsDriver, (git) => ({ ...git, resolveCommit })),
+          ),
+    ),
     Layer.provideMerge(layerSupport),
     Layer.fresh,
   );
@@ -3716,6 +3728,131 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
     }),
   );
 
+  const notARepository = (cwd: string) =>
+    new GitCommandError({
+      operation: "GitVcsDriver.resolveCommit",
+      command: "git rev-parse --verify HEAD^{commit}",
+      cwd,
+      detail: "fatal: not a git repository (or any of the parent directories): .git",
+    });
+
+  it.effect.each([
+    { name: "a resolved HEAD", lookupFails: false },
+    { name: "a non-Git folder", lookupFails: true },
+  ])("creates chats and shared delegated tasks with $name", ({ lookupFails }) =>
+    Effect.gen(function* () {
+      const workspaceRoot = yield* checkpointWorkspace("mcp-start-commit-project");
+      const worktreePath = yield* checkpointWorkspace("mcp-start-commit-worktree");
+      const worktreeHead = "b".repeat(40);
+      const rootHead = "c".repeat(40);
+      const parentStartCommit = "a".repeat(40);
+      const expectedCommit = lookupFails ? undefined : worktreeHead;
+      const model = "gpt-5.4";
+      const driver = ProviderDriverKind.make("codex");
+      const target = { providerInstanceId: codexInstanceId, model };
+      const providers = [providerSnapshot({ instanceId: codexInstanceId, driver, model })];
+      const lookups: Array<string> = [];
+
+      yield* Effect.gen(function* () {
+        const projects = yield* ProjectService.ProjectService;
+        const threads = yield* ThreadManagementService.ThreadManagementService;
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        yield* projects.create({
+          commandId: CommandId.make("starting-commit:project"),
+          projectId,
+          title: "Project",
+          workspaceRoot,
+        });
+        yield* threads.dispatch({
+          type: "thread.create",
+          commandId: CommandId.make("starting-commit:parent"),
+          threadId: parentThreadId,
+          projectId,
+          title: "Parent",
+          modelSelection: { instanceId: codexInstanceId, model },
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          branch: "parent-branch",
+          worktreePath,
+          startCommit: parentStartCommit,
+          initialMessage: {
+            messageId: MessageId.make("starting-commit:message"),
+            text: "Check the workspace.",
+            attachments: [],
+          },
+          createdBy: "user",
+          creationSource: "web",
+        });
+
+        const created = yield* service.createThreads(scope, {
+          threads: [{ title: "Another chat", target }],
+          clientRequestId: "create-starting-commit",
+        });
+        const delegated = yield* service.delegateTask(scope, {
+          task: "Review the workspace.",
+          target,
+          isolation: "shared",
+          mode: "async",
+          clientRequestId: "delegate-starting-commit",
+        });
+        const createdId = created.threads[0]?.threadId;
+        const delegatedId = delegated.childThreadId;
+        assert(createdId !== undefined && delegatedId !== null);
+        for (const id of [createdId, delegatedId]) {
+          const { thread } = yield* threads.getThreadProjection(id);
+          assert.strictEqual(thread.worktreePath, worktreePath);
+          assert.strictEqual(thread.startCommit, expectedCommit);
+          assert.strictEqual(Object.hasOwn(thread, "startCommit"), !lookupFails);
+        }
+        assert.deepStrictEqual(lookups, [worktreePath, worktreePath]);
+
+        const server = yield* McpServer.McpServer;
+        const clientInfo = { name: "test", version: "1" };
+        const read = yield* server
+          .callTool({
+            name: "t3_thread_read",
+            arguments: { threadId: createdId, include: ["thread"] },
+          })
+          .pipe(
+            Effect.provideService(McpInvocationContext, scope),
+            Effect.provideService(McpSchema.McpServerClient, {
+              clientId: 1,
+              clientCapabilities: {},
+              clientInfo,
+              protocolVersion: "2025-06-18",
+              initializePayload: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo },
+              getClient: Effect.die("unused"),
+            }),
+          );
+        assert.isFalse(read.isError ?? false, JSON.stringify(read.content));
+        const page = yield* decodeThreadReadView(read.structuredContent);
+        assert.strictEqual(page.thread.startCommit, expectedCommit);
+        assert.strictEqual(Object.hasOwn(page.thread, "startCommit"), !lookupFails);
+      }).pipe(
+        Effect.provide(
+          McpHttpServer.layerOrchestratorToolkit.pipe(
+            Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+            Layer.provide(ProviderRegistryMock.layer(providers)),
+            Layer.provideMerge(
+              layerIsolatedMcpEnvironment({
+                name: "mcp-starting-commit",
+                adapters: [makeStubAdapter(codexInstanceId, driver)],
+                providers,
+                resolveCommit: ({ cwd, revision }) => {
+                  assert.strictEqual(revision, "HEAD");
+                  lookups.push(cwd);
+                  return lookupFails
+                    ? Effect.fail(notARepository(cwd))
+                    : Effect.succeed({ commitSha: cwd === worktreePath ? worktreeHead : rootHead });
+                },
+              }),
+            ),
+          ),
+        ),
+      );
+    }),
+  );
+
   it.effect("gives a worktree child in a project whose folder holds several repositories", () =>
     Effect.gen(function* () {
       // A plain project folder: Git finds no repository at its root, only in a/ and b/.
@@ -3731,13 +3868,6 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
         status: "running",
         result: null,
       });
-      const notARepository = (cwd: string) =>
-        new GitCommandError({
-          operation: "GitVcsDriver.resolveCommit",
-          command: "git rev-parse --verify HEAD^{commit}",
-          cwd,
-          detail: "fatal: not a git repository (or any of the parent directories): .git",
-        });
       const layerService = layerOrchestratorMcp({
         wrapThreadLaunch: (real) =>
           ThreadLaunchService.ThreadLaunchService.of({

@@ -5,9 +5,14 @@ import {
   EnvironmentId,
   CommandId,
   MessageId,
+  NodeId,
   ProjectId,
+  ProviderSessionId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
 import { ComposerContextId, type SlackContextRecord } from "@t3tools/contracts/composerContext";
 import { SlackChannelId, SlackTs } from "@t3tools/contracts/slack";
@@ -26,6 +31,16 @@ import * as Stream from "effect/Stream";
 import * as Tracer from "effect/Tracer";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import {
+  makeRun,
+  makeThread,
+  runEvent,
+  threadCreatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
+import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
+import * as OrchestratorMcp from "../mcp/OrchestratorMcpService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerConfig from "../config.ts";
 import { StopSwitch } from "../chief/services.ts";
 import { createPendingAttachmentId } from "../attachmentStore.ts";
@@ -48,7 +63,9 @@ import {
 } from "../workspace/TaskFolders.testkit.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EventSink from "./EventSink.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
 import { THREAD_ORIGINS, type ThreadOrigin } from "./threadOrigins.ts";
@@ -335,14 +352,14 @@ it.live("records the starting commit from the launch folder and keeps it through
         assert.strictEqual(worktree.thread.startCommit, baseCommit);
         yield* threads.dispatch({
           type: "thread.metadata.update",
-          commandId: CommandId.make("change-start-commit"),
+          commandId: CommandId.make("rename-started-thread"),
           threadId,
+          title: "Renamed worktree chat",
           startCommit: mainCommit,
         });
-        assert.strictEqual(
-          (yield* threads.getThreadProjection(threadId)).thread.startCommit,
-          baseCommit,
-        );
+        const renamed = yield* threads.getThreadProjection(threadId);
+        assert.strictEqual(renamed.thread.title, "Renamed worktree chat");
+        assert.strictEqual(renamed.thread.startCommit, baseCommit);
 
         const root = yield* launches.launch(
           launchInput({ command: "launch-start-commit-root", message: "Start in the project" }),
@@ -364,6 +381,239 @@ it.live("records the starting commit from the launch folder and keeps it through
       }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: tmp }).layer));
     }),
   ),
+);
+
+it.live("records an isolated delegate's starting commit only after preparing its worktree", () =>
+  withGitRepo("delegate-start-commit-", ({ repo, git }) => {
+    const fixture = makeLaunchFixture({ workspaceRoot: repo });
+    const provider = ProviderRegistryMock.layer([
+      {
+        instanceId: modelSelection.instanceId,
+        driver: codexAdapter.driver,
+        enabled: true,
+        installed: true,
+        version: "test",
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: "2026-06-20T00:00:00.000Z",
+        models: [
+          {
+            slug: modelSelection.model,
+            name: modelSelection.model,
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+        slashCommands: [],
+        skills: [],
+      },
+    ]);
+    const mcpLayer = OrchestratorMcp.layer.pipe(
+      Layer.provide(provider),
+      Layer.provideMerge(fixture.layer),
+    );
+
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const mcp = yield* OrchestratorMcp.OrchestratorMcpService;
+      const parent = yield* launches.launch(
+        launchInput({
+          command: "start-delegate-parent",
+          message: "Delegate the follow-up",
+          workspace: { type: "worktree", baseRef: "main" },
+        }),
+      );
+      const { thread } = yield* preparationSettled(parent.threadId);
+      const parentFolder = thread.worktreePath;
+      const { commitSha: rootHead } = yield* git.resolveCommit({ cwd: repo, revision: "HEAD" });
+      assert(parentFolder !== null);
+      assert.strictEqual(thread.startCommit, rootHead);
+      yield* git.execute({
+        operation: "launch-test",
+        cwd: parentFolder,
+        args: ["commit", "--allow-empty", "-m", "Advance the parent checkout"],
+      });
+      const { commitSha: parentHead } = yield* git.resolveCommit({
+        cwd: parentFolder,
+        revision: "HEAD",
+      });
+      assert.notStrictEqual(parentHead, thread.startCommit);
+
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("env-local"),
+        requestNamespace: "start-commit-delegate",
+        thread: {
+          threadId: parent.threadId,
+          providerSessionId: "provider-session:start-commit-delegate",
+          providerInstanceId: modelSelection.instanceId,
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 0,
+      };
+      const delegated = yield* mcp.delegateTask(scope, {
+        task: "Check the follow-up.",
+        target: { model: modelSelection.model },
+        isolation: "worktree",
+        mode: "async",
+        clientRequestId: "isolated-start-commit",
+      });
+      const childId = delegated.childThreadId;
+      assert(childId !== null);
+      const created = yield* threads
+        .streamStoredEventsFrom({
+          threadId: childId,
+          afterSequence: 0,
+          eventType: "thread.created",
+        })
+        .pipe(
+          Stream.map(({ event }) => event),
+          Stream.runHead,
+        );
+      assert(Option.isSome(created) && created.value.type === "thread.created");
+      assert.notProperty(created.value.payload, "startCommit");
+
+      const child = yield* preparationSettled(childId);
+      assert.strictEqual(child.runs[0]?.status, "starting");
+      const childFolder = child.thread.worktreePath;
+      assert(childFolder !== null);
+      assert.notStrictEqual(childFolder, parentFolder);
+      const { commitSha: childHead } = yield* git.resolveCommit({
+        cwd: childFolder,
+        revision: "HEAD",
+      });
+      assert.strictEqual(childHead, parentHead);
+      assert.strictEqual(child.thread.startCommit, childHead);
+    }).pipe(Effect.provide(mcpLayer));
+  }),
+);
+
+it("strips client-supplied starting commits from creation, updates, and delegation", () => {
+  const threadId = ThreadId.make("thread:client-starting-commit");
+  const startCommit = "a".repeat(40);
+  const provenance = { createdBy: "user", creationSource: "web" } as const;
+  const commands = [
+    {
+      type: "thread.create",
+      commandId: CommandId.make("client-create"),
+      threadId,
+      projectId,
+      title: "New chat",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      startCommit,
+      ...provenance,
+    },
+    {
+      type: "thread.metadata.update",
+      commandId: CommandId.make("client-update"),
+      threadId,
+      title: "Renamed chat",
+      startCommit,
+    },
+    {
+      type: "delegated_task.request",
+      commandId: CommandId.make("client-delegate"),
+      parentThreadId: threadId,
+      parentRunId: RunId.make("run:client-delegate"),
+      parentNodeId: NodeId.make("node:client-delegate"),
+      task: "Review the change.",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      startCommit,
+      ...provenance,
+    },
+  ] satisfies OrchestrationV2Command[];
+  for (const command of commands) {
+    const { startCommit: _startCommit, ...expected } = command;
+    assert.deepStrictEqual(ThreadManagement.withCreationProvenance(command, provenance), expected);
+  }
+});
+
+it.effect(
+  "stores neither a fork nor a provider-created subagent with its parent's starting commit",
+  () => {
+    const parentId = ThreadId.make("thread:starting-commit-parent");
+    const forkId = ThreadId.make("thread:starting-commit-fork");
+    const childId = ThreadId.make("thread:starting-commit-subagent");
+    const runId = RunId.make("run:starting-commit-parent");
+    const base = McpToolkitSupport.makeMcpTestBaseLayer({
+      name: "starting-commit-lineage",
+      adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
+    });
+    const layer = ProviderEventIngestor.layer.pipe(
+      Layer.provide(Layer.mergeAll(IdAllocator.layer, ProviderInstanceRegistry.layerEmpty)),
+      Layer.provideMerge(base),
+    );
+
+    return Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const now = yield* DateTime.now;
+      const startCommit = "a".repeat(40);
+      const parent = makeThread(parentId, now, {
+        projectId,
+        modelSelection,
+        providerInstanceId: modelSelection.instanceId,
+        startCommit,
+      });
+      yield* eventSink.write({
+        events: [
+          threadCreatedEvent("parent-created", parent),
+          runEvent("parent-run", "run.created", makeRun(parentId, runId, now, { modelSelection })),
+        ],
+      });
+
+      yield* threads.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("fork-starting-commit-parent"),
+        sourceThreadId: parentId,
+        targetThreadId: forkId,
+        sourcePoint: { type: "run", runId },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const { thread: fork } = yield* threads.getThreadProjection(forkId);
+      assert.strictEqual(fork.lineage.parentThreadId, parentId);
+      assert.notProperty(fork, "startCommit");
+
+      yield* ingestor.ingestNormalized({
+        threadId: parentId,
+        runId,
+        providerInstanceId: modelSelection.instanceId,
+        providerSessionId: ProviderSessionId.make("provider-session:starting-commit-parent"),
+        event: {
+          type: "app_thread.created",
+          driver: codexAdapter.driver,
+          appThread: {
+            ...parent,
+            id: childId,
+            title: "Provider subagent",
+            createdBy: "agent",
+            creationSource: "provider",
+            lineage: {
+              parentThreadId: parentId,
+              relationshipToParent: "subagent",
+              rootThreadId: parentId,
+            },
+          },
+        },
+      });
+      const { thread: child } = yield* threads.getThreadProjection(childId);
+      assert.strictEqual(child.lineage.parentThreadId, parentId);
+      assert.notProperty(child, "startCommit");
+      assert.strictEqual(
+        (yield* threads.getThreadProjection(parentId)).thread.startCommit,
+        startCommit,
+      );
+    }).pipe(Effect.provide(layer));
+  },
 );
 
 it.live.each(["This coordinator is switched off.", "This coordinator reached today's limit."])(
