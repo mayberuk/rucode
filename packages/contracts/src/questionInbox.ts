@@ -119,7 +119,8 @@ export const InstalledCopy = Schema.Struct({
 export type InstalledCopy = typeof InstalledCopy.Type;
 
 export const ReadyTriedMark = Schema.Union([
-  Schema.Struct({ version: Schema.String.check(Schema.isMaxLength(40)) }),
+  // Outside RuCode the version follows the product name: 60 characters, a space, 40.
+  Schema.Struct({ version: Schema.String.check(Schema.isMaxLength(101)) }),
   Schema.Struct({ notTried: Schema.String.check(Schema.isMaxLength(60)) }),
 ]);
 export type ReadyTriedMark = typeof ReadyTriedMark.Type;

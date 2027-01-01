@@ -79,7 +79,6 @@ export const ReadyTried = Schema.Union([
     threadId: ThreadId,
     product: Text(60),
     version: Text(40),
-    at: IsoDateTime,
     picture: Text(2048),
   }),
   Schema.Struct({ notTried: TrimmedNonEmptyString.check(Schema.isMaxLength(60), isShortName) }),

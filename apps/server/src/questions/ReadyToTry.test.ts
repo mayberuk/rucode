@@ -480,7 +480,7 @@ it.layer(layerTest)("ReadyToTry", (it) => {
       const store = yield* start;
       const tried = (product: string, version: string) => ({
         ...report("CSV export"),
-        tried: { threadId: otherThread, product, version, at: EVENING, picture: "end.png" },
+        tried: { threadId: otherThread, product, version, picture: "end.png" },
       });
       const marks = Effect.gen(function* () {
         const entries = yield* store.list;
@@ -493,7 +493,13 @@ it.layer(layerTest)("ReadyToTry", (it) => {
 
       yield* install("1.4.0");
       yield* store.report(threadId, tried("acme", "v1.4.0"));
-      expect(yield* marks).toEqual([{ version: "1.4.0" }]);
+      expect(yield* marks).toEqual([{ version: "acme 1.4.0" }]);
+      const restarted = yield* start;
+      expect(yield* restarted.list).toMatchObject([
+        { tried: { product: "acme", version: "v1.4.0" } },
+      ]);
+      yield* install("v1.4.0");
+      expect(yield* marks).toEqual([{ version: "acme 1.4.0" }]);
       yield* install("1.5.0");
       expect(yield* marks).toEqual([undefined]);
       yield* fs.writeFileString(`${home}/.claude/plugins/installed_plugins.json`, "broken");
@@ -538,8 +544,8 @@ it.layer(layerTest)("ReadyToTry", (it) => {
         `${home}/dp`,
       );
       yield* fs.chmod(`${home}/dp`, 0o755);
-      yield* fs.writeFileString(`${home}/1.out`, JSON.stringify({ version: "2.5.0" }));
-      for (const call of [2, 3]) {
+      yield* fs.writeFileString(`${home}/1.out`, JSON.stringify({ version: "v2.5.0" }));
+      for (const call of [2, 3, 4]) {
         yield* fs.writeFileString(`${home}/${call}.out`, JSON.stringify({ version: "2.6.0" }));
       }
       yield* fs.writeFileString(`${home}/next`, "1\n");
@@ -561,16 +567,15 @@ it.layer(layerTest)("ReadyToTry", (it) => {
             threadId: otherThread,
             product: "dispatch",
             version: "2.5.0",
-            at: EVENING,
             picture: "end.png",
           },
         });
 
         for (let rebuild = 0; rebuild < 3; rebuild += 1) {
-          expect(yield* marks).toEqual([{ version: "2.5.0" }]);
+          expect(yield* marks).toEqual([{ version: "dispatch 2.5.0" }]);
         }
         yield* TestClock.adjust("59 seconds");
-        expect(yield* marks).toEqual([{ version: "2.5.0" }]);
+        expect(yield* marks).toEqual([{ version: "dispatch 2.5.0" }]);
         expect(yield* starts).toBe(1);
 
         yield* TestClock.adjust("1 second");
@@ -582,6 +587,8 @@ it.layer(layerTest)("ReadyToTry", (it) => {
           installedOn: [{ place: "box-7", item: "dispatch", version: "2.6.0" }],
         });
         expect(yield* starts).toBe(3);
+        expect(yield* store.installedVersion("dispatch")).toBe("2.6.0");
+        expect(yield* starts).toBe(4);
       }).pipe(
         Effect.provideService(HostProcess.HomeDirectory, home),
         Effect.provideService(HostProcess.Hostname, "box-7"),

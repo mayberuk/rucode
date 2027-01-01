@@ -26,7 +26,7 @@ import { makeDispatchReadiness } from "../pluginCards/runs/readiness.ts";
 import type { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProcessRunner from "../processRunner.ts";
-import { checkInstalled, installedVersion } from "./installCheck.ts";
+import { bareVersion, checkInstalled, installedVersion } from "./installCheck.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const SHOWN_MS = 14 * DAY_MS;
@@ -348,8 +348,9 @@ const make = Effect.gen(function* () {
         );
         installed.set(tried.product, version);
       }
-      if (version !== null && version === tried.version.replace(/^v/, "")) {
-        marks.set(entry, { version });
+      if (version !== null && version === bareVersion(tried.version)) {
+        const isRuCode = tried.product.trim().toLowerCase() === "rucode";
+        marks.set(entry, { version: isRuCode ? version : `${tried.product} ${version}` });
       }
     }
     return marks;

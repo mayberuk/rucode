@@ -70,13 +70,17 @@ const versionsHere = Effect.fn("InstallCheck.versionsHere")(function* (
   return dp.version === null ? [] : [dp.version];
 });
 
+export const bareVersion = (version: string) => version.replace(/^v/, "");
+
 /** The one version of `item` installed with this server, or null when it cannot tell. */
 export const installedVersion = Effect.fn("InstallCheck.installedVersion")(function* (
   item: string,
   readDispatch?: DispatchReadiness["current"],
 ) {
   const { serverVersion } = yield* (yield* ServerEnvironment).getDescriptor;
-  const versions = new Set(yield* versionsHere(item, serverVersion, readDispatch));
+  const versions = new Set(
+    (yield* versionsHere(item, serverVersion, readDispatch)).map(bareVersion),
+  );
   const [version] = versions;
   return versions.size === 1 && version !== "unknown" ? (version ?? null) : null;
 });
