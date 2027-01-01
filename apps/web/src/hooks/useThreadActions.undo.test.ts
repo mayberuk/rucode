@@ -1,9 +1,5 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import {
-  IssueTrackerKind,
-  type IssueRef,
-  type ThreadIssueLink,
-} from "@t3tools/contracts/issue";
+import { IssueTrackerKind, type IssueRef, type ThreadIssueLink } from "@t3tools/contracts/issue";
 import type { NoteStatus } from "@t3tools/contracts/note";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";

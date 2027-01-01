@@ -5332,11 +5332,7 @@ it.effect(
     }).pipe(Effect.provide(Layer.fresh(layerAllRpcServices)), Effect.scoped),
 );
 
-const noteRpcs = pickWsRpcs([
-  WS_METHODS.notesList,
-  WS_METHODS.notesAdd,
-  WS_METHODS.notesSetStatus,
-]);
+const noteRpcs = pickWsRpcs([WS_METHODS.notesList, WS_METHODS.notesAdd, WS_METHODS.notesSetStatus]);
 
 it.effect(
   "listing notes asks for a write-up of each note that is not Closed if the caller may write, and a note added over the socket is the user's",
@@ -5436,7 +5432,7 @@ it.effect("attaching an older app's note to a chat cannot mark it picked up", ()
     const stored = { key: "note-1", status: "open" } as unknown as Note;
     const set: unknown[] = [];
     const noteServices = Layer.merge(
-      Layer.mock(NoteIntake.NoteIntake)({}),
+      Layer.succeed(NoteIntake.NoteIntake, {} as unknown as NoteIntake.NoteIntake["Service"]),
       Layer.succeed(NoteActions.NoteActions, {
         get: () => Effect.succeed(stored),
         setStatus: (input: unknown) =>
