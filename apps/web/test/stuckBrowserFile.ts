@@ -1,6 +1,6 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- Vitest reporters run outside any Effect runtime.
 import * as NodeFS from "node:fs";
-import type { Page } from "playwright";
+import type { Browser, Page } from "playwright";
 import type { Reporter, TestModule } from "vite-plus/test/node";
 
 /** Longer than any healthy silence: a test and each of its hooks stop at 15 s. */
@@ -26,6 +26,7 @@ function pageRunning(module: TestModule) {
 }
 
 const read = (path: string) => NodeFS.readFileSync(`/proc/${path}`, "utf8");
+const freeMemory = () => /MemAvailable:\s+(\d+ kB)/.exec(read("meminfo"))?.[1];
 
 /** CI logs are public, and arguments carry paths: print only Chromium's `--type`. */
 function describeProcesses() {
@@ -55,8 +56,7 @@ function describeProcesses() {
         return [];
       }
     });
-    const free = /MemAvailable:\s+(\d+ kB)/.exec(read("meminfo"))?.[1];
-    return [`Free memory ${free}. Browser processes:`, ...lines].join("\n");
+    return [`Free memory ${freeMemory()}. Browser processes:`, ...lines].join("\n");
   } catch {
     return "Browser processes: unavailable.";
   }
@@ -92,37 +92,64 @@ async function endStuckFile(module: TestModule, lastSeen: string) {
  * is on, which ran CI out of time.
  */
 export function stuckBrowserFileReporter(): Reporter {
-  const timers = new Map<string, NodeJS.Timeout>();
+  const timers = new Map<string, { file: string; timer: NodeJS.Timeout }>();
   const lastFiles = new WeakMap<Page, string>();
+  const browsers = new WeakSet<Browser>();
+  // Vitest closes the browser after the run ends, which can leave files unfinished.
+  let runEnded = false;
+  const browserEnded = () => {
+    if (runEnded || timers.size === 0) return;
+    const files = [...timers.values()].map(({ file }) => file).join(", ");
+    let free: string | undefined;
+    try {
+      free = freeMemory();
+    } catch {
+      free = "unknown";
+    }
+    console.error(`The browser process ended while running ${files}. Free memory ${free}.`);
+  };
   const watchForCrash = (module: TestModule) => {
     try {
       const page = pageRunning(module);
       if (!page) return;
       if (!lastFiles.has(page)) {
-        page.on("crash", () => console.error(`Page crashed while running ${lastFiles.get(page)}.`));
+        page.on("crash", () =>
+          console.error(`Page crashed. Last file seen on it: ${lastFiles.get(page)}.`),
+        );
       }
       lastFiles.set(page, module.relativeModuleId);
+      const browser = page.context().browser();
+      if (browser && !browsers.has(browser)) {
+        browsers.add(browser);
+        browser.on("disconnected", browserEnded);
+      }
     } catch {
       // A reporter that throws fails the run, and this is only a log line.
     }
   };
   const progress = (module: TestModule, lastSeen: string) => {
     if (!module.project.config.browser.enabled) return;
-    clearTimeout(timers.get(module.id));
-    timers.set(
-      module.id,
-      setTimeout(() => void endStuckFile(module, lastSeen), SILENCE_LIMIT_MS).unref(),
-    );
+    clearTimeout(timers.get(module.id)?.timer);
+    timers.set(module.id, {
+      file: module.relativeModuleId,
+      timer: setTimeout(() => void endStuckFile(module, lastSeen), SILENCE_LIMIT_MS).unref(),
+    });
     watchForCrash(module);
   };
 
   return {
+    onTestRunStart: () => {
+      runEnded = false;
+    },
+    onTestRunEnd: () => {
+      runEnded = true;
+    },
     onTestModuleQueued: (module) => progress(module, "importing"),
     onTestModuleCollected: (module) => progress(module, "before its first test"),
     onTestCaseReady: (test) => progress(test.module, `starting "${test.fullName}"`),
     onTestCaseResult: (test) => progress(test.module, `finishing "${test.fullName}"`),
     onTestModuleEnd: (module) => {
-      clearTimeout(timers.get(module.id));
+      clearTimeout(timers.get(module.id)?.timer);
       timers.delete(module.id);
     },
   };
