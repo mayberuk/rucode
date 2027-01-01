@@ -38,7 +38,8 @@ box. Drop the file on the panel or use **Attach file** there.
 
 - **Open** is waiting for someone to take it.
 - **Picked up** has a thread working on it. Choose **Start it** to start one. A note that started by
-  itself also offers **Stop it**, which puts it back to Open.
+  itself also offers **Stop it**, which puts it back to Open. Attaching a note to a message doesn't
+  pick it up.
 - **Closed** is finished. A Picked up note closes by itself when its thread's pull request merges
   and the thread has no other pull request open, or when you settle the thread. Automatic
   settlement doesn't close it. You can also choose **Close it** yourself, or **Reopen** later.
@@ -66,6 +67,9 @@ Choose **Review five at a time** to go through open notes one by one: **Start it
 Choose **Select** or hold a note on a touch screen. Tap notes to select them, or Shift-click
 to select a range. **Cancel** or `Esc` returns to the list and keeps your unfinished add line.
 
+- **Copy**, or `Ctrl+C` (`⌘C` on macOS), puts a link to each selected note on the clipboard. Pasted
+  into a chat, they attach the notes. Elsewhere, and on a device that can't open a note's machine,
+  they read as titled links. Copying a sent message or a draft keeps its note links the same way.
 - Close or reopen the selection, or move it between **Open** and **Someday**. **Undo** reverses
   the changes together. Notes a thread is working on stay open when you move others to Someday.
 - **Start a chat** opens a draft with the notes attached. You decide what to write and when to
@@ -100,9 +104,9 @@ a terminal doesn't have focus.
 
 The picker shows the current project's open notes and those of your other connected machines,
 including **Picked up**. A note from another machine is marked with that machine's icon and name.
-Machines that couldn't be searched are named below the list. Today's notes
-appear under **Today · {repository}**, or **Today** if there is no repository. Older notes appear
-under **Earlier**. Type in **Search notes** to find titles containing every word you type.
+Machines that couldn't be searched are named below the list. Your notes appear under **Yours**
+and notes that agents wrote under **Agents**, each newest first. Type in **Search notes** to find
+titles containing every word you type.
 
 - Use the arrow keys to move and `Tab` or a click to select or deselect a note.
 - Press `Enter` or choose **Attach N notes** to attach your selection. If you haven't selected
@@ -149,10 +153,11 @@ shows a count and lets you open each linked note, separately from **Issues**.
 On your phone, you can see note chips on sent messages. The Notes page and hover previews are
 available on web and desktop.
 
-## Finish linked notes when you settle a thread
+## Settling a thread closes the notes it picked up
 
-Settling a thread marks its linked notes **Closed** whether you settle from the sidebar, the
-command palette, your phone, or through an agent. Automatic settlement leaves notes alone,
+Settling a thread marks the notes it picked up **Closed**, whether you settle from the sidebar, the
+command palette, your phone, or through an agent. A note you only attached to a message there stays
+open, also when a pull request of that thread merges. Automatic settlement leaves notes alone,
 including settlement after the default seven days of inactivity or when a linked pull request
 merges or closes. Un-settling a thread on its own leaves its notes in their current states.
 
@@ -161,8 +166,8 @@ counted, it reads **Settled · N notes marked done** for one thread. Choose the 
 shown as your shortcut followed by **to undo**, or as **Undo** when no key is assigned. You can
 also press `⌘Z` on macOS or `Ctrl+Z` on Windows and Linux by default. Undo un-settles the
 thread first, then restores each counted note to its previous state, such as **Picked up**.
-Only notes the app could read as open within about two seconds before settling count toward the
-notice and can be restored.
+Only notes the app could read as picked up within about two seconds before settling count toward
+the notice and can be restored.
 
 Settling from your phone also shows Undo for about five seconds, but it only un-settles the
 thread; the notes stay closed. Settling through an agent closes the notes and offers no Undo.

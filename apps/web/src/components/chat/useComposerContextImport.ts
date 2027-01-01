@@ -33,6 +33,7 @@ import {
   composerFileNeedsReattach,
   terminalContextDedupKey,
   useComposerDraftStore,
+  addComposerDraftNoteContexts,
 } from "../../composerDraftStore";
 import { type PendingUserInput } from "../../session-logic";
 import {
@@ -71,6 +72,10 @@ import {
 import { serializeComposerImages } from "./composerImagePersistence";
 import { randomUUID } from "~/lib/utils";
 import { readPreparedConnection } from "~/state/session";
+
+import { decodeNoteLinkRecord, noteContextId } from "~/lib/noteContext";
+import { readProjects } from "~/state/entities";
+import { noteChip } from "../notes/startChatWithNotes";
 import { resolveAssetUrl } from "~/assets/assetUrls";
 import {
   replaceComposerContextReferences,
@@ -421,6 +426,24 @@ export function useComposerContextImport(input: {
           : 0,
     );
     for (const candidate of orderedRecords) {
+      const linked = decodeNoteLinkRecord(candidate);
+      if (linked) {
+        // A link stays a link when this client cannot open the note, or in an answer to an agent's
+        // question, which carries no notes to the agent.
+        const note = noteChip(
+          { environmentId: linked.environmentId, row: { ...linked, repository: null } },
+          readProjects().filter((project) => project.archivedAt == null),
+        );
+        if (
+          note &&
+          questionAttachmentTarget === null &&
+          readPreparedConnection(note.environmentId)
+        ) {
+          addComposerDraftNoteContexts(attachmentDraftTarget, [note], { appendReference: false });
+          rewritten.set(candidate.contextId, noteContextId(note));
+        }
+        continue;
+      }
       // Producer ids fold into context ids, so two different excerpts can collide. Only skip
       // when the draft already holds the same payload; a colliding but different record is
       // re-minted under a fresh id so both survive the paste. Threads resolve below.

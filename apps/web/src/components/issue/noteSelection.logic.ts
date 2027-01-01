@@ -73,27 +73,3 @@ export function noteStateChoices(
       : undefined;
   return others.map((state) => ({ state, reopen: state === reopenTarget }));
 }
-
-export interface RepositoryGroup<Row> {
-  /** Null for the notes that name no repository. */
-  readonly repository: string | null;
-  readonly rows: ReadonlyArray<Row>;
-}
-
-/** Repositories by name, then the notes with none; rows keep the order they came in. */
-export function groupNotesByRepository<Row extends { readonly repository?: string | undefined }>(
-  rows: ReadonlyArray<Row>,
-): ReadonlyArray<RepositoryGroup<Row>> {
-  const named = new Map<string, Row[]>();
-  const unnamed: Row[] = [];
-  for (const row of rows) {
-    if (row.repository === undefined) unnamed.push(row);
-    else named.set(row.repository, [...(named.get(row.repository) ?? []), row]);
-  }
-  return [
-    ...[...named]
-      .toSorted(([left], [right]) => left.localeCompare(right))
-      .map(([repository, group]): RepositoryGroup<Row> => ({ repository, rows: group })),
-    ...(unnamed.length > 0 ? [{ repository: null, rows: unnamed }] : []),
-  ];
-}

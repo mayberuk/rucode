@@ -66,6 +66,7 @@ import {
   reviewCommentContextLabel,
 } from "~/lib/composerContextRecords";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
+import { formatNoteLink, type NoteLink } from "@t3tools/shared/noteLinks";
 import { NOTE_CONTEXT_KIND, type SentNote } from "~/lib/noteContext";
 import { ContextChip, ContextChipLabel, type ContextChipKind } from "../ContextChip";
 import { createContextPresentationRegistry } from "../contextPresentationRegistry";
@@ -710,6 +711,8 @@ export function UserMessageContextReferenceChip(props: {
   notePreview?: NotePreviewData | undefined;
   noteRecordPresent?: boolean;
   sentNote?: Pick<SentNote, "host" | "scope" | "key"> | undefined;
+  /** What copying a note chip writes, so the copy names the note and not this message's record. */
+  noteLink?: (NoteLink & { readonly title: string }) | undefined;
   annotationImage: ChatImageAttachment | null;
   attachment: ChatImageAttachment | ChatFileAttachment | null;
   onExpandImage: (image: ChatImageAttachment) => void;
@@ -718,11 +721,13 @@ export function UserMessageContextReferenceChip(props: {
 }) {
   const m = useMessages();
   const locale = useFormattingLocale();
-  const copyMarkdown = formatComposerContextReference({
-    kind: props.reference.kind,
-    contextId: props.reference.contextId as ComposerContextId,
-    label: props.reference.label,
-  });
+  const copyMarkdown = props.noteLink
+    ? formatNoteLink(props.noteLink, props.noteLink.title)
+    : formatComposerContextReference({
+        kind: props.reference.kind,
+        contextId: props.reference.contextId as ComposerContextId,
+        label: props.reference.label,
+      });
   const context = {
     reference: props.reference,
     annotationImage: props.annotationImage,

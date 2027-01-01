@@ -84,7 +84,7 @@ function openNote(
 const checklist = openNote(
   "checklist",
   "Tighten the release checklist",
-  "2026-06-12T18:08:00.000Z",
+  "2026-06-12T18:10:00.000Z",
   { repository: "acme/widgets", attachmentCount: 2 },
 );
 const calendar = openNote("calendar", "Review the release calendar", "2026-06-12T18:09:00.000Z", {
@@ -99,6 +99,7 @@ const onboarding = openNote(
   {
     repository: "mayberuk/rucode",
     attachmentCount: 0,
+    author: { login: "agent", name: null, avatarUrl: null },
   },
 );
 const unnamed = openNote("parking", "Confirm the parking plan", "2026-06-12T18:09:00.000Z");
@@ -211,22 +212,30 @@ it.each([
   const groups = screen.getByRole("group").elements();
   expect(
     groups.map((group) => group.querySelector("[data-slot=command-group-label]")?.textContent),
-  ).toEqual(["Today · acme/widgets", "Today · mayberuk/rucode", "Today · No project", "Earlier"]);
+  ).toEqual(["Yours", "Agents"]);
   expect(groups.map((group) => Array.from(group.querySelectorAll("[role=option]")))).toEqual(
     [
-      ["Tighten the release checklist", "Review the release calendar"],
+      [
+        "Tighten the release checklist",
+        "Review the release calendar",
+        "Confirm the parking plan",
+        "Review the meeting agenda",
+        "Draft the workshop poster",
+      ],
       ["Sketch the onboarding copy"],
-      ["Confirm the parking plan"],
-      ["Review the meeting agenda", "Draft the workshop poster"],
     ].map((titles) => titles.map((title) => row(title).element())),
   );
   expect(
-    row(checklist.title).getByText("2 images · Open", { exact: true }).element(),
+    row(checklist.title).getByText("acme/widgets · 2 images · Open", { exact: true }).element(),
   ).toBeVisible();
   expect(
-    row(calendar.title).getByText("1 image · In progress", { exact: true }).element(),
+    row(calendar.title)
+      .getByText("acme/widgets · 1 image · In progress", { exact: true })
+      .element(),
   ).toBeVisible();
-  expect(row(onboarding.title).getByText("Open", { exact: true }).element()).toBeVisible();
+  expect(
+    row(onboarding.title).getByText("mayberuk/rucode · Open", { exact: true }).element(),
+  ).toBeVisible();
   expect(row(unnamed.title).getByText("Open", { exact: true }).element()).toBeVisible();
   expect(row(done.title).query()).toBeNull();
   expect(screen.getByText("No open notes", { exact: true }).query()).toBeNull();
@@ -678,10 +687,12 @@ it("lists another machine's notes beside this project's, marked with its machine
     { state: "open", host: "notes", limit: 200, sort: "created" },
     LAPTOP_ID,
   );
-  const marked = remote.getByText("Open · Laptop", { exact: true }).element();
+  const marked = remote.getByText("acme/widgets · Open · Laptop", { exact: true }).element();
   expect(marked.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
   expect(marked.querySelector("svg")?.classList).toContain("lucide-laptop");
-  const unmarked = row(checklist.title).getByText("2 images · Open", { exact: true }).element();
+  const unmarked = row(checklist.title)
+    .getByText("acme/widgets · 2 images · Open", { exact: true })
+    .element();
   expect(unmarked.querySelector("svg")).toBeNull();
   expect(marked.getBoundingClientRect().height).toBe(unmarked.getBoundingClientRect().height);
   await expect.element(searching()).not.toBeInTheDocument();
@@ -886,7 +897,7 @@ it("fits a long machine name at phone width and lets a tap select the row", asyn
   const hints = document.querySelector('[data-slot="command-footer"] > span');
   expect(hints?.textContent).toContain("Move");
   expect(hints).not.toBeVisible();
-  const line = remote.getByText(`Open · ${label}`, { exact: true }).element();
+  const line = remote.getByText(`acme/widgets · Open · ${label}`, { exact: true }).element();
   expect(line.scrollWidth).toBeGreaterThan(line.clientWidth);
   expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
   expect(remote.element().getBoundingClientRect().right).toBeLessThanOrEqual(390);

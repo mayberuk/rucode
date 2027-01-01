@@ -108,15 +108,6 @@ export async function readNoteLinkMetadata(
   return { url: result.value.url, displayKey: result.value.displayKey };
 }
 
-async function pickUpSentNote({ environmentId, key }: NoteChipRef, threadId: ThreadId) {
-  const note = await readHoldingNote(appAtomRegistry, { environmentId, key });
-  if (note?.status !== "open") return;
-  await runAtomCommand(appAtomRegistry, noteEnvironment.setStatus, {
-    environmentId,
-    input: { key: note.key, status: "picked-up", threadId },
-  });
-}
-
 /** Read afresh for sending a note on another machine, which copies none of its files. */
 export async function fetchNoteText(note: NoteChipRef, signal: AbortSignal): Promise<NoteText> {
   const result = await executeAtomQuery(
@@ -167,6 +158,4 @@ export async function linkNoteToThread(input: {
     { reportFailure: false },
   );
   if (result._tag === "Failure") throw squashAtomCommandFailure(result);
-  // Not awaited: the message is sent and linked, whatever becomes of the note's status.
-  void pickUpSentNote(note, input.threadId);
 }

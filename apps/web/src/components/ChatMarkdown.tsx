@@ -99,6 +99,7 @@ import React, {
 import { parseAssistantCitationHref } from "@t3tools/shared/assistantCitations";
 import { parseComposerContextHref } from "@t3tools/shared/composerContextReferences";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
+import { formatNoteLink, parseNoteLinkHref } from "@t3tools/shared/noteLinks";
 import { parseWorkflowRunHref } from "@t3tools/shared/workflowRunLinks";
 import { Link } from "@tanstack/react-router";
 import { AssistantCitationEmbed } from "./chat/AssistantCitationChip";
@@ -1710,6 +1711,13 @@ const CHAT_MARKDOWN_COMPONENTS = {
           number={number === undefined ? undefined : number + (citations?.offset ?? 0)}
         />
       );
+    }
+    // A pasted link becomes a chip when this client can open its note, so one still written as a
+    // link cannot be opened here: show its title and keep the link for copying.
+    const noteLink = href ? parseNoteLinkHref(href) : null;
+    if (noteLink) {
+      const title = hastPlainTextDeep(node);
+      return <span data-markdown-copy={formatNoteLink(noteLink, title)}>{title}</span>;
     }
     const threadLink = href ? parseChatThreadLinkHref(href, environmentId, linkAddresses) : null;
     if (threadLink) {

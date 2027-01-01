@@ -6,9 +6,6 @@ import type { NoteChipRef } from "~/lib/noteContext";
 
 import { notePickerAttachCount, notePickerSections, togglePickerNote } from "./notePicker.logic";
 
-const now = new Date("2026-06-12T19:00:00.000Z");
-const options = { now, timeZone: "UTC", query: "" };
-
 function note(
   key: string,
   title: string,
@@ -38,128 +35,57 @@ function note(
   };
 }
 
-const midnight = note(
-  "checklist",
-  "Tighten the release checklist",
-  "2026-06-12T00:00:00.000Z",
-  "acme/widgets",
+const agent = (entry: IssueListEntry): IssueListEntry => ({
+  ...entry,
+  author: { login: "agent", name: null, avatarUrl: null },
+});
+const mine = (entry: IssueListEntry): IssueListEntry => ({
+  ...entry,
+  author: { login: "you", name: null, avatarUrl: null },
+});
+
+const oldest = mine(note("draft", "Draft the announcement", "2026-06-07T19:00:00.000Z"));
+const newest = mine(note("release-copy", "Review the release copy", "2026-06-12T17:00:00.000Z"));
+// A note from before authors were recorded counts as the person's own.
+const unsigned = note("flowers", "Order flowers", "2026-06-12T12:00:00.000Z");
+const agentOlder = agent(note("budget", "Review the budget", "2026-06-11T22:00:00.000Z"));
+const agentNewest = agent(
+  note("onboarding", "Sketch the onboarding copy", "2026-06-12T18:00:00.000Z", "acme/widgets"),
 );
-const afternoon = note(
-  "release-copy",
-  "Review the release copy",
-  "2026-06-12T17:00:00.000Z",
-  "acme/widgets",
-);
-const otherRepository = note(
-  "onboarding",
-  "Sketch the onboarding copy",
-  "2026-06-12T01:00:00.000Z",
-  "mayberuk/rucode",
-);
-const unnamed = note("flowers", "Order flowers", "2026-06-12T12:00:00.000Z");
-const yesterday = note(
-  "yesterday",
-  "Update the meeting agenda",
-  "2026-06-11T23:59:59.999Z",
-  "mayberuk/rucode",
-);
-const yesterdayWidgets = note(
-  "yesterday-widgets",
-  "Review the budget",
-  "2026-06-11T22:00:00.000Z",
-  "acme/widgets",
-);
-const yesterdayUnnamed = note("lunch", "Book the lunch table", "2026-06-11T12:00:00.000Z");
-const earlier = note("draft", "Draft the announcement", "2026-06-07T19:00:00.000Z", "acme/widgets");
 const done = note("done", "Tighten release notes", "2026-06-12T06:00:00.000Z", "acme/done", {
   category: "closed",
   name: "Done",
 });
-const oldDone = note(
-  "old-done",
-  "Archive the meeting record",
-  "2026-06-08T06:00:00.000Z",
-  undefined,
-  {
-    category: "closed",
-    name: "Done",
-  },
-);
-const rows = [
-  earlier,
-  afternoon,
-  yesterday,
-  done,
-  yesterdayUnnamed,
-  unnamed,
-  midnight,
-  oldDone,
-  yesterdayWidgets,
-  otherRepository,
-];
+const rows = [oldest, agentOlder, newest, done, unsigned, agentNewest];
 
 describe("notePickerSections", () => {
-  it("orders today by repository and creation time, then flattens older days newest first", () => {
-    expect(notePickerSections(rows, options)).toEqual([
-      { kind: "today", repository: "acme/widgets", rows: [midnight, afternoon] },
-      { kind: "today", repository: "mayberuk/rucode", rows: [otherRepository] },
-      { kind: "today", repository: null, rows: [unnamed] },
-      {
-        kind: "earlier",
-        repository: null,
-        rows: [yesterdayWidgets, yesterday, yesterdayUnnamed, earlier],
-      },
+  it("lists the person's notes before agents' notes, each newest first", () => {
+    expect(notePickerSections(rows, "")).toEqual([
+      { by: "yours", rows: [newest, unsigned, oldest] },
+      { by: "agents", rows: [agentNewest, agentOlder] },
     ]);
   });
 
-  it("uses the supplied timezone at midnight", () => {
-    expect(
-      notePickerSections([midnight, afternoon, yesterday], {
-        ...options,
-        timeZone: "America/Chicago",
-      }),
-    ).toEqual([
-      { kind: "today", repository: "acme/widgets", rows: [afternoon] },
-      { kind: "earlier", repository: null, rows: [midnight, yesterday] },
+  it("omits a group with no notes", () => {
+    expect(notePickerSections([agentOlder], " \t ")).toEqual([
+      { by: "agents", rows: [agentOlder] },
     ]);
   });
 
-  it("places today first even when a future-dated note is present", () => {
-    const tomorrow = note("tomorrow", "Sketch the poster", "2026-06-13T00:00:00.000Z");
-    expect(notePickerSections([yesterday, tomorrow, midnight], options)).toEqual([
-      { kind: "today", repository: "acme/widgets", rows: [midnight] },
-      { kind: "earlier", repository: null, rows: [tomorrow, yesterday] },
-    ]);
-  });
-
-  it.each(["release tighten", "  TIGHTEN   ReLeAsE\t"])(
+  it.each(["release review", "  REVIEW   ReLeAsE\t"])(
     "matches every title word in %j despite order, case and spacing",
     (query) => {
-      expect(notePickerSections(rows, { ...options, query })).toEqual([
-        { kind: "today", repository: "acme/widgets", rows: [midnight] },
-      ]);
+      expect(notePickerSections(rows, query)).toEqual([{ by: "yours", rows: [newest] }]);
     },
   );
 
-  it("finds an older title without creating empty today groups", () => {
-    expect(notePickerSections(rows, { ...options, query: "announcement draft" })).toEqual([
-      { kind: "earlier", repository: null, rows: [earlier] },
-    ]);
-  });
-
-  it("treats a whitespace-only query as empty", () => {
-    expect(notePickerSections([midnight], { ...options, query: " \t " })).toEqual([
-      { kind: "today", repository: "acme/widgets", rows: [midnight] },
-    ]);
-  });
-
   it.each([
     ["empty rows", [], ""],
-    ["only done notes", [done, oldDone], ""],
+    ["only closed notes", [done], ""],
     ["no matching title", rows, "release absent"],
-    ["a word present only in a repository", [midnight], "widgets"],
+    ["a word present only in a repository", [agentNewest], "widgets"],
   ] as const)("omits sections for %s", (_case, entries, query) => {
-    expect(notePickerSections(entries, { ...options, query })).toEqual([]);
+    expect(notePickerSections(entries, query)).toEqual([]);
   });
 });
 

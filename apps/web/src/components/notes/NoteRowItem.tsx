@@ -153,7 +153,7 @@ export function NoteRowItem(props: {
       text: date,
       tone: undefined,
       place:
-        "order-5 whitespace-nowrap tabular-nums @lg/notes:order-6 @lg/notes:min-w-12 @lg/notes:text-end",
+        "order-5 whitespace-nowrap tabular-nums @lg/notes:order-6 @lg/notes:min-w-12 @lg/notes:shrink-0 @lg/notes:text-end",
     },
   ];
   const first = [kindPart, ...tagParts, ...endParts].find((part) => part.text);

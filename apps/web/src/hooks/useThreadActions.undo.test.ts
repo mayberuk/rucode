@@ -1,10 +1,6 @@
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import {
-  IssueTrackerKind,
-  type IssueRef,
-  type IssueState,
-  type ThreadIssueLink,
-} from "@t3tools/contracts/issue";
+import { IssueTrackerKind, type IssueRef, type ThreadIssueLink } from "@t3tools/contracts/issue";
+import type { NoteStatus } from "@t3tools/contracts/note";
 import * as Cause from "effect/Cause";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -64,10 +60,10 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (original) => ({
   ...(await original<typeof import("@t3tools/client-runtime/state/runtime")>()),
   executeAtomQuery: issueReads,
 }));
-vi.mock("../state/issues", () => ({
-  issueEnvironment: {
-    detail: (target: { environmentId: EnvironmentId; input: IssueRef }) => target,
-    setState: "setIssueState",
+vi.mock("../state/issues", () => ({ issueEnvironment: { setState: "setIssueState" } }));
+vi.mock("../state/notes", () => ({
+  noteEnvironment: {
+    get: (target: { environmentId: EnvironmentId; input: { key: string } }) => target,
   },
 }));
 vi.mock("../state/server", async (original) => {
@@ -341,9 +337,9 @@ describe("settle and snooze Undo", () => {
 });
 
 describe("settling threads with linked notes", () => {
-  const open = { category: "open", name: "Open" } satisfies IssueState;
-  const inProgress = { category: "open", name: "In progress" } satisfies IssueState;
-  const done = { category: "closed", name: "Done", closeReason: "completed" } satisfies IssueState;
+  const note = (status: NoteStatus, threadId: ThreadId | null = target.threadId) =>
+    AsyncResult.success({ status, picked: threadId === null ? null : { threadId } });
+  const mine = () => note("picked-up");
 
   function linkedNote(key: string, tracker = "notes") {
     const ref = {
@@ -367,31 +363,42 @@ describe("settling threads with linked notes", () => {
   const first = linkedNote("1");
   const second = linkedNote("2");
   const closed = linkedNote("3");
+  const attached = linkedNote("6");
+  const elsewhere = linkedNote("7");
   const external = linkedNote("4", "github");
-  const detail = (state: IssueState) => AsyncResult.success({ state });
 
-  it("reads all linked notes before settling and restores the open states after unsettle succeeds", async () => {
-    threadShell.issues = [first.link, second.link, closed.link, external.link];
-    const firstRead = Promise.withResolvers<ReturnType<typeof detail>>();
-    const secondRead = Promise.withResolvers<ReturnType<typeof detail>>();
+  it("counts and restores only the linked notes this thread picked up", async () => {
+    threadShell.issues = [
+      first.link,
+      second.link,
+      closed.link,
+      attached.link,
+      elsewhere.link,
+      external.link,
+    ];
+    const firstRead = Promise.withResolvers<ReturnType<typeof note>>();
+    const secondRead = Promise.withResolvers<ReturnType<typeof note>>();
     issueReads
       .mockReturnValueOnce(firstRead.promise)
       .mockReturnValueOnce(secondRead.promise)
-      .mockResolvedValueOnce(detail(done));
+      .mockResolvedValueOnce(note("closed"))
+      // Attached to a message here, which links the note without picking it up.
+      .mockResolvedValueOnce(note("open", null))
+      .mockResolvedValueOnce(note("picked-up", ThreadId.make("another-thread")));
     const settling = useThreadActions().settleThread(target);
 
-    expect(issueReads).toHaveBeenCalledTimes(3);
-    for (const [index, input] of [first.ref, second.ref, closed.ref].entries()) {
+    expect(issueReads).toHaveBeenCalledTimes(5);
+    for (const [index, { ref }] of [first, second, closed, attached, elsewhere].entries()) {
       const [registry, query, options] = issueReads.mock.calls[index]!;
       expect(registry === appAtomRegistry).toBe(true);
-      expect(query).toEqual({ environmentId: target.environmentId, input });
+      expect(query).toEqual({ environmentId: target.environmentId, input: { key: ref.key } });
       expect(options).toMatchObject({ refresh: true, reportFailure: false });
     }
     expect(commands.settle).not.toHaveBeenCalled();
-    secondRead.resolve(detail(inProgress));
+    secondRead.resolve(mine());
     await secondRead.promise;
     expect(commands.settle).not.toHaveBeenCalled();
-    firstRead.resolve(detail(open));
+    firstRead.resolve(mine());
     await settling;
     expect(commands.settle).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
@@ -422,8 +429,8 @@ describe("settling threads with linked notes", () => {
     unsettled.resolve(AsyncResult.success(undefined));
     await vi.advanceTimersByTimeAsync(0);
     expect(commands.setIssueState.mock.calls).toEqual([
-      [{ environmentId: target.environmentId, input: { ...first.ref, state: "Open" } }],
-      [{ environmentId: target.environmentId, input: { ...second.ref, state: "In progress" } }],
+      [{ environmentId: target.environmentId, input: { ...first.ref, state: "Picked up" } }],
+      [{ environmentId: target.environmentId, input: { ...second.ref, state: "Picked up" } }],
     ]);
     expect(commands.unsettle.mock.invocationCallOrder[0]).toBeLessThan(
       commands.setIssueState.mock.invocationCallOrder[0]!,
@@ -439,7 +446,7 @@ describe("settling threads with linked notes", () => {
     async (step) => {
       threadShell.issues = [first.link];
       threadShell.pinnedAt = "2026-01-01T00:00:00.000Z";
-      issueReads.mockResolvedValueOnce(detail(open));
+      issueReads.mockResolvedValueOnce(mine());
       commands[step].mockResolvedValueOnce(
         AsyncResult.failure(Cause.fail(new Error(`Could not ${step}`))),
       );
@@ -462,7 +469,7 @@ describe("settling threads with linked notes", () => {
   it("reports the first note restore failure and leaves the thread unsettled", async () => {
     const third = linkedNote("5");
     threadShell.issues = [first.link, second.link, third.link];
-    issueReads.mockResolvedValue(detail(open));
+    issueReads.mockResolvedValue(mine());
     const firstRestore =
       Promise.withResolvers<ReturnType<typeof AsyncResult.failure<never, Error>>>();
     commands.setIssueState
@@ -494,12 +501,12 @@ describe("settling threads with linked notes", () => {
     threadShell.issues = [first.link, second.link];
     if (rejected) issueReads.mockRejectedValueOnce(new Error(message));
     else issueReads.mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error(message))));
-    const goodRead = Promise.withResolvers<ReturnType<typeof detail>>();
+    const goodRead = Promise.withResolvers<ReturnType<typeof note>>();
     issueReads.mockReturnValueOnce(goodRead.promise);
     const settling = useThreadActions().settleThread(target);
     await vi.advanceTimersByTimeAsync(0);
     expect(commands.settle).not.toHaveBeenCalled();
-    goodRead.resolve(detail(inProgress));
+    goodRead.resolve(mine());
     await settling;
 
     expect(commands.settle).toHaveBeenCalledOnce();
@@ -507,31 +514,31 @@ describe("settling threads with linked notes", () => {
     await currentUndo()();
     expect(commands.setIssueState).toHaveBeenCalledExactlyOnceWith({
       environmentId: target.environmentId,
-      input: { ...second.ref, state: "In progress" },
+      input: { ...second.ref, state: "Picked up" },
     });
   });
 
   it.each([0, 1])("settles at two seconds with %i of the note reads finished", async (count) => {
     threadShell.issues = [first.link, second.link];
-    const read = Promise.withResolvers<ReturnType<typeof detail>>();
-    const late = Promise.withResolvers<ReturnType<typeof detail>>();
+    const read = Promise.withResolvers<ReturnType<typeof note>>();
+    const late = Promise.withResolvers<ReturnType<typeof note>>();
     issueReads.mockReturnValueOnce(read.promise).mockReturnValueOnce(late.promise);
     const settling = useThreadActions().settleThread(target);
     await vi.advanceTimersByTimeAsync(1_999);
     expect(commands.settle).not.toHaveBeenCalled();
-    if (count === 1) read.resolve(detail(open));
+    if (count === 1) read.resolve(mine());
     await vi.advanceTimersByTimeAsync(1);
     expect(commands.settle).toHaveBeenCalledOnce();
     await settling;
     expect(useThreadUndoNotice.getState().notice?.notesMarkedDone).toBe(count);
 
-    read.resolve(detail(open));
-    late.resolve(detail(inProgress));
+    read.resolve(mine());
+    late.resolve(mine());
     await vi.advanceTimersByTimeAsync(0);
     await currentUndo()();
     expect(commands.setIssueState.mock.calls).toEqual(
       count === 1
-        ? [[{ environmentId: target.environmentId, input: { ...first.ref, state: "Open" } }]]
+        ? [[{ environmentId: target.environmentId, input: { ...first.ref, state: "Picked up" } }]]
         : [],
     );
   });
@@ -587,7 +594,7 @@ describe("settling threads with linked notes", () => {
 
   it("does not offer Undo when settle fails after reading an open note", async () => {
     threadShell.issues = [first.link];
-    issueReads.mockResolvedValueOnce(detail(open));
+    issueReads.mockResolvedValueOnce(mine());
     const failure = AsyncResult.failure(Cause.fail(new Error("Could not settle")));
     commands.settle.mockResolvedValueOnce(failure);
 

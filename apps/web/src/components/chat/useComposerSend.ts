@@ -1334,7 +1334,8 @@ export function useComposerSend(input: ComposerSendInput) {
         composerReviewComments.length +
         composerThreadContexts.length +
         composerEnvironmentContexts.length +
-        composerSlackContexts.length,
+        composerSlackContexts.length +
+        draftNotesIn(composerDraftTarget, promptForSend).length,
     });
     const feedbackCommand =
       ctxSelectedProvider === "codex" &&

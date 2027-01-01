@@ -4093,8 +4093,12 @@ export const layerWsRpc = (
           [WS_METHODS.notesAdd]: (input) => noteIntake.add({ ...input, by: "user", trusted: true }),
           [WS_METHODS.notesStart]: (input) => noteActions.start(input),
           [WS_METHODS.notesStop]: (input) => noteActions.stop(input),
+          // Only Start picks a note up. Older apps also ask for it when a message carries a note,
+          // which is no sign that anyone works on it, and settling that chat would close it.
           [WS_METHODS.notesSetStatus]: (input) =>
-            noteActions.setStatus({ ...input, trusted: true }),
+            input.status === "picked-up"
+              ? noteActions.get({ key: input.key })
+              : noteActions.setStatus({ ...input, trusted: true }),
           [WS_METHODS.notesLater]: (input) => noteActions.later(input),
           [WS_METHODS.notesSetComesBack]: (input) => noteActions.setComesBack(input),
           [WS_METHODS.notesUndo]: (input) => noteActions.undo(input),

@@ -3,7 +3,6 @@ import type { ComposerContextId } from "@t3tools/contracts/composerContext";
 import { useGT, useLocale, plural, part } from "gt-react";
 import { useRef, useState, type ReactElement } from "react";
 
-import { useNowMinute } from "~/hooks/useNowMinute";
 import { noteContextId, type NoteChipRef } from "~/lib/noteContext";
 import { useEnvironmentMachines, useEnvironments } from "~/state/environments";
 import { useIssueList } from "~/state/issues";
@@ -44,8 +43,7 @@ export function NotePicker(props: NotePickerProps): ReactElement {
 
 function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: NotePickerProps) {
   const gt = useGT();
-  const nowMinute = useNowMinute();
-  const now = new Date(`${nowMinute}:00Z`);
+
   const environments = useEnvironments().environments;
   const machines = useEnvironmentMachines();
   const locale = useLocale();
@@ -100,9 +98,7 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
 
   const pending = list.isPending || searching;
   const loading = pending && rows.length === 0 && error === null;
-  const sections = notePickerSections(rows, { query, now });
-  // A bare "Today" under a named one reads as the same heading twice.
-  const namedToday = sections.some((section) => section.repository !== null);
+  const sections = notePickerSections(rows, query);
   const visibleIds = sections.flatMap((section) => section.rows.map((row) => row.id));
   const available = new Map(rows.map((row) => [row.id, row.note]));
   const activeId =
@@ -170,14 +166,12 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
           aria-multiselectable
           scrollAreaClassName="min-h-0 max-h-96"
         >
-          {sections.map(({ kind, repository, rows }) => (
-            <CommandGroup key={repository ?? kind}>
+          {sections.map(({ by, rows }) => (
+            <CommandGroup key={by}>
               <CommandGroupLabel>
-                {kind === "earlier"
-                  ? gt({ context: "day header in the note picker" })`Earlier`
-                  : repository === null && !namedToday
-                    ? gt({ context: "day header in the notes list" })`Today`
-                    : gt`Today · ${{ repository: repository ?? gt`No project` }}`}
+                {by === "yours"
+                  ? gt({ context: "notes written by the person" })`Yours`
+                  : gt({ context: "notes written by agents" })`Agents`}
               </CommandGroupLabel>
               {rows.map((row) => {
                 const checked = selection.has(row.id);
@@ -202,6 +196,7 @@ function ProjectNotePicker({ environmentId, projectId, onAttach, onClose }: Note
                         <NoteTitleText title={row.title} noteKey={row.key} />
                       </span>
                       <span className="truncate text-secondary-label text-xs in-data-active:text-accent-foreground">
+                        {row.repository ? `${row.repository} · ` : null}
                         {imageCount > 0 ? (
                           <>
                             {gt`${plural({ count: imageCount }, { one: part`${{ count: imageCount }} image`, other: part`${{ count: imageCount }} images` })}`}
