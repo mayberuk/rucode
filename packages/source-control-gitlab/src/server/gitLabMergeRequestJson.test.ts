@@ -201,6 +201,20 @@ describe("decodePipelineStageChecksJson", () => {
     ).toBeNull();
     expect(
       expectSuccess(
+        decodePipelineStageChecksJson(
+          JSON.stringify({
+            data: {
+              project: {
+                mergeRequest: { headPipeline: { status: "FAILED", stages: { nodes: [] } } },
+              },
+            },
+          }),
+          "https://gitlab.example.com",
+        ),
+      ),
+    ).toMatchObject([{ name: "Pipeline", status: "failure" }]);
+    expect(
+      expectSuccess(
         decodePipelineStageChecksJson(stagesJson([], true), "https://gitlab.example.com"),
       ),
     ).toBeNull();

@@ -1326,7 +1326,7 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
       const starting = yield* a.call("task_status", { taskId: delegated.taskId });
       expect(starting.structuredContent).toMatchObject({
         status: "starting",
-        workState: "working",
+        workState: "waiting_to_start",
       });
       yield* Ref.set(thread.status, "running");
 
@@ -3042,7 +3042,10 @@ it.effect("a follow-up queued there is pending here until its run starts there",
       const tasks = (yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents;
       expect(tasks.find((task) => task.id === queued)?.status).toBe("pending");
       const status = yield* a.call("task_status", { taskId: queued });
-      expect(status.structuredContent).toMatchObject({ status: "queued", workState: "working" });
+      expect(status.structuredContent).toMatchObject({
+        status: "queued",
+        workState: "waiting_to_start",
+      });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

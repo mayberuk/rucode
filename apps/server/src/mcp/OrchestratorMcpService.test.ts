@@ -947,6 +947,18 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
           assert.include(waiting.next ?? "", "Check task_status", reason);
           assert.notInclude(waiting.next ?? "", "Do not wait", reason);
         }
+        childRuns = [
+          makeRun({
+            id: cutRunId,
+            threadId: childThreadId,
+            ordinal: 1,
+            status: "preparing",
+            delegatedTaskId: taskId,
+          }),
+        ];
+        const preparing = yield* service.taskStatus(scope, taskId);
+        assert.equal(preparing.workState, "waiting_to_start");
+        assert.equal(preparing.status, "starting");
         childRuns = baseChildRuns;
         const held = yield* service.taskStatus(scope, taskId);
         assert.equal(held.status, "running");

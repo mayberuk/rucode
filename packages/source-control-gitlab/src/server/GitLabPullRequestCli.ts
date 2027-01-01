@@ -2472,7 +2472,7 @@ export const make = Effect.gen(function* () {
                   false,
                 ),
               };
-        if (input.downstreamChecks === false || detail.headPipeline === undefined) return detail;
+        if (input.downstreamChecks === false) return detail;
         const stages = yield* pipelineStageChecks({ ...input, url: detail.url });
         if (stages === null) {
           return {

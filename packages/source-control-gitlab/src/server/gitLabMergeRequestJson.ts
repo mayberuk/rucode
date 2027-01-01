@@ -389,6 +389,7 @@ export const PIPELINE_STAGES_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String
     mergeRequest(iid: $iid) {
       headPipeline {
         path
+        status
         project { id }
         stages(first: 100) {
           nodes {
@@ -497,6 +498,7 @@ const RawPipelineStagesSchema = Schema.Struct({
                 headPipeline: Schema.NullOr(
                   Schema.Struct({
                     path: OptionalString,
+                    status: OptionalString,
                     project: Schema.optional(Schema.NullOr(Schema.Struct({ id: OptionalString }))),
                     stages: Schema.optional(
                       Schema.NullOr(
@@ -658,6 +660,15 @@ export function decodePipelineStageChecksJson(
           : [toJobCheck(job, { name: jobName, projectId, link })]),
       );
     }
+  }
+  // A pipeline GitLab failed or skipped before creating jobs has no stages, only its own status.
+  if (checks.length === 0 && pipeline.stages?.nodes.length === 0 && trimmed(pipeline.status)) {
+    checks.push({
+      name: "Pipeline",
+      status: toPipelineStatus(pipeline.status),
+      description: null,
+      url: link(trimmed(pipeline.path)),
+    });
   }
   return Result.succeed(checks.length === 0 ? null : checks);
 }

@@ -3415,7 +3415,9 @@ const make = Effect.gen(function* () {
     const waitingToStart =
       task.result === null &&
       waitingRun !== undefined &&
-      (waitingRun.status === "queued" || waitingRun.status === "starting") &&
+      (waitingRun.status === "queued" ||
+        waitingRun.status === "preparing" ||
+        waitingRun.status === "starting") &&
       waitingRun.startedAt === null;
     const workState =
       task.result !== null
@@ -3441,7 +3443,9 @@ const make = Effect.gen(function* () {
             task.cancelledRunId !== undefined && runStatus === "completed"
             ? "interrupted"
             : runStatus
-          : workingTaskStatus(runStatus);
+          : waitingToStart && waitingRun.status === "preparing"
+            ? "starting"
+            : workingTaskStatus(runStatus);
     // Fetch assistant transcript records only when deriving an unstored result or a distinct follow-up summary.
     const summaryRun =
       task.result === null && isTerminalTaskStatus(status) ? taskResultRun : undefined;
@@ -4890,9 +4894,7 @@ const make = Effect.gen(function* () {
           );
           // A retry replays the first call's events, and today's readings may not explain them.
           const accountNotice =
-            childRunEvent?.event.type === "run.created" &&
-            !childRunEvent.event.payload.accountWait &&
-            !isRetryOfAcceptedDelegation
+            childRunEvent?.event.type === "run.created" && !isRetryOfAcceptedDelegation
               ? yield* namedAccountNotice(
                   input.target,
                   account.choice?.accountKey,

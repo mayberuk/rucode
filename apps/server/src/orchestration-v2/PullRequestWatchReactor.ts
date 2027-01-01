@@ -232,8 +232,7 @@ function planRead(
       watch.checksPending === undefined ||
       (watch.checksAwaitedSince != null &&
         now - Date.parse(watch.checksAwaitedSince) >= PULL_REQUEST_WATCH_NO_CHECKS_MS) ||
-      (watch.checksUnreadSince != null &&
-        now - Date.parse(watch.checksUnreadSince) >= PULL_REQUEST_WATCH_NO_CHECKS_MS) ||
+      watch.checksUnreadSince != null ||
       (watch.quietChecks !== undefined &&
         watch.quietChecks.told !== true &&
         now - Date.parse(watch.quietChecks.since) >= PULL_REQUEST_WATCH_QUIET_CHECKS_MS),
