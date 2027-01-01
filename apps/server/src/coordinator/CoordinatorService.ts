@@ -105,6 +105,7 @@ import type { Answered } from "./answeredQuestions.ts";
 import { CoordinatorCalls, superseded } from "./CoordinatorCalls.ts";
 import { renderLog, UNREADABLE_LOG } from "./coordinatorLog.ts";
 import * as CoordinatorRecords from "./coordinatorRecords.ts";
+import * as mergePaper from "./mergePaper.ts";
 import { CoordinatorGrant, nowIso, storeFailed } from "./CoordinatorGrant.ts";
 import { StopSwitch } from "../chief/services.ts";
 import { StopControl } from "./StopSwitch.ts";
@@ -390,6 +391,21 @@ export class CoordinatorService extends Context.Service<
       caller: CoordinatorCaller,
       target: DeletionTarget,
     ) => Effect.Effect<void, CoordinatorError>;
+    /** Any chat, because reviewers are helpers and not the coordinator. */
+    readonly markReviewed: (
+      caller: CoordinatorCaller,
+      input: {
+        /** `host/owner/name`. */
+        readonly repository: string;
+        readonly number: number;
+        readonly commit: string;
+        readonly reviewedBy: string;
+      },
+    ) => Effect.Effect<void, CoordinatorError>;
+    readonly withdrawMark: (
+      caller: CoordinatorCaller,
+      input: { readonly repository: string; readonly number: number },
+    ) => Effect.Effect<void, CoordinatorError>;
     /** Person only. Clears the failed `dead-letters` source entry once no unread letter is left. */
     readonly markDeadLetterRead: (
       caller: CoordinatorCaller,
@@ -509,6 +525,8 @@ export const unavailable: CoordinatorService["Service"] = {
   retireStandingOrder: refuseUnconfigured,
   recordCreation: refuseUnconfigured,
   completeDeletion: refuseUnconfigured,
+  markReviewed: refuseUnconfigured,
+  withdrawMark: refuseUnconfigured,
   markDeadLetterRead: refuseUnconfigured,
   watch: refuseUnconfigured,
   removeWatch: refuseUnconfigured,
@@ -2300,6 +2318,23 @@ const make = Effect.gen(function* () {
     return yield* mutating(grant.completeDeletion(asGrantCaller(caller), target));
   });
 
+  const markReviewed = Effect.fn("CoordinatorService.markReviewed")(function* (
+    caller: CoordinatorCaller,
+    input: Parameters<CoordinatorService["Service"]["markReviewed"]>[1],
+  ) {
+    if (caller.kind !== "thread") return yield* refuse("A review mark comes from a chat.");
+    yield* mergePaper
+      .markReviewed(store, { ...input, threadId: caller.threadId })
+      .pipe(Effect.mapError(storeFailed));
+  });
+
+  const withdrawMark = Effect.fn("CoordinatorService.withdrawMark")(function* (
+    _caller: CoordinatorCaller,
+    input: Parameters<CoordinatorService["Service"]["withdrawMark"]>[1],
+  ) {
+    yield* mergePaper.withdrawMark(store, input).pipe(Effect.mapError(storeFailed));
+  });
+
   const markDeadLetterRead = Effect.fn("CoordinatorService.markDeadLetterRead")(function* (
     caller: CoordinatorCaller,
     id: string,
@@ -2468,6 +2503,8 @@ const make = Effect.gen(function* () {
     retireStandingOrder,
     recordCreation,
     completeDeletion,
+    markReviewed,
+    withdrawMark,
     markDeadLetterRead,
     watch,
     removeWatch,

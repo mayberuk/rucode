@@ -958,7 +958,7 @@ export const ReviewLineComment = Schema.Struct({
   startLine: Schema.optional(PositiveInt),
   side: Schema.optional(
     Schema.Literals(["new", "old"]).annotate({
-      description: "Default new. old: line numbers in the base, for removed lines.",
+      description: "Default new. old: removed base lines.",
     }),
   ),
   body: TrimmedNonEmptyString,
@@ -967,13 +967,18 @@ export type ReviewLineComment = typeof ReviewLineComment.Type;
 
 const ReviewPullRequestTool = Tool.make("pull_request_review", {
   description:
-    "Submit a review: approve, request changes, or comment, with optional line comments. Approving needs expectedHeadSha (headSha in pull_request_read). Refuses if the head moved from it.",
+    "Review a PR. Approving needs expectedHeadSha from pull_request_read; refuses a moved head.",
   parameters: Schema.Struct({
     ...ThreadPullRequestInput.fields,
     verdict: PullRequestReviewVerdict,
     expectedHeadSha: Schema.optional(TrimmedNonEmptyString),
     body: Schema.optional(Schema.String),
     comments: Schema.optional(Schema.Array(ReviewLineComment).check(Schema.isMaxLength(50))),
+    reviewedBy: Schema.optional(
+      Schema.String.annotate({
+        description: "Who reviewed this head and found it ready. Stored, not posted.",
+      }).pipe(Schema.decodeTo(TrimmedNonEmptyString.check(Schema.isMaxLength(120)))),
+    ),
   }),
   success: Schema.Struct(PullRequestIdentity),
   failure: PullRequestToolError,

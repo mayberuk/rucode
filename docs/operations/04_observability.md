@@ -116,3 +116,61 @@ could not be read count as disallowed.
 Chief still asks every question today. A small follow-up would let Chief go ahead on its own for
 a kind that qualifies. The second query starts counting with this release, so the earliest decision
 is about a week after installation.
+
+## What the merging watcher would have done
+
+RuCode writes down, for each green pull request the standing permissions allow merging, whether a
+merging watcher would have merged it. Set `state` as above, then compare that with what GitHub says
+was merged since the first record. This needs `sqlite3`, `jq` and `gh`.
+
+```sh
+(
+set -eu
+paper=$(sqlite3 -readonly -json "$state/statev2.sqlite" <<'SQL'
+SELECT json_extract(body_json,'$.repository') AS repository, json_extract(body_json,'$.number') AS number,
+  json_extract(body_json,'$.commit') AS head, json_extract(body_json,'$.verdict') AS verdict,
+  json_extract(body_json,'$.why') AS why, created_at AS seen
+FROM coordinator_records WHERE kind='merge-paper';
+SQL
+)
+if [ -z "$paper" ]; then echo 'No paper records yet.'; exit; fi
+since=$(printf '%s' "$paper" | jq -r 'map(.seen) | min[0:10]')
+printf '%s' "$paper" | jq -r 'map(.repository) | unique[]' |
+while read -r repository; do
+  # A search in a repository `gh` cannot see answers with an empty list, not an error.
+  if gh repo view "$repository" --json name </dev/null >/dev/null &&
+    merges=$(gh pr list -R "$repository" --state merged --search "merged:>=$since" --limit 1000 \
+      --json number,headRefOid,mergedAt </dev/null); then
+    printf '%s' "$merges" | jq -c --arg repository "$repository" \
+      '{$repository, merges: ., problem: (if length < 1000 then null else "only 1000 merges were read" end)}'
+  else
+    jq -cn --arg repository "$repository" '{$repository, merges: [], problem: "its merges could not be read"}'
+  fi
+done |
+jq -rs --argjson paper "$paper" '
+  def key: "\(.repository)#\(.number)@\(.head)";
+  map(select(.problem)) as $partial
+  | [.[] | .repository as $repository | .merges[] | {$repository, number, head: .headRefOid}] as $merged
+  | ($paper | map({(key): .}) | add) as $written
+  | [$merged[] | . + ($written[key] as $record
+      | if $record == null then {outcome: "not on paper"}
+        elif $record.verdict == "would-merge" then {outcome: "agree"}
+        else {outcome: "only agents", why: $record.why} end)]
+    + [$paper[] | select(.verdict == "would-merge"
+        and (key | IN($merged[] | key) | not)
+        and (.repository | IN($partial[].repository) | not))
+        | . + {outcome: "only paper", why: null}]
+  | . as $rows
+  | def count($outcome): [$rows[] | select(.outcome == $outcome)] | length;
+    ($rows[] | [.outcome, "\(.repository)#\(.number)", .head[0:12], .why // empty] | join("  ")),
+    ($partial[] | "\(.repository): \(.problem)."),
+    (if $partial == [] then "" else "INCOMPLETE: " end)
+      + "agree \(count("agree")), only agents \(count("only agents")), "
+      + "not on paper \(count("not on paper")), only paper \(count("only paper")), "
+      + "merges read \($merged | length)"
+'
+)
+```
+
+`not on paper` also holds pull requests that no overseen chat had or that nobody watched. A
+repository with no paper record at all is not asked.

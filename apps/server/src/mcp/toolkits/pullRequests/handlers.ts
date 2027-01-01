@@ -2113,19 +2113,93 @@ const make = Effect.gen(function* () {
               "Approving needs expectedHeadSha: the headSha pull_request_read reported for the commits you reviewed.",
           });
         }
-        const { target, ref } = yield* locate(input);
+        const { reviewedBy, expectedHeadSha } = input;
+        const refuse = (detail: string) => Effect.fail(new PullRequestForgeError({ detail }));
+        let mark:
+          | {
+              readonly service: CoordinatorService["Service"];
+              readonly commit: string;
+              readonly reviewedBy: string;
+            }
+          | undefined;
+        if (reviewedBy !== undefined) {
+          if (expectedHeadSha === undefined) {
+            return yield* refuse(
+              "reviewedBy needs expectedHeadSha: the headSha pull_request_read reported for the commits that were reviewed.",
+            );
+          }
+          if (input.verdict === "request-changes") {
+            return yield* refuse("reviewedBy is for a review that found nothing left to change.");
+          }
+          if (Option.isNone(coordinator))
+            return yield* refuse("This server keeps no review marks.");
+          mark = { service: coordinator.value, commit: expectedHeadSha, reviewedBy };
+        }
+        const { thread, target, ref } = yield* locate(input);
+        const caller = { kind: "thread", threadId: thread.id } as const;
+        const pullRequest = {
+          repository: `${target.host}/${target.repository}`.toLowerCase(),
+          number: target.number,
+        };
         const comments = yield* reviewComments(ref, input.comments ?? []);
+        if (mark !== undefined) {
+          // A cached detail could still show the head from before the last push.
+          yield* pullRequests.invalidate({ reference: ref });
+          const { headSha } = yield* pullRequests
+            .detail({ ...ref, allowStale: false })
+            .pipe(Effect.mapError(forgeFailure));
+          if (headSha !== mark.commit) {
+            return yield* refuse(
+              `The head is now ${headSha ?? "unknown"}, not ${mark.commit}. Review the new commits first.`,
+            );
+          }
+        }
+        const saveMark = (failure: string) =>
+          mark === undefined
+            ? Effect.void
+            : mark.service
+                .markReviewed(caller, {
+                  ...pullRequest,
+                  commit: mark.commit,
+                  reviewedBy: mark.reviewedBy,
+                })
+                .pipe(
+                  Effect.mapError((cause) => new PullRequestForgeError({ detail: failure, cause })),
+                );
+        const markOnly =
+          mark !== undefined &&
+          input.verdict === "comment" &&
+          (input.body ?? "").trim() === "" &&
+          comments.length === 0;
+        if (markOnly) {
+          yield* saveMark("The review mark was not saved. Try again.");
+          return identityOf(target);
+        }
+        // Before posting: a mark that outlives the objection would call the commit reviewed.
+        if (input.verdict === "request-changes" && Option.isSome(coordinator)) {
+          yield* coordinator.value.withdrawMark(caller, pullRequest).pipe(
+            Effect.mapError(
+              (cause) =>
+                new PullRequestForgeError({
+                  detail:
+                    "The older review mark could not be withdrawn, so nothing was posted. Try again.",
+                  cause,
+                }),
+            ),
+          );
+        }
         yield* pullRequests
           .submitReview({
             ...ref,
             verdict: input.verdict,
             body: input.body ?? "",
             comments,
-            ...(input.expectedHeadSha === undefined
-              ? {}
-              : { expectedHeadSha: input.expectedHeadSha }),
+            ...(expectedHeadSha === undefined ? {} : { expectedHeadSha }),
           })
           .pipe(Effect.mapError(forgeFailure));
+        yield* saveMark(
+          "The review was posted, but the mark was not saved. Retry with verdict comment, reviewedBy and no body.",
+        );
         return identityOf(target);
       }),
     ),

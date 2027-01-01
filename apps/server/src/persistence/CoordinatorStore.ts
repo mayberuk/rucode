@@ -180,9 +180,17 @@ const RecordKindSchema = Schema.Literals([
   "piece-wait",
   "work-reading",
   "list-event",
+  "review-mark",
+  "merge-paper",
 ]);
 
 export type CoordinatorRecordKind = typeof RecordKindSchema.Type;
+
+const reviewedPullRequest = {
+  repository: Schema.String,
+  number: Schema.Int,
+  commit: Schema.String,
+} as const;
 
 const recordBodySchemas = {
   call: CoordinatorCall,
@@ -297,6 +305,21 @@ const recordBodySchemas = {
   "piece-wait": PieceWaits,
   "work-reading": KeptReading,
   "list-event": ListEvent,
+  "review-mark": Schema.Struct({
+    ...reviewedPullRequest,
+    reviewedBy: Schema.String,
+    /** The chat that said so. */
+    threadId: ThreadId,
+    at: IsoDateTime,
+    withdrawn: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  "merge-paper": Schema.Struct({
+    ...reviewedPullRequest,
+    threadIds: Schema.Array(ThreadId),
+    verdict: Schema.Literals(["would-merge", "would-not-merge"]),
+    why: Schema.String,
+    at: IsoDateTime,
+  }),
 } as const satisfies Record<CoordinatorRecordKind, Schema.Top>;
 
 export type CoordinatorRecordBody<Kind extends CoordinatorRecordKind> =

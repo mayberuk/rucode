@@ -63,6 +63,7 @@ import {
   layer as schedulerLayer,
 } from "./WakeScheduler.ts";
 import { recordLaunch } from "./launchRecord.ts";
+import { markReviewed, withdrawMark } from "./mergePaper.ts";
 import type { InitiativeParts } from "./unstartedParts.ts";
 
 const START = Date.parse("2026-12-13T10:30:00.000Z");
@@ -1498,7 +1499,11 @@ describe("thread changes", () => {
             yield* flush([line(12, "0123456789ab", "10:30")]);
             yield* report(greenA);
             yield* flush();
-            assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [[repository, 12]]);
+            // The event asks once, then the round does until the paper says it would merge.
+            assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [
+              [repository, 12],
+              [repository, 12],
+            ]);
           }),
         );
 
@@ -1507,7 +1512,10 @@ describe("thread changes", () => {
             const restarted = yield* startFresh;
             yield* ticks(1);
             yield* flush();
-            assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), []);
+            assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [
+              [repository, 12],
+              [repository, 12],
+            ]);
 
             const greenB = pullRequest(12, { headSha: commitB });
             yield* Ref.set(rig.mergeAllowed, false);
@@ -1527,7 +1535,6 @@ describe("thread changes", () => {
               [repository, 12],
               [repository, 16],
               [repository, 13],
-              [repository, 14],
             ]);
 
             const duplicate = { ...first, repository: "github.com/MayBeRuk/RuCode" };
@@ -1555,7 +1562,10 @@ describe("thread changes", () => {
             yield* flush();
             yield* ticks(1);
             yield* flush();
-            assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [[repository, 12]]);
+            assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [
+              [repository, 12],
+              ["github.com/MayBeRuk/RuCode", 13],
+            ]);
           }),
         );
 
@@ -1579,6 +1589,186 @@ describe("thread changes", () => {
           }),
         );
       }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("writes once per commit whether it would have merged a green pull request", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(START);
+      const rig = yield* Rig;
+      const store = yield* CoordinatorStore.CoordinatorStore;
+      const scheduler = yield* WakeScheduler;
+      yield* scheduler.start();
+      const repository = "github.com/mayberuk/rucode";
+      const commitA = "0123456789abcdef0123456789abcdef01234567";
+      const commitB = "abcdef0123456789abcdef0123456789abcdef01";
+      const green = (
+        number: number,
+        headSha: string,
+        fields: Partial<CoordinatorPullRequest> = {},
+      ): CoordinatorPullRequest => ({
+        number,
+        repository,
+        title: `Pull request #${number}`,
+        url: `https://${repository}/pull/${number}`,
+        state: "open",
+        checks: "passing",
+        headSha,
+        ...fields,
+      });
+      const pause: CoordinatorThreadRecord["hold"] = {
+        reason: "Review",
+        until: at(3600),
+        setBy: "person",
+      };
+      const holds = (
+        threadId: ThreadId,
+        pullRequests: ReadonlyArray<CoordinatorPullRequest>,
+        hold: CoordinatorThreadRecord["hold"] = null,
+      ) =>
+        Ref.update(rig.records, (records) =>
+          new Map(records).set(
+            threadId,
+            record(threadId, { pullRequests: fact(pullRequests), hold }),
+          ),
+        );
+      const review = (number: number, commit: string, threadId = other) =>
+        markReviewed(store, { repository, number, commit, reviewedBy: "Codex", threadId });
+      const paper = Effect.map(store.listRecords({ kind: "merge-paper", limit: -1 }), (records) =>
+        Object.fromEntries(
+          records.map(({ id, createdAt, body }) => [
+            id,
+            {
+              verdict: body.verdict,
+              why: body.why,
+              threadIds: body.threadIds,
+              createdAt,
+              at: body.at,
+            },
+          ]),
+        ),
+      );
+      const idOf = (number: number, commit: string) => `${repository}#${number}@${commit}`;
+      const merge = "green, allowed by the list and reviewed at this commit by Codex";
+      const row = (
+        verdict: "would-merge" | "would-not-merge",
+        why: string,
+        seconds: number,
+        threadIds: ReadonlyArray<ThreadId> = [worker],
+        firstSeconds = seconds,
+      ) => ({ verdict, why, threadIds, createdAt: at(firstSeconds), at: at(seconds) });
+
+      yield* holds(worker, [green(12, commitA)]);
+      const written = yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* (yield* WakeRules).start();
+          yield* ticks(1);
+          assert.deepStrictEqual(yield* paper, {
+            [idOf(12, commitA)]: row("would-not-merge", "no review recorded", 0),
+          });
+
+          yield* review(12, commitA);
+          yield* ticks(1);
+          const merged = row("would-merge", merge, 60, [worker], 0);
+          assert.deepStrictEqual(yield* paper, { [idOf(12, commitA)]: merged });
+
+          yield* Queue.clear(rig.mergeChecks);
+          yield* holds(worker, [green(12, commitA)], pause);
+          yield* ticks(1);
+          assert.deepStrictEqual(yield* paper, { [idOf(12, commitA)]: merged });
+          // Told, and on paper as mergeable: nothing can change, so the list is not asked.
+          assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), []);
+
+          yield* holds(worker, [green(12, commitB), green(13, commitA, { checks: "pending" })]);
+          yield* review(13, commitA);
+          yield* withdrawMark(store, { repository, number: 13 });
+          yield* ticks(1);
+          const followed = row(
+            "would-not-merge",
+            "reviewed at 0123456789ab, new commits followed",
+            120,
+          );
+          assert.deepStrictEqual(yield* paper, {
+            [idOf(12, commitA)]: merged,
+            [idOf(12, commitB)]: followed,
+          });
+
+          yield* holds(worker, [green(13, commitA)]);
+          yield* ticks(1);
+          const withdrawn = row("would-not-merge", "changes were requested after the review", 150);
+          assert.deepStrictEqual(yield* paper, {
+            [idOf(12, commitA)]: merged,
+            [idOf(12, commitB)]: followed,
+            [idOf(13, commitA)]: withdrawn,
+          });
+
+          yield* review(14, commitA, parent);
+          yield* review(15, commitA);
+          yield* review(13, commitB);
+          yield* review(12, commitB);
+          // 14 and 15 are each paused in one of their two chats, in either order of the records.
+          yield* holds(parent, [green(14, commitA)], pause);
+          yield* holds(worker, [
+            green(14, commitA),
+            green(3, commitA, { repository: "github.com/elsewhere/repo" }),
+          ]);
+          yield* ticks(1);
+          yield* holds(parent, [green(15, commitA)]);
+          yield* holds(worker, [green(15, commitA)], pause);
+          yield* ticks(1);
+          yield* holds(parent, []);
+          yield* holds(worker, [green(13, commitB, { draft: true })]);
+          yield* ticks(1);
+          assert.deepStrictEqual(
+            (yield* paper)[idOf(13, commitB)],
+            row("would-not-merge", "still a draft", 240),
+          );
+          yield* holds(worker, [green(13, commitB, { conflicting: true })]);
+          yield* ticks(1);
+          yield* holds(worker, [green(12, commitB)], pause);
+          yield* ticks(1);
+          const records = yield* paper;
+          assert.deepStrictEqual(records, {
+            [idOf(12, commitA)]: merged,
+            [idOf(12, commitB)]: row("would-not-merge", "its chat is paused", 300, [worker], 120),
+            [idOf(13, commitA)]: withdrawn,
+            [idOf(14, commitA)]: row("would-merge", `${merge}, marked by its own chat`, 180, [
+              parent,
+              worker,
+            ]),
+            [idOf(15, commitA)]: row("would-merge", merge, 210, [parent, worker]),
+            [idOf(13, commitB)]: row(
+              "would-not-merge",
+              "conflicts with its base",
+              270,
+              [worker],
+              240,
+            ),
+          });
+          return records;
+        }),
+      );
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* holds(parent, [green(14, commitA)]);
+          yield* holds(worker, [green(12, commitB)], pause);
+          yield* holds(other, [
+            green(13, commitB, { conflicting: true }),
+            green(3, commitA, { repository: "github.com/elsewhere/repo" }),
+          ]);
+          yield* Queue.clear(rig.mergeChecks);
+          const restarted = Context.get(yield* Layer.build(Layer.fresh(rulesLayer)), WakeRules);
+          yield* restarted.start();
+          yield* ticks(1);
+          assert.deepStrictEqual(yield* paper, written);
+          // One ask for each repository in each of the two rounds.
+          assert.deepStrictEqual(
+            (yield* Queue.clear(rig.mergeChecks)).map(([asked]) => asked).toSorted(),
+            ["github.com/elsewhere/repo", "github.com/elsewhere/repo", repository, repository],
+          );
+        }),
+      );
+    }).pipe(Effect.provide(testLayer)),
   );
 
   it.effect("a person acting on a call wakes now, and the coordinator raising one does not", () =>

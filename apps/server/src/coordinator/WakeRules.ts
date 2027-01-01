@@ -66,6 +66,7 @@ import {
 } from "./budgetWatch.ts";
 import { waitEndKey } from "./DomainEventIngest.ts";
 import { listLaunches } from "./launchRecord.ts";
+import { lookAtMerge, onPaperAsMergeable } from "./mergePaper.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import type { InitiativeParts } from "./unstartedParts.ts";
 import { PERSON_DECISION, WAIT_END_FACT } from "./wakeDigest.ts";
@@ -750,24 +751,28 @@ const make = Effect.gen(function* () {
       Effect.mapError(storeFailed),
     );
 
+  const mergeAllowed = ({ repository, number }: CoordinatorPullRequest) =>
+    grant
+      .check({ kind: "person" }, { action: "merge", repository, pullRequest: number }, false)
+      .pipe(Effect.map(({ allowed }) => allowed));
+
+  const greenKey = ({ repository, number }: CoordinatorPullRequest, headSha: string) =>
+    `${repository.toLowerCase()}#${number}:${headSha}`;
+
   const tellGreen = Effect.fn("WakeRules.tellGreen")(function* (
     record: CoordinatorThreadRecord,
     pullRequest: CoordinatorPullRequest,
+    allowed: Effect.Effect<boolean, CoordinatorError>,
   ) {
     const { state, checks, headSha, repository, number } = pullRequest;
     if (state !== "open" || checks !== "passing" || headSha === undefined) return;
     const ruleId = "pull-request-green-in-grant";
     const kind = "pull-request";
-    const onceKey = `${repository.toLowerCase()}#${number}:${headSha}`;
+    const onceKey = greenKey(pullRequest, headSha);
     const nowMs = yield* Clock.currentTimeMillis;
     const rule = yield* readRuleState(ruleId).pipe(Effect.mapError(storeFailed));
     if (Option.isSome(yield* onceLookup(kind, rule.state, nowMs)(ruleId, onceKey))) return;
-    const verdict = yield* grant.check(
-      { kind: "person" },
-      { action: "merge", repository, pullRequest: number },
-      false,
-    );
-    if (!verdict.allowed) return;
+    if (!(yield* allowed)) return;
     const prefix = `pull request #${number} in `;
     const suffix = ` passes its checks at ${headSha.slice(0, 12)} and the grant allows merging it`;
     const repositoryLabel = truncate(repository, SUMMARY_MAX - prefix.length - suffix.length);
@@ -837,7 +842,9 @@ const make = Effect.gen(function* () {
           (candidate) =>
             candidate.number === change.number && candidate.repository === change.repository,
         );
-        if (pullRequest !== undefined) yield* tellGreen(record, pullRequest);
+        if (pullRequest !== undefined) {
+          yield* tellGreen(record, pullRequest, mergeAllowed(pullRequest));
+        }
         return;
       }
       case "hold-ended":
@@ -1823,13 +1830,66 @@ const make = Effect.gen(function* () {
     }
   });
 
+  /** Looks at what is recorded, so a restart or a later permission loses no green pull request. */
+  const checkPullRequests = Effect.fnUntraced(function* (
+    records: ReadonlyArray<CoordinatorThreadRecord>,
+    nowMs: number,
+  ) {
+    const green = records.flatMap((record) =>
+      (record.pullRequests.value ?? []).flatMap((pullRequest) => {
+        const { state, checks, headSha } = pullRequest;
+        return state === "open" && checks === "passing" && headSha !== undefined
+          ? [{ record, pullRequest, commit: headSha }]
+          : [];
+      }),
+    );
+    // A merge permission looks at the repository only, so one answer serves all its pull requests.
+    // A failed ask is not kept: the repository's next pull request asks again.
+    const answers = new Map<string, boolean>();
+    for (const [key, holders] of Map.groupBy(green, ({ pullRequest, commit }) =>
+      greenKey(pullRequest, commit),
+    )) {
+      yield* Effect.gen(function* () {
+        const { pullRequest, commit } = holders[0]!;
+        const { number } = pullRequest;
+        const repository = pullRequest.repository.toLowerCase();
+        const told = Option.isSome(yield* toldOnce("pull-request-green-in-grant", key));
+        if (told && (yield* onPaperAsMergeable(store, { repository, number, commit }))) return;
+        let allowed = answers.get(repository);
+        if (allowed === undefined) {
+          allowed = yield* mergeAllowed(pullRequest);
+          answers.set(repository, allowed);
+        }
+        if (!allowed) return;
+        if (!told) {
+          for (const holder of holders) {
+            yield* tellGreen(holder.record, holder.pullRequest, Effect.succeed(true)).pipe(
+              guarded("pull request checks"),
+            );
+          }
+        }
+        yield* lookAtMerge(store, {
+          pullRequest: {
+            repository,
+            number,
+            commit,
+            draft: holders.some((holder) => holder.pullRequest.draft === true),
+            conflicting: holders.some((holder) => holder.pullRequest.conflicting === true),
+          },
+          chats: holders.map(({ record }) => ({
+            threadId: record.threadId,
+            paused: holdActive(record, nowMs),
+          })),
+        }).pipe(guarded("merge paper"));
+      }).pipe(guarded("pull request checks"));
+    }
+  });
+
   const checkRecords = Effect.fnUntraced(function* (nowMs: number) {
     const records = yield* registry.budgetRecords?.(inputs.initiativeParts) ?? registry.records;
     yield* checkBudgets(records, nowMs).pipe(guarded("budgets"));
+    yield* checkPullRequests(records, nowMs).pipe(guarded("pull request checks"));
     for (const record of records) {
-      for (const pullRequest of record.pullRequests.value ?? []) {
-        yield* tellGreen(record, pullRequest).pipe(guarded("pull request checks"));
-      }
       yield* checkSpend(record);
       const due = record.nextExpected.value;
       if (due !== null && Date.parse(due.dueAt) <= nowMs) {
