@@ -2285,12 +2285,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
     setComposerCursor(nextCursor);
     updateTrigger();
+    // A paste stores its notes before the next render, so the rendered list would drop them here.
+    const liveNotes = getComposerDraft(attachmentDraftTarget)?.noteContexts ?? [];
     // Note records are not in `composerContextRecords`; without this the last note chip comes back.
-    if (
-      contextIds.length === 0 &&
-      composerContextRecords.size === 0 &&
-      composerNoteContexts.length === 0
-    ) {
+    if (contextIds.length === 0 && composerContextRecords.size === 0 && liveNotes.length === 0) {
       return;
     }
     const referenced = new Set(contextIds);
@@ -2368,7 +2366,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
 
     const notes = reconcileRetainedNotes({
       referencedContextIds: referenced,
-      live: composerNoteContexts,
+      live: liveNotes,
       retained: retained.notes,
     });
     if (notes.changed) {
