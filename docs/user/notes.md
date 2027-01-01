@@ -101,9 +101,9 @@ a terminal doesn't have focus.
 
 The picker shows the current project's open notes and those of your other connected machines,
 including **Picked up**. A note from another machine is marked with that machine's icon and name.
-Machines that couldn't be searched are named below the list. Today's notes
-appear under **Today · {repository}**, or **Today** if there is no repository. Older notes appear
-under **Earlier**. Type in **Search notes** to find titles containing every word you type.
+Machines that couldn't be searched are named below the list. Your notes appear under **Yours**
+and notes that agents wrote under **Agents**, each newest first. Type in **Search notes** to find
+titles containing every word you type.
 
 - Use the arrow keys to move and `Tab` or a click to select or deselect a note.
 - Press `Enter` or choose **Attach N notes** to attach your selection. If you haven't selected
