@@ -1,5 +1,6 @@
 import { ComposerContextId, type ComposerContextRecord } from "@t3tools/contracts/composerContext";
 import type { ComposerContextClipboardFragment } from "@t3tools/contracts/composerContextClipboard";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
@@ -14,6 +15,8 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 
 import { restorePastedMarkdownLinks } from "@t3tools/shared/markdownClipboard";
+import { replaceNoteLinks } from "@t3tools/shared/noteLinks";
+import { noteLinkRecord, pastedNoteContextId } from "~/lib/noteContext";
 import { readThreadShell } from "~/state/entities";
 
 const threadTitle = (ref: ScopedThreadRef) => readThreadShell(ref)?.title;
@@ -39,15 +42,23 @@ export function readPastedComposerClipboard(
     decodeComposerContextFragment(clipboardData.getData(COMPOSER_CONTEXT_CLIPBOARD_MIME)) ??
     decodeComposerContextClipboardHtml(html);
   const threads = threadLinkContextReferences(text, copied?.records ?? [], threadTitle);
+  const notes: ComposerContextRecord[] = [];
+  let noteEnvironmentId: EnvironmentId | undefined;
+  replaceNoteLinks(text, (link, title) => {
+    notes.push(noteLinkRecord(link, title));
+    noteEnvironmentId ??= link.environmentId;
+    return undefined;
+  });
+  const linkedEnvironmentId = threads.records[0]?.environmentId ?? noteEnvironmentId;
   const source =
-    copied?.source ??
-    (threads.records[0] ? { environmentId: threads.records[0].environmentId } : null);
+    copied?.source ?? (linkedEnvironmentId ? { environmentId: linkedEnvironmentId } : null);
   if (source === null) return { text, context: null, hasCopiedContext: false };
-  const pastedIds = new Set<string>(
-    collectComposerContextReferences(threads.text).map((occurrence) => occurrence.contextId),
-  );
+  const pastedIds = new Set<string>([
+    ...collectComposerContextReferences(threads.text).map((occurrence) => occurrence.contextId),
+    ...notes.map((record) => record.contextId),
+  ]);
   const records = new Map<string, ComposerContextRecord>();
-  for (const record of [...(copied?.records ?? []), ...threads.records]) {
+  for (const record of [...(copied?.records ?? []), ...threads.records, ...notes]) {
     if (
       record.kind === "preview-annotation" &&
       !("payload" in record) &&
@@ -91,13 +102,22 @@ export function importPastedComposerText(
         kind: occurrence.kind === "element" ? "preview-annotation" : occurrence.kind,
       });
     }
-    // A note is never imported from a paste, and a reference with no chip behind it reaches the
-    // agent as an empty `unavailable` context while the composer looks attached.
+    // A note reference with no chip behind it reaches the agent as an empty `unavailable`
+    // context while the composer looks attached, so one that could not be imported is its label.
     return occurrence.kind === "note" ? occurrence.label : occurrence.source;
   });
   if (!rewrittenIds || rewrittenIds.size === 0) return text;
-  // A thread the import refused, on a machine this agent cannot read, stays the link it was.
-  return threadLinkContextReferences(text, fragment?.records ?? [], threadTitle, (record) =>
-    nextId(record.contextId),
+  // A thread or note the import refused, on a machine this client cannot use, stays its link.
+  const withThreads = threadLinkContextReferences(
+    text,
+    fragment?.records ?? [],
+    threadTitle,
+    (record) => nextId(record.contextId),
   ).text;
+  return replaceNoteLinks(withThreads, (link, label) => {
+    const contextId = nextId(pastedNoteContextId(link));
+    return contextId
+      ? formatComposerContextReference({ kind: "note", contextId, label })
+      : undefined;
+  });
 }

@@ -8,6 +8,7 @@ import {
   providerSkillHasFile,
 } from "@t3tools/client-runtime/providerSkills";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
+import { noteReferencesToLinks } from "@t3tools/shared/noteLinks";
 import {
   Extension,
   findChildren,
@@ -2967,7 +2968,10 @@ function ComposerPromptEditorTiptapInner(
     const clipboardData = event.clipboardData;
     const { from, to } = editor.state.selection;
     if (from === to) return;
-    const text = serializeSelection(editor.state.doc, from, to);
+    const selected = serializeSelection(editor.state.doc, from, to);
+    const text = literalText
+      ? selected
+      : noteReferencesToLinks(selected, (contextId) => noteContexts?.get(contextId));
     const contextIds = literalText ? [] : Array.from(new Set(collectInlineContextIds(text)));
     const fragment = contextIds.length > 0 ? build?.(contextIds) : null;
     event.preventDefault();

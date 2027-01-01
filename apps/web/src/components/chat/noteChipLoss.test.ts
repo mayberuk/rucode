@@ -8,11 +8,13 @@ import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
+import { formatNoteLink } from "@t3tools/shared/noteLinks";
 import { describe, expect, it } from "vite-plus/test";
 
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { asKnownContextRecord } from "../../lib/composerContextRecords";
 import {
+  decodeNoteLinkRecord,
   type NoteChipRef,
   noteContextId,
   noteContextReference,
@@ -55,6 +57,34 @@ const sentMessageFragment = encodeComposerContextFragment({
     }).note,
   ],
 })!;
+
+const pasteText = (
+  text: string,
+  importFragment: (fragment: ComposerContextClipboardFragment) => ReadonlyMap<string, string>,
+) =>
+  importPastedComposerText(
+    readPastedComposerClipboard({ getData: (type) => (type === "text/plain" ? text : "") }),
+    importFragment,
+  );
+
+describe("a pasted note link", () => {
+  const link = `- ${formatNoteLink(noteOnB, noteOnB.title)}`;
+
+  it("becomes the note's chip reference when the note can be attached", () => {
+    const attached = (fragment: ComposerContextClipboardFragment) =>
+      new Map(
+        fragment.records.flatMap((record) =>
+          decodeNoteLinkRecord(record) ? [[record.contextId, record.contextId] as const] : [],
+        ),
+      );
+
+    expect(pasteText(link, attached)).toBe(`- ${reference}`);
+  });
+
+  it("stays a titled link when the note cannot be attached", () => {
+    expect(pasteText(link, () => new Map())).toBe(link);
+  });
+});
 
 describe("a pasted note chip", () => {
   it.each([

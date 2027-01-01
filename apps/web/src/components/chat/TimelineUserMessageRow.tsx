@@ -31,6 +31,7 @@ import { useLinkOrigin } from "../../state/linkAddress";
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";
 import { replaceComposerContextReferences } from "@t3tools/shared/composerContextReferences";
+import { noteReferencesToLinks } from "@t3tools/shared/noteLinks";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import {
   collectAssistantCitations,
@@ -930,6 +931,16 @@ function UserTimelineRow({
     (reference) => reference.label,
   );
   const promptLink = promptLinkFor(plainText, linkOrigin);
+  const sentNoteLink = (contextId: string) => {
+    const sent = decodeSentNote(resolvedContext.recordsById.get(contextId));
+    return sent
+      ? {
+          environmentId: sent.environmentId ?? ctx.activeThreadEnvironmentId,
+          key: sent.key,
+          title: sent.title,
+        }
+      : undefined;
+  };
   const foldSummary = folded
     ? composerFileLinksToPlainText(
         plainText
@@ -961,8 +972,10 @@ function UserTimelineRow({
           },
           records: copyRecords,
         });
-  const copyText =
-    resolvedContext.text || mediaCopyRecords.map(formatComposerContextReference).join("\n");
+  const copyText = noteReferencesToLinks(
+    resolvedContext.text || mediaCopyRecords.map(formatComposerContextReference).join("\n"),
+    sentNoteLink,
+  );
   const copySnapshot = async (id: string) => {
     const image = userImages.find((candidate) => candidate.id === id);
     const record = resolvedContext.records
@@ -1048,6 +1061,7 @@ function UserTimelineRow({
           record={record}
           noteRecordPresent={noteRecordPresent}
           sentNote={sentNote}
+          noteLink={sentNote ? sentNoteLink(reference.contextId) : undefined}
           notePreview={
             noteRecordPresent
               ? sentNotePreview({
@@ -1251,7 +1265,11 @@ function UserTimelineRow({
         )}
         {copyText && (
           <MessageCopyButton
-            text={contextClipboardFragment ? copyText : plainText}
+            text={
+              contextClipboardFragment
+                ? copyText
+                : replaceComposerContextReferences(copyText, (reference) => reference.label)
+            }
             {...(contextClipboardFragment
               ? {
                   extraFlavors: {

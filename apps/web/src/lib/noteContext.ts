@@ -8,6 +8,7 @@ import type {
   UnknownContextRecord,
 } from "@t3tools/contracts/composerContext";
 import type { IssueSnapshotResult, IssueState, ThreadIssueLink } from "@t3tools/contracts/issue";
+import type { NoteLink } from "@t3tools/shared/noteLinks";
 import {
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
@@ -109,7 +110,9 @@ export function isNoteIssueLink(link: ThreadIssueLink): boolean {
 }
 
 /** The same note keeps one chip, whichever project it was picked from. */
-export function noteContextId(ref: NoteChipRef): ComposerContextId {
+export function noteContextId(
+  ref: Pick<NoteChipRef, "environmentId" | "host" | "scope" | "key">,
+): ComposerContextId {
   return toKindScopedComposerContextId(
     NOTE_CONTEXT_KIND,
     JSON.stringify([ref.environmentId, ref.host, ref.scope, ref.key]),
@@ -135,6 +138,35 @@ export function noteContextReference(ref: NoteChipRef): ComposerContextReference
     contextId: noteContextId(ref),
     label: noteContextLabel(ref.title, ref.key),
   };
+}
+
+export const pastedNoteContextId = ({ environmentId, key }: NoteLink) =>
+  noteContextId({ environmentId, host: "notes", scope: "notes", key });
+
+const NoteLinkPayload = Schema.Struct({
+  pastedLink: Schema.Literal(true),
+  environmentId: EnvironmentId,
+  key: TrimmedNonEmptyString,
+  title: TrimmedNonEmptyString,
+});
+const decodeNoteLinkPayload = Schema.decodeUnknownOption(NoteLinkPayload);
+
+/** A pasted note link as a context record, so it is imported with the rest of the paste. */
+export function noteLinkRecord(link: NoteLink, title: string): UnknownContextRecord {
+  return {
+    version: 1,
+    kind: NOTE_CONTEXT_KIND,
+    contextId: pastedNoteContextId(link),
+    label: noteContextLabel(title, link.key),
+    payload: { pastedLink: true, ...link, title: title.trim() || link.key },
+  };
+}
+
+/** The note a pasted link named; a sent message's note record is not one. */
+export function decodeNoteLinkRecord(record: ComposerContextRecord) {
+  return record.kind === NOTE_CONTEXT_KIND && "payload" in record
+    ? Option.getOrUndefined(decodeNoteLinkPayload(record.payload))
+    : undefined;
 }
 
 export function noteChipRefsEqual(left: NoteChipRef, right: NoteChipRef): boolean {
