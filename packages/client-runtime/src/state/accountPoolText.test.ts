@@ -218,12 +218,14 @@ describe("a pool", () => {
     order: Partial<PoolCandidate> = {},
   ): PoolCandidate => ({
     accountKey: AccountKey.make(name),
+    owner: "personal",
     instanceId: null,
     backup: false,
     order: 0,
     keep: { _tag: "percent", left: 2 },
     leftPercent: reading.limit?.leftPercent ?? null,
     resetsAt: reading.limit?.resetsAt ?? null,
+    headroom: null,
     verified: true,
     block,
     ...reading,
@@ -272,7 +274,7 @@ describe("a pool", () => {
   });
 
   it("names the account the planner picks, whatever order the rows come in", () => {
-    const later = DateTime.add(at, { days: 1 });
+    const later = DateTime.add(at, { days: 2 });
     const second = row("Acme", null, limit("weekly", "open"), { resetsAt: later });
     const backup = row("Spare", null, limit("weekly", "open"), { backup: true });
     expect(poolStateText([backup, second, open], names, words).long).toBe("Runs on Max now.");

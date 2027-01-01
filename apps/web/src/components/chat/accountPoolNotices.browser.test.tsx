@@ -36,6 +36,8 @@ const row = (
   backAt,
   limit: { kind: "weekly" as const, leftPercent, resetsAt: backAt, state },
   verified: true,
+  owner: "personal",
+  headroom: null,
 });
 const kept = {
   limit: { kind: "weekly", leftPercent: 2, resetsAt: back, state: "kept" },

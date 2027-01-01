@@ -54,7 +54,7 @@ Deleting a pool asks for a replacement: another pool for the same provider with 
 
 ### Which account runs
 
-In a pool set to **Automatic**, RuCode picks the account whose week resets soonest, so that allowance is not lost. **Backup** accounts run only when no other account can, in the order you give them, and RuCode leaves a Backup account as soon as another can run again.
+In a pool set to **Automatic**, RuCode picks the account whose week resets soonest, so that allowance is not lost. Among accounts of one owner, weeks that reset within a day of the soonest count as the same, and the account with the most left goes first. A running thread is not moved to an account with less than 10% left above its kept amount while another account of the same owner has more. **Backup** accounts run only when no other account can, in the order you give them, and RuCode leaves a Backup account as soon as another can run again.
 
 RuCode skips an account that is at its limit, down to the amount it keeps, signed out or signed in to a different account on that machine, not allowed on that machine, or unable to use the thread's model.
 

@@ -1837,6 +1837,22 @@ it.effect.each([false, true])(
   },
 );
 
+it.effect("a new thread takes the most left among weeks ending within a day", () => {
+  const week = (accountKey: AccountKey, usedPercent: number, later: number) =>
+    reading(accountKey, 0, 0, {
+      windows: [
+        window("weekly", usedPercent, { resetsAt: DateTime.add(weeklyReset, { hours: later }) }),
+      ],
+    });
+  const readings = [week(mainKey, 60, 0), week(spareKey, 10, 5)];
+  return withPlanner(layerFor({ readings }), (planner) =>
+    Effect.gen(function* () {
+      const plan = yield* planner.planThreadCreate(createInput);
+      assert.deepEqual(plan.modelSelection, selection(spareInstance));
+    }),
+  );
+});
+
 it.effect("an expiring sign-in is usable until it expires", () => {
   const base = registry();
   const snapshot = {
