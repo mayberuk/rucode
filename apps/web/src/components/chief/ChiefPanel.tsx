@@ -121,7 +121,6 @@ export function ReadyItem({
               {item.firstStep}
             </span>
           )}
-          <TriedMark mark={item.triedMark} />
         </span>
         <ChevronDownIcon
           aria-hidden
@@ -134,6 +133,7 @@ export function ReadyItem({
             <ReadyPicture src={item.picture} title={item.title} className="h-32 w-24" />
           ) : null}
           <ReadySteps item={item} />
+          <TriedMark mark={item.triedMark} />
           <div className="-ms-px flex flex-col">
             <ReadyActions
               {...verdict}
