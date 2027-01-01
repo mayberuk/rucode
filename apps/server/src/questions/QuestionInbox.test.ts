@@ -404,6 +404,14 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
         Layer.succeed(ReadyToTry, {
           ...(yield* ReadyToTry),
           list: Effect.sync(() => world.ready),
+          triedMarks: (entries) =>
+            Effect.succeed(
+              new Map(
+                entries.flatMap((entry) =>
+                  entry.tried && "notTried" in entry.tried ? [[entry, entry.tried] as const] : [],
+                ),
+              ),
+            ),
           changes: Stream.fromPubSub(readyChanges),
         }),
         ServerSettingsModule.ServerSettingsService.layerTest(options.settings),
@@ -1323,12 +1331,14 @@ it.effect("shows cards and ready entries when dp was never read, and recovers", 
       installed: false,
       questions: [question(Q1)],
       cards: [card("call_1")],
-      ready: [ready(KITE, START)],
+      ready: [ready(KITE, START, { tried: { notTried: "needs your Mac" } })],
     });
     const state = yield* h.nextState;
     expect(state).toMatchObject({ status: "dp-missing", asOf: null, questionTotal: 1 });
     expect(idsOf(state)).toEqual(["call:call_1"]);
-    expect(state.ready.map(({ threadId }) => threadId)).toEqual([KITE]);
+    expect(state.ready).toMatchObject([
+      { threadId: KITE, triedMark: { notTried: "needs your Mac" } },
+    ]);
 
     yield* h.install;
     const recovered = yield* h.reread;

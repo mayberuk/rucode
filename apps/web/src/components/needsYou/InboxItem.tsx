@@ -73,6 +73,8 @@ export function Receipt(props: {
 /** One line that opens to what it is about. The page keeps at most one of these open. */
 export function InboxItem(props: {
   title: string;
+  /** Under the title, while the row is closed or open. */
+  note?: ReactNode;
   meta: ReactNode;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -89,14 +91,14 @@ export function InboxItem(props: {
         <CollapsibleTrigger
           className={cn(ROW_CLASS, "group mx-0 w-full", props.open ? "pt-3" : "hover:bg-accent/50")}
         >
-          <span
-            dir={textDirection(props.title)}
-            className={cn(
-              "min-w-0 flex-1 wrap-anywhere",
-              props.open ? "font-medium" : "line-clamp-2",
-            )}
-          >
-            {props.title}
+          <span className="min-w-0 flex-1">
+            <span
+              dir={textDirection(props.title)}
+              className={cn("block wrap-anywhere", props.open ? "font-medium" : "line-clamp-2")}
+            >
+              {props.title}
+            </span>
+            {props.note}
           </span>
           {props.meta}
           <ChevronRightIcon

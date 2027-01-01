@@ -472,6 +472,7 @@ const make = Effect.gen(function* () {
   const readyItems = Effect.fnUntraced(function* (entries: ReadonlyArray<StoredReady>) {
     const byThread = Map.groupBy(entries, (entry) => entry.threadId);
     const items = new Map<StoredReady, ReadyToTryItem>();
+    const marks = yield* readyToTry.triedMarks(entries);
     for (const [threadId, ofThread] of byThread) {
       const thread = yield* projections.findThread(threadId);
       if (thread === null || thread.deletedAt !== null) continue;
@@ -479,8 +480,10 @@ const make = Effect.gen(function* () {
         link.snapshot === null ? [link.url] : [],
       );
       for (const entry of ofThread) {
+        const triedMark = marks.get(entry);
         items.set(entry, {
           ...entry,
+          ...(triedMark === undefined ? {} : { triedMark }),
           threadTitle: thread.title,
           settled: thread.settledOverride === "settled",
           ...(unread.length === 0 ? {} : { unreadPullRequests: unread }),
@@ -828,7 +831,10 @@ const make = Effect.gen(function* () {
   if (chief && chiefService) {
     yield* forkParked(
       chiefService.snapshot.pipe(
-        Stream.map(({ profile, chiefThreadId }) => (profile?.on ? chiefThreadId : null)),
+        Stream.map(
+          ({ profile, chiefThreadId }) =>
+            `${profile?.on ? chiefThreadId : null}:${profile?.triedFirst ?? true}`,
+        ),
         Stream.changes,
         Stream.drop(1),
         Stream.runForEach(() => request),

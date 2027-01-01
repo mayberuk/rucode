@@ -27,6 +27,7 @@ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
+import { bareVersion } from "../questions/installCheck.ts";
 import * as ReadyToTry from "../questions/ReadyToTry.ts";
 import { lastWrote, workKey, type WorkChange } from "./WorkState.ts";
 import {
@@ -681,6 +682,44 @@ const make = Effect.gen(function* () {
     );
   }, exclusive);
 
+  const checkTried = Effect.fnUntraced(function* (
+    { threadId, tried }: Input<"applyReady">,
+    environmentId: Input<"readyToTry">["environmentId"],
+  ) {
+    if (tried !== undefined && "notTried" in tried) return;
+    const here = directory ? yield* directory.here.pipe(Effect.mapError(readyFailure)) : null;
+    if (!here?.profile || here.profile.triedFirst === false) return;
+    const refused = (detail: string) => new ChiefError({ reason: "ready-failed", detail });
+    if (tried === undefined) {
+      return yield* refused(
+        "Have a fresh helper follow the same steps in the installed app, changing nothing of the person's (use a test chat); send tried if they worked, or tried.notTried saying why it can't.",
+      );
+    }
+    if (tried.threadId === threadId || tried.threadId === here.thread.id) {
+      return yield* refused(
+        "tried.threadId must be the helper's chat, not yours or the one that built this.",
+      );
+    }
+    // A helper or an install on a linked computer cannot be looked up from here.
+    const isLinked =
+      environmentId !== undefined &&
+      (environment === undefined || environmentId !== (yield* environment.getEnvironmentId));
+    if (isLinked) return;
+    const installed = yield* ready.installedVersion(tried.product);
+    const named = bareVersion(tried.version);
+    if (installed !== null && installed !== named) {
+      return yield* refused(
+        `tried.version is ${named}, but ${installed} is installed on this computer: try it there again, or send tried.notTried.`,
+      );
+    }
+    if (!projections) return;
+    const helper = yield* projections
+      .findThread(tried.threadId)
+      .pipe(Effect.mapError(readyFailure));
+    if (helper === null || helper.deletedAt !== null) {
+      return yield* refused("No chat has that tried.threadId.");
+    }
+  });
   const applyReady = Effect.fn("ChiefCards.applyReady")(function* ({
     threadId,
     installedOn,
@@ -879,47 +918,54 @@ const make = Effect.gen(function* () {
       environmentId,
       ...input
     }: Input<"readyToTry">) {
+      yield* checkTried(input, environmentId);
       if (environmentId === undefined) return yield* applyReady(input);
       if (!environment) return yield* notAvailable();
       if (environmentId === (yield* environment.getEnvironmentId)) return yield* applyReady(input);
       if (!peers || links?.disabled !== undefined) return yield* notAvailable();
-      return yield* peers
-        .call({
+      const send = (sent: typeof input) =>
+        peers.call({
           environmentId,
           tool: "chief_apply_ready",
-          arguments: input,
+          arguments: sent,
           limits: { runtimeMode: "full-access", interactionMode: "default" },
           success: ChiefReadyToTryResult,
-        })
-        .pipe(
-          Effect.mapError((error) => {
-            if (
-              error.code === "invalid_request" &&
-              error.message === "Tool 'chief_apply_ready' not found"
-            ) {
-              return new ChiefError({
+        });
+      const { tried: _, ...withoutTried } = input;
+      return yield* send(input).pipe(
+        // An older RuCode refuses the argument before it does anything.
+        Effect.catchIf(
+          ({ message }) =>
+            /^Invalid parameters for tool '[^']*': Unknown argument "tried"/.test(message),
+          () => send(withoutTried),
+        ),
+        Effect.mapError((error) => {
+          if (
+            error.code === "invalid_request" &&
+            error.message === "Tool 'chief_apply_ready' not found"
+          ) {
+            return new ChiefError({
+              reason: "linked-failed",
+              detail: "That computer needs the RuCode update before its work can be shown here.",
+            });
+          }
+          return Option.getOrElse(
+            decodeRefusal(error.message),
+            () =>
+              new ChiefError({ reason: "linked-failed", detail: error.message.slice(0, 2_000) }),
+          );
+        }),
+        Effect.timeoutOrElse({
+          duration: "10 seconds",
+          orElse: () =>
+            Effect.fail(
+              new ChiefError({
                 reason: "linked-failed",
-                detail: "That computer needs the RuCode update before its work can be shown here.",
-              });
-            }
-            return Option.getOrElse(
-              decodeRefusal(error.message),
-              () =>
-                new ChiefError({ reason: "linked-failed", detail: error.message.slice(0, 2_000) }),
-            );
-          }),
-          Effect.timeoutOrElse({
-            duration: "10 seconds",
-            orElse: () =>
-              Effect.fail(
-                new ChiefError({
-                  reason: "linked-failed",
-                  detail:
-                    "That computer did not answer. Check its work to try before trying again.",
-                }),
-              ),
-          }),
-        );
+                detail: "That computer did not answer. Check its work to try before trying again.",
+              }),
+            ),
+        }),
+      );
     }),
     applyReady,
     answerReady: Effect.fn("ChiefCards.answerReady")(function* ({

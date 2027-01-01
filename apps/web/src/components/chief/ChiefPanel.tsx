@@ -1,3 +1,4 @@
+import type { ReadyToTryItem } from "@t3tools/contracts/questionInbox";
 import { isAtomCommandOutcomeUnknown } from "@t3tools/client-runtime/state/runtime";
 import type { ChiefComingUp, ChiefDone } from "@t3tools/contracts/chief";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -18,6 +19,7 @@ import { ChiefFold } from "./ChiefFold";
 import { ReadyActions, useReadyVerdict } from "./conversation/ReadyActions";
 import { ReadyPicture } from "./ReadyPicture";
 import { ReadySteps } from "./ReadySteps";
+import { TriedMark } from "./TriedMark";
 import { timeOrDay } from "./usageLimits.logic";
 import { UsageLimits } from "./UsageLimits";
 
@@ -43,6 +45,7 @@ export interface ChiefPanelReady {
   /** The report's whole text, which can explain more than this one thing. */
   readonly how: string | null;
   readonly picture: string | null;
+  readonly triedMark?: ReadyToTryItem["triedMark"];
   /** A later report of the same work starts unanswered. */
   readonly reportedAt: string;
 }
@@ -130,6 +133,7 @@ export function ReadyItem({
             <ReadyPicture src={item.picture} title={item.title} className="h-32 w-24" />
           ) : null}
           <ReadySteps item={item} />
+          <TriedMark mark={item.triedMark} />
           <div className="-ms-px flex flex-col">
             <ReadyActions
               {...verdict}

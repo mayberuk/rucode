@@ -6787,6 +6787,8 @@ const makeQuestionHarness = Effect.fnUntraced(function* (
       markDone: (threadId) => Effect.sync(() => void readyCalls.push(["done", threadId])),
       undoDone: (threadId) => Effect.sync(() => void readyCalls.push(["undoDone", threadId])),
       list: Effect.succeed([OLD_READY]),
+      triedMarks: () => Effect.succeed(new Map()),
+      installedVersion: () => Effect.succeed(null),
       changes: Stream.never,
     }),
     Layer.mock(EventSink.EventSinkV2)({

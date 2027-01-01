@@ -50,6 +50,7 @@ export const readyRow = (item: InboxReadyItem): ChiefPanelReady => ({
   firstStep: item.firstStep?.trim() || null,
   how: item.how,
   picture: item.picture ?? null,
+  triedMark: item.triedMark,
   reportedAt: item.reportedAt,
 });
 

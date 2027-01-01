@@ -73,6 +73,18 @@ const isStep = Schema.makeFilter(
     !saysNothingToDo.test(step) || "Report only work the person can see or use themselves",
 );
 
+/** Who followed the steps on which installed version, or why nobody could. */
+export const ReadyTried = Schema.Union([
+  Schema.Struct({
+    threadId: ThreadId,
+    product: Text(60),
+    version: Text(40),
+    picture: Text(2048),
+  }),
+  Schema.Struct({ notTried: TrimmedNonEmptyString.check(Schema.isMaxLength(60), isShortName) }),
+]);
+export type ReadyTried = typeof ReadyTried.Type;
+
 export const ReadyToTryReport = Schema.Struct({
   picture: Schema.optionalKey(Text(2048)),
   name: TrimmedNonEmptyString.check(Schema.isMaxLength(60), isShortName),

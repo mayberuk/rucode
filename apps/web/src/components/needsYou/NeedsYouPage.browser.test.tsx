@@ -1045,6 +1045,49 @@ describe("with Chief on", () => {
     await expect.poll(() => app.router.state.location.pathname).toBe("/chief");
   });
 
+  it("takes the marks off an open list when the switch is turned off", async () => {
+    // An entry from a linked computer keeps its mark, since that server has no Chief to ask.
+    let turnSwitch = (_triedFirst: boolean) => {};
+    const snapshot = (triedFirst: boolean) => ({
+      chiefThreadId: CHIEF,
+      profile: {
+        on: true,
+        createdAt: fromNow(-HOUR),
+        maySettings: true,
+        notify: "questions",
+        triedFirst,
+      },
+      cards: [],
+      comingUp: [],
+      done: [],
+      finished: [],
+      handedOn: [],
+      memories: [],
+    });
+    const switching = async () => {
+      const answer = answerRpc(WS_METHODS.chiefSubscribe, () =>
+        Stream.callback<boolean>((queue) =>
+          Effect.sync(() => {
+            turnSwitch = (triedFirst) => void Queue.offerUnsafe(queue, triedFirst);
+            turnSwitch(true);
+          }),
+        ).pipe(Stream.map(snapshot)),
+      );
+      return { [Symbol.asyncDispose]: async () => answer[Symbol.dispose]() };
+    };
+    await using _app = await openPage(
+      inbox({
+        chiefThreadId: CHIEF,
+        ready: [ready("thread-work", { triedMark: { version: "RuCode 0.1.208" } })],
+      }),
+      { beforeOpen: switching, path: READY_PATH },
+    );
+    await expect.element(text("Worked for an agent on RuCode 0.1.208")).toBeVisible();
+
+    await act(async () => turnSwitch(false));
+    await expect.element(text("Worked for an agent on RuCode 0.1.208")).not.toBeInTheDocument();
+  });
+
   it("still shows the finished work", async () => {
     await using app = await openPage(
       inbox({ chiefThreadId: CHIEF, ready: [ready("thread-work")] }),

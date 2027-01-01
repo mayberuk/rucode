@@ -32,6 +32,8 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import packageJson from "../../package.json" with { type: "json" };
+
 import { decodeAnswer } from "../coordinator/CoordinatorGrant.testkit.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -670,6 +672,10 @@ it.effect("stores ready work where the chat lives and handles answers and drafts
 
       const there = EnvironmentId.make("work");
       const older = EnvironmentId.make("older");
+      const untried = EnvironmentId.make("untried");
+      const broken = EnvironmentId.make("broken");
+      const sent: Array<readonly [EnvironmentId, boolean]> = [];
+      const tried = { notTried: "needs your Mac" };
       const peer = Layer.succeed(PeerMcpClient.PeerMcpClient, {
         diagnose: () => Effect.die("unused"),
         call: (request) =>
@@ -679,13 +685,29 @@ it.effect("stores ready work where the chat lives and handles answers and drafts
               runtimeMode: "full-access",
               interactionMode: "default",
             });
+            sent.push([request.environmentId, Object.hasOwn(request.arguments as object, "tried")]);
+            if (request.environmentId === broken) {
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: "Invalid parameters for tool 'chief_apply_ready': Missing key.",
+              });
+            }
+            if (
+              request.environmentId === untried &&
+              Object.hasOwn(request.arguments as object, "tried")
+            ) {
+              return yield* new OrchestratorMcpFailure({
+                code: "invalid_request",
+                message: `Invalid parameters for tool 'chief_apply_ready': Unknown argument "tried". Accepted arguments: name.`,
+              });
+            }
             if (request.environmentId === older) {
               return yield* new OrchestratorMcpFailure({
                 code: "invalid_request",
                 message: "Tool 'chief_apply_ready' not found",
               });
             }
-            expect(request.environmentId).toBe(there);
+            expect([there, untried]).toContain(request.environmentId);
             expect(request.arguments).not.toHaveProperty("environmentId");
             const input = yield* decodeReady(request.arguments).pipe(Effect.orDie);
             const answer = yield* cards.applyReady(input).pipe(Effect.orDie);
@@ -711,7 +733,16 @@ it.effect("stores ready work where the chat lives and handles answers and drafts
           how: "Choose Export.",
           picture: "reports.png",
         };
-        const linked = yield* localCards.readyToTry({ ...mark, environmentId: there });
+        yield* localCards.readyToTry({ ...mark, tried, environmentId: untried });
+        yield* Effect.flip(localCards.readyToTry({ ...mark, tried, environmentId: broken }));
+        expect(yield* ready.list).toMatchObject([{ ...mark, doneAt: null }]);
+        const linked = yield* localCards.readyToTry({ ...mark, tried, environmentId: there });
+        expect(sent).toEqual([
+          [untried, true],
+          [untried, false],
+          [broken, true],
+          [there, true],
+        ]);
         expect(linked.item).toMatchObject({ ...mark, doneAt: null });
         expect(yield* ready.list).toMatchObject([{ ...mark, doneAt: null }]);
         expect(yield* localReady.list).toEqual([]);
@@ -761,6 +792,132 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
+it.effect("refuses ready work that does not say who tried it, unless the rule is off", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const projection = yield* ProjectionStore.ProjectionStoreV2;
+    const chiefThread = ThreadId.make("current");
+    const helper = ThreadId.make("helper");
+    for (const id of [f.threadId, chiefThread, helper])
+      yield* projection.apply(threadCreatedEvent(id, makeThread(id, yield* DateTime.now)));
+    const profile: { on: true; createdAt: string; maySettings: false; triedFirst?: boolean } = {
+      on: true,
+      createdAt: at,
+      maySettings: false,
+    };
+    const directory = Layer.succeed(Services.ChiefDirectory, {
+      here: Effect.sync(() => ({
+        thread: { id: chiefThread } as OrchestrationV2ThreadShell,
+        profile: { ...profile, notify: "never" as const },
+      })),
+      find: Effect.succeed({ place: "here" as const }),
+    });
+    const reports = ReadyToTry.layer.pipe(
+      Layer.provide(ServerEnvironment.layer),
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(ServerConfig.ServerConfig.layerTest("/repo", dir)),
+    );
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const ready = yield* ReadyToTry.ReadyToTry;
+      const entry = {
+        threadId: f.threadId,
+        name: "Export reports",
+        firstStep: "Open Reports",
+        how: "Choose Export.",
+        picture: "reports.png",
+      };
+      const tried = {
+        threadId: helper,
+        product: "rucode",
+        version: packageJson.version,
+        picture: "end.png",
+      };
+      const refused = (input: Parameters<typeof cards.readyToTry>[0]) =>
+        Effect.map(Effect.flip(cards.readyToTry(input)), ({ detail }) => detail);
+      expect(yield* refused(entry)).toBe(
+        "Have a fresh helper follow the same steps in the installed app, changing nothing of the person's (use a test chat); send tried if they worked, or tried.notTried saying why it can't.",
+      );
+      const notTheHelper =
+        "tried.threadId must be the helper's chat, not yours or the one that built this.";
+      for (const threadId of [f.threadId, chiefThread]) {
+        expect(yield* refused({ ...entry, tried: { ...tried, threadId } })).toBe(notTheHelper);
+      }
+      expect(
+        yield* refused({ ...entry, tried: { ...tried, threadId: ThreadId.make("nobody") } }),
+      ).toBe("No chat has that tried.threadId.");
+      const older = { ...entry, tried: { ...tried, version: "v0.0.0" } };
+      expect(yield* refused(older)).toBe(
+        `tried.version is 0.0.0, but ${packageJson.version} is installed on this computer: try it there again, or send tried.notTried.`,
+      );
+      // A linked computer's version cannot be read from here, so the report goes on to it.
+      expect(yield* refused({ ...older, environmentId: EnvironmentId.make("work") })).not.toContain(
+        "is installed",
+      );
+      expect(yield* ready.list).toEqual([]);
+
+      yield* cards.readyToTry({
+        ...entry,
+        tried: { ...tried, product: "the iPhone app", version: "7" },
+      });
+      yield* cards.readyToTry({ ...entry, tried: { ...tried, version: `v${tried.version}` } });
+      yield* cards.readyToTry({ ...entry, tried });
+      expect(yield* ready.list).toMatchObject([{ tried }]);
+      yield* cards.readyToTry({ ...entry, tried: { notTried: "needs your Mac" } });
+      expect(yield* ready.list).toMatchObject([{ tried: { notTried: "needs your Mac" } }]);
+      profile.triedFirst = false;
+      yield* cards.readyToTry(entry);
+      expect((yield* ready.list).map(({ tried }) => tried)).toEqual([undefined]);
+    }).pipe(Effect.provide(f.build().pipe(Layer.provideMerge(reports), Layer.provide(directory))));
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        database,
+        ProcessRunner.layer,
+        ProjectionStore.layer.pipe(
+          Layer.provide(Sqlite.layerMemory),
+          Layer.provide(NodeCrypto.layerDigest),
+        ),
+      ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+    ),
+  ),
+);
+
+it.effect("accepts ready work that says why nobody tried it while Chief cannot be read", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const directory = Layer.succeed(Services.ChiefDirectory, {
+      here: Effect.fail(new ChiefError({ reason: "off", detail: "Unreadable." })),
+      find: Effect.succeed({ place: "here" as const }),
+    });
+    const reports = Layer.succeed(ReadyToTry.ReadyToTry, {
+      ...(yield* ReadyToTry.ReadyToTry),
+      report: () => Effect.void,
+      list: Effect.succeed([
+        {
+          threadId: f.threadId,
+          reportedAt: "1970-01-01T00:00:00.000Z",
+          doneAt: null,
+          agedOutAt: null,
+        } as ReadyToTry.StoredReady,
+      ]),
+    });
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      yield* cards.readyToTry({
+        threadId: f.threadId,
+        name: "The new release",
+        firstStep: "Open the app",
+        how: "Run it",
+        picture: "preview.png",
+        tried: { notTried: "needs your Mac" },
+      });
+    }).pipe(Effect.provide(f.build().pipe(Layer.provideMerge(reports), Layer.provide(directory))));
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect("titles ready work by its name when the chat cannot be found", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
@@ -776,6 +933,8 @@ it.effect("titles ready work by its name when the chat cannot be found", () =>
       markDone: () => Effect.void,
       undoDone: () => Effect.void,
       list: Effect.succeed([entry]),
+      triedMarks: () => Effect.succeed(new Map()),
+      installedVersion: () => Effect.succeed(null),
       changes: Stream.empty,
     });
     yield* Effect.gen(function* () {
