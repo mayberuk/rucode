@@ -292,18 +292,18 @@ Effect.fn(function* () {
 
 Reads and writes the project's configured tracker (GitHub, GitLab, Linear, etc.) and git host using the project's credentials. Pass an issue/PR object from a trigger or `list`, or `{ project, url }` (useful when an agent returns a URL).
 
-| Call                                                                          | Where            | Returns                                                                |
-| ----------------------------------------------------------------------------- | ---------------- | ---------------------------------------------------------------------- |
-| `issues.list({ project, state?, labels?, query?, assignee?, sort?, limit? })` | `step` / `onEnd` | `Issue[]` (`state` defaults to `"open"`)                               |
-| `issues.read(issue)`                                                          | `step` / `onEnd` | `IssueDetail` (body, comments, valid `states`)                         |
-| `issues.comment(issue, body)`                                                 | `step` / `onEnd` | `void`                                                                 |
-| `issues.setState(issue, name)`                                                | `step` / `onEnd` | `void` (`name` from `issues.read(issue).states`)                       |
-| `issues.create({ project, title, body?, labels?, assignees? })`               | `step` / `onEnd` | `{ key, displayKey, url }`                                             |
-| `pullRequests.list({ project, state?, query?, limit? })`                      | `step` / `onEnd` | `PullRequest[]` (`state` defaults to `"open"`)                         |
-| `pullRequests.read(pr)`                                                       | `step` / `onEnd` | State, checks, reviews, mergeability                                   |
-| `pullRequests.comment(pr, body)`                                              | `step` / `onEnd` | `void`                                                                 |
-| `pullRequests.act(pr, action, { mergeMethod? })`                              | `step` / `onEnd` | `void` (`merge`, `close`, `ready`, `update-branch`, etc.)              |
-| `pullRequests.wait(name, pr, { until, timeout? })`                            | **Body**         | `Option<PullRequestStanding>` (`{ state, checks, mergeability, url }`) |
+| Call                                                                          | Where            | Returns                                                                                                           |
+| ----------------------------------------------------------------------------- | ---------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `issues.list({ project, state?, labels?, query?, assignee?, sort?, limit? })` | `step` / `onEnd` | `Issue[]` (`state` defaults to `"open"`)                                                                          |
+| `issues.read(issue)`                                                          | `step` / `onEnd` | `IssueDetail` (body, comments, valid `states`)                                                                    |
+| `issues.comment(issue, body)`                                                 | `step` / `onEnd` | `void`                                                                                                            |
+| `issues.setState(issue, name)`                                                | `step` / `onEnd` | `void` (`name` from `issues.read(issue).states`)                                                                  |
+| `issues.create({ project, title, body?, labels?, assignees? })`               | `step` / `onEnd` | `{ key, displayKey, url }`                                                                                        |
+| `pullRequests.list({ project, state?, query?, limit? })`                      | `step` / `onEnd` | `PullRequest[]` (`state` defaults to `"open"`)                                                                    |
+| `pullRequests.read(pr)`                                                       | `step` / `onEnd` | State, checks, reviews, mergeability                                                                              |
+| `pullRequests.comment(pr, body)`                                              | `step` / `onEnd` | `void`                                                                                                            |
+| `pullRequests.act(pr, action, { expectedHeadSha?, mergeMethod? })`            | `step` / `onEnd` | `void` (`merge`, `close`, `ready`, `update-branch`, etc.; `merge` and `enable-auto-merge` need `expectedHeadSha`) |
+| `pullRequests.wait(name, pr, { until, timeout? })`                            | **Body**         | `Option<PullRequestStanding>` (`{ state, checks, mergeability, url, headSha? }`)                                  |
 
 Keep one comment or mutation per `step` so a retry does not post twice.
 
@@ -326,7 +326,7 @@ workflow(
 );
 ```
 
-`pullRequests.wait` polls about once a minute. `until` is `"checks"` (no checks still pending), `"merged"`, or `"closed"`. Merging or closing ends any wait, so always check `state` before `checks` (`"passing" | "failing" | "pending" | "none"`):
+`pullRequests.wait` polls about once a minute. `until` is `"checks"` (no checks still pending), `"merged"`, or `"closed"`. Merging or closing ends any wait, so always check `state` before `checks` (`"passing" | "failing" | "pending" | "none"`). `headSha` is the commit the checks ran on. It is absent when the host does not say, and a merge needs it, so stop without it:
 
 ```ts
 Effect.fn(function* () {
@@ -335,10 +335,20 @@ Effect.fn(function* () {
     { project, url },
     { until: "checks", timeout: "2 hours" },
   );
-  if (Option.isNone(at) || at.value.state !== "open" || at.value.checks !== "passing") {
+  if (
+    Option.isNone(at) ||
+    at.value.state !== "open" ||
+    at.value.checks !== "passing" ||
+    at.value.headSha === undefined
+  ) {
     return yield* stop("not ready to merge");
   }
-  yield* step("merge", { returns: Schema.Void }, pullRequests.act({ project, url }, "merge"));
+  const merged = yield* step.try(
+    "merge",
+    { returns: Schema.Void },
+    pullRequests.act({ project, url }, "merge", { expectedHeadSha: at.value.headSha }),
+  );
+  if (merged.outcome === "failed") return yield* stop(merged.reason);
 });
 ```
 

@@ -9,7 +9,10 @@ import type {
   IssueTrackerApi,
   TrackerIssueDetail,
 } from "@t3tools/source-control-core/server/IssueTracker";
-import type { ProviderChangeRequestDetail } from "@t3tools/source-control-core/server/PullRequestProvider";
+import type {
+  ProviderChangeRequestDetail,
+  PullRequestProviderApi,
+} from "@t3tools/source-control-core/server/PullRequestProvider";
 import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -24,7 +27,9 @@ import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
+import { pullRequests as workflowPullRequests } from "./forgeApi.ts";
 import { StepReferences } from "./runReferences.ts";
+import { text } from "./workflow.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
 import type { ReferenceInput } from "./WorkflowStore.ts";
 
@@ -137,6 +142,7 @@ const fakeGithubTracker: IssueTrackerApi = {
 const makeForge = (
   workspaceRoot: string,
   listIssues?: IssueService.IssueService["Service"]["list"],
+  runAction: PullRequestProviderApi["runAction"] = () => Effect.void,
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -145,7 +151,7 @@ const makeForge = (
         providers: [
           fakePullRequestProvider(SourceControlProviderKind.make("github"), {
             getChangeRequest: () => Effect.succeed(changeRequestDetail),
-            runAction: () => Effect.void,
+            runAction,
           }),
         ],
       });
@@ -210,6 +216,7 @@ it.effect("what a step does through the forge is kept against it, one key per th
           pullRequests.act(
             { project: workspaceRoot, url: "https://github.com/Me/App/pull/7" },
             "merge",
+            { expectedHeadSha: changeRequestDetail.headSha! },
           ),
           pullRequests.read({ projectId, host: "github.com", repository: "me/app", number: 7 }),
           issues.comment(issue, "Looking at it."),
@@ -243,6 +250,55 @@ it.effect("what a step does through the forge is kept against it, one key per th
         number: 7,
       });
     }).pipe(Effect.provide(makeForge(workspaceRoot)));
+  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
+);
+
+it.effect("a workflow merges only the commit it names", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-workflow-forge-" });
+    const sent: Array<Parameters<PullRequestProviderApi["runAction"]>[0]> = [];
+    const provider = (input: (typeof sent)[number]) => Effect.sync(() => void sent.push(input));
+    yield* Effect.gen(function* () {
+      const address = { project: workspaceRoot, url: "https://github.com/Me/App/pull/7" };
+      const head = "1".repeat(40);
+      yield* workflowPullRequests.act(address, "merge", {
+        expectedHeadSha: head,
+        mergeMethod: "merge",
+      });
+      assert.deepStrictEqual(
+        sent.map(({ action, number, expectedHeadSha, mergeMethod }) => ({
+          action,
+          number,
+          expectedHeadSha,
+          mergeMethod,
+        })),
+        [{ action: "merge", number: 7, expectedHeadSha: head, mergeMethod: "merge" }],
+      );
+
+      const moved = yield* Effect.flip(
+        workflowPullRequests.act(address, "merge", { expectedHeadSha: "2".repeat(40) }),
+      );
+      assert.include(text(moved), "The head is now");
+      assert.lengthOf(sent, 1);
+
+      // A workflow file is not type-checked, so it can leave the commit out.
+      const unchecked = workflowPullRequests.act as (
+        pullRequest: typeof address,
+        action: string,
+        options?: { readonly expectedHeadSha?: string },
+      ) => ReturnType<typeof workflowPullRequests.act>;
+      for (const action of ["merge", "enable-auto-merge"]) {
+        for (const options of [undefined, {}, { expectedHeadSha: " " }]) {
+          const refused = yield* Effect.flip(unchecked(address, action, options));
+          assert.strictEqual(
+            text(refused),
+            "A merge needs expectedHeadSha, the headSha that pullRequests.wait or pullRequests.read gave.",
+          );
+        }
+      }
+      assert.lengthOf(sent, 1);
+    }).pipe(Effect.provide(makeForge(workspaceRoot, undefined, provider)));
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 

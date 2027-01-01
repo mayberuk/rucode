@@ -75,6 +75,8 @@ export const PullRequestStanding = Schema.Struct({
   checks: Schema.Literals(["passing", "failing", "pending", "none"]),
   mergeability: Schema.Literals(["mergeable", "conflicting", "unknown"]),
   url: Schema.String,
+  /** The commit the checks ran on, absent when the host does not say. */
+  headSha: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type PullRequestStanding = typeof PullRequestStanding.Type;
 export type PullRequestUntil = "checks" | "merged" | "closed";
@@ -97,7 +99,7 @@ const NO_CHECKS_AFTER_MS = 2 * 60_000;
 
 /** Required checks decide when the host marks any as required; otherwise all of them do. */
 export const standingOf = (
-  detail: Pick<PullRequestDetail, "state" | "checks" | "mergeability" | "url">,
+  detail: Pick<PullRequestDetail, "state" | "checks" | "mergeability" | "url" | "headSha">,
 ): PullRequestStanding => {
   const listed = detail.checks.filter((check) => check.placeholder !== true);
   const counted = listed.some((check) => check.required === true)
@@ -117,6 +119,7 @@ export const standingOf = (
     checks: counted.length === 0 ? "none" : pending ? "pending" : failing ? "failing" : "passing",
     mergeability: detail.mergeability,
     url: detail.url,
+    ...(detail.headSha === undefined ? {} : { headSha: detail.headSha }),
   };
 };
 
@@ -306,6 +309,20 @@ export const subjectReference = (what: string, subject: SubjectInput) => {
   throw new Error(`${what} takes ${SUBJECT_EXAMPLE}.`);
 };
 
+/** What `pullRequests.act` takes after the pull request. A merge names the commit it is for. */
+export type PullRequestAct =
+  | readonly [
+      action: "merge" | "enable-auto-merge",
+      options: {
+        readonly expectedHeadSha: string;
+        readonly mergeMethod?: PullRequestMergeMethod | undefined;
+      },
+    ]
+  | readonly [
+      action: Exclude<PullRequestAction, "merge" | "enable-auto-merge">,
+      options?: { readonly mergeMethod?: PullRequestMergeMethod | undefined },
+    ];
+
 export class WorkflowForge extends Context.Service<
   WorkflowForge,
   {
@@ -345,8 +362,7 @@ export class WorkflowForge extends Context.Service<
       ) => Effect.Effect<void, WorkflowForgeError>;
       readonly act: (
         pullRequest: PullRequestAddress,
-        action: PullRequestAction,
-        options?: { readonly mergeMethod?: PullRequestMergeMethod | undefined },
+        ...act: PullRequestAct
       ) => Effect.Effect<void, WorkflowForgeError>;
     };
   }
@@ -662,12 +678,34 @@ export const layer = Layer.effect(
           );
           yield* pullRequestTouched(ref, seenOf(pullRequest));
         }),
-        act: Effect.fn("WorkflowForge.pullRequests.act")(function* (pullRequest, action, options) {
+        act: Effect.fn("WorkflowForge.pullRequests.act")(function* (
+          pullRequest,
+          ...act: PullRequestAct
+        ) {
+          // Widened: a workflow file is not type-checked, so a merge can arrive without its commit.
+          const [action, options]: readonly [
+            PullRequestAction,
+            {
+              readonly expectedHeadSha?: string | undefined;
+              readonly mergeMethod?: PullRequestMergeMethod | undefined;
+            }?,
+          ] = act;
+          const expectedHeadSha = options?.expectedHeadSha;
+          if (
+            (action === "merge" || action === "enable-auto-merge") &&
+            !nonEmpty(expectedHeadSha)
+          ) {
+            return yield* new WorkflowForgeError({
+              reason:
+                "A merge needs expectedHeadSha, the headSha that pullRequests.wait or pullRequests.read gave.",
+            });
+          }
           const ref = yield* pullRequestRef(pullRequest);
           yield* pullRequests
             .runAction({
               ...ref,
               action,
+              ...(expectedHeadSha === undefined ? {} : { expectedHeadSha }),
               ...(options?.mergeMethod === undefined ? {} : { mergeMethod: options.mergeMethod }),
             })
             .pipe(

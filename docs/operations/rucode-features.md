@@ -258,6 +258,7 @@ Each row names a test case that guards a fork behaviour upstream does not test f
 | Sends keep a thread's Plan mode | Sends keep a thread's Plan mode | `packages/client-runtime/src/state/planMode.test.ts` | `reports a failed command, but not an interrupted one` | - |
 | A hook's message shows once, quietly | Plain hook messages | `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts` | `shows a hook text once quietly and still shows it loudly` | - |
 | A stopped message says why | Plain hook messages | `apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts` | `says why a hook stopped a message and keeps other stops as they were` | - |
+| Workflow merges name their commit | A workflow merges, or turns on auto-merge, only for the commit it names, and a wait on a pull request answers with the commit its checks ran on | `apps/server/src/workflows/WorkflowForge.ts`<br>`apps/server/src/workflows/WorkflowForge.test.ts`<br>`apps/server/src/workflows/forgeApi.ts`<br>`docs/user/workflows.md`<br>`skills/t3-workflows/SKILL.md` | The same files without the commit | keep ours | 2026-12-31 | 8b49649c74 |
 
 ## Adoption exceptions
 

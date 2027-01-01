@@ -42,6 +42,38 @@ export default workflow(
 
 Give `T3.agent` a `returns` schema and ask the agent to call `t3_submit_output` when the result arrives. Otherwise the first turn's last message ends the step. Set `quiet` longer than the expected wait to avoid early reminders. Include waiting and corrections in `timeout`.
 
+## Merge a pull request
+
+Wait for the checks, stop unless the pull request is open and passing, then merge the commit the wait gave as `headSha`. Take `pullRequests`, `step` and `stop` from `T3`; `project` and `url` name the pull request.
+
+```ts
+Effect.fn(function* () {
+  const at = yield* pullRequests.wait(
+    "checks",
+    { project, url },
+    { until: "checks", timeout: "2 hours" },
+  );
+  if (
+    Option.isNone(at) ||
+    at.value.state !== "open" ||
+    at.value.checks !== "passing" ||
+    at.value.headSha === undefined
+  ) {
+    return yield* stop("not ready to merge");
+  }
+  const merged = yield* step.try(
+    "merge",
+    { returns: Schema.Void },
+    pullRequests.act({ project, url }, "merge", { expectedHeadSha: at.value.headSha }),
+  );
+  if (merged.outcome === "failed") return yield* stop(merged.reason);
+});
+```
+
+`merge` and `enable-auto-merge` need `expectedHeadSha`. With auto-merge the host may also merge later pushes once their checks pass. A host that gives no `headSha` cannot be merged on this way.
+
+The merge goes inside `step.try` so that a failure comes back as `failed` with a `reason`. If the head moved, wait again and merge under new step names (such as `checks-2` and `merge-2`) instead of retrying the same commit.
+
 ## CLI commands
 
 ```sh
