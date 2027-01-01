@@ -145,7 +145,9 @@ export function checksStateFromRead(
   if (checks.some((check) => check.status === "pending" || check.status === "action-required")) {
     return "pending";
   }
-  return "passing";
+  return checks.every((check) => check.status === "skipped" || check.status === "neutral")
+    ? null
+    : "passing";
 }
 
 export const PullRequestReactionContent = Schema.Literals([

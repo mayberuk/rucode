@@ -1,5 +1,6 @@
 import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
+import { checksStateFromRead } from "@t3tools/contracts/pullRequest";
 
 import {
   decodeAwardEmojiJson,
@@ -866,5 +867,19 @@ describe("decodeMergeRequestWatchFingerprintJson", () => {
       read({ approvedBy: { nodes: usernames.map((username) => ({ username })) } });
 
     expect(approvedBy("reviewer")?.remarks).not.toBe(approvedBy()?.remarks);
+  });
+});
+
+describe("checksStateFromRead", () => {
+  it("does not call a pipeline that ran nothing passing", () => {
+    const check = (status: "success" | "skipped" | "neutral") => ({
+      name: status,
+      status,
+      description: null,
+      url: null,
+    });
+
+    expect(checksStateFromRead("listed", [check("skipped"), check("neutral")])).toBeNull();
+    expect(checksStateFromRead("listed", [check("skipped"), check("success")])).toBe("passing");
   });
 });
