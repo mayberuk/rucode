@@ -1871,13 +1871,14 @@ const make = Effect.gen(function* () {
             );
           }
         }
+        const passing = holders.filter((holder) => holder.pullRequest.checks === "passing");
         yield* lookAtMerge(store, {
           pullRequest: {
             repository,
             number,
             commit,
-            draft: holders.some((holder) => holder.pullRequest.draft === true),
-            conflicting: holders.some((holder) => holder.pullRequest.conflicting === true),
+            draft: passing.some((holder) => holder.pullRequest.draft === true),
+            conflicting: passing.some((holder) => holder.pullRequest.conflicting === true),
           },
           chats: holders.map(({ record }) => ({
             threadId: record.threadId,
