@@ -64,7 +64,7 @@ export const CoordinatorDirectoryResult = Schema.Struct({
 export type CoordinatorDirectoryResult = typeof CoordinatorDirectoryResult.Type;
 
 const NAME_WORDS = 6;
-export const isShortName = Schema.makeFilter(
+const isShortName = Schema.makeFilter(
   (name: string) => name.trim().split(/\s+/u).length <= NAME_WORDS || "Use at most six plain words",
 );
 const saysNothingToDo = /^(?:nothing|none|no steps?|n\/a)\b/iu;
