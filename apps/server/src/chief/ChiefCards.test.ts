@@ -825,9 +825,9 @@ it.effect("refuses ready work that does not say who tried it, unless the rule is
         `tried.version is 0.0.0, but ${packageJson.version} is installed: try it there again, or send tried.notTried.`,
       );
       // A linked computer's version cannot be read from here, so the report goes on to it.
-      expect(
-        yield* refused({ ...older, environmentId: EnvironmentId.make("work") }),
-      ).not.toContain("is installed");
+      expect(yield* refused({ ...older, environmentId: EnvironmentId.make("work") })).not.toContain(
+        "is installed",
+      );
       expect(yield* ready.list).toEqual([]);
 
       yield* cards.readyToTry({

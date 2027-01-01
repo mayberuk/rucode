@@ -368,7 +368,7 @@ function ChiefRows({
         disabled={disabled}
       />
       <ChiefSwitch
-        title={gt`Say whether ready work was tried`}
+        title={gt`Have ready work tried first`}
         field="triedFirst"
         chief={chief}
         disabled={disabled}

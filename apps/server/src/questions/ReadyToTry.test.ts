@@ -533,7 +533,10 @@ it.layer(layerTest)("ReadyToTry", (it) => {
     Effect.gen(function* () {
       const { fs, start } = yield* setup;
       const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ready-dp-" });
-      yield* fs.copyFile(`${import.meta.dirname}/../pluginCards/runs/fixtures/fake-dp.sh`, `${home}/dp`);
+      yield* fs.copyFile(
+        `${import.meta.dirname}/../pluginCards/runs/fixtures/fake-dp.sh`,
+        `${home}/dp`,
+      );
       yield* fs.chmod(`${home}/dp`, 0o755);
       yield* fs.writeFileString(`${home}/1.out`, JSON.stringify({ version: "2.5.0" }));
       for (const call of [2, 3]) {

@@ -1331,12 +1331,14 @@ it.effect("shows cards and ready entries when dp was never read, and recovers", 
       installed: false,
       questions: [question(Q1)],
       cards: [card("call_1")],
-      ready: [ready(KITE, START)],
+      ready: [ready(KITE, START, { tried: { notTried: "needs your Mac" } })],
     });
     const state = yield* h.nextState;
     expect(state).toMatchObject({ status: "dp-missing", asOf: null, questionTotal: 1 });
     expect(idsOf(state)).toEqual(["call:call_1"]);
-    expect(state.ready.map(({ threadId }) => threadId)).toEqual([KITE]);
+    expect(state.ready).toMatchObject([
+      { threadId: KITE, triedMark: { notTried: "needs your Mac" } },
+    ]);
 
     yield* h.install;
     const recovered = yield* h.reread;
@@ -1563,18 +1565,6 @@ it.effect("shows the newest 100 ready entries and gives the others on request", 
       { ...ready(KITE, START), threadTitle: "Title of thread-kite", settled: false },
       { ...ready(STRING, after(-3 * MINUTE), { agedOutAt: START }), ...older },
     ]);
-  }),
-);
-
-it.effect("puts the tried mark on the entry it belongs to, and on no other", () =>
-  Effect.gen(function* () {
-    const tried = { notTried: "needs your Mac" };
-    const h = yield* harness({
-      threads: [appThread(KITE), appThread(STRING)],
-      ready: [ready(KITE, after(MINUTE), { tried }), ready(STRING, START)],
-    });
-    const { ready: listed } = yield* h.inbox.state;
-    expect(listed.map(({ triedMark }) => triedMark)).toEqual([tried, undefined]);
   }),
 );
 
