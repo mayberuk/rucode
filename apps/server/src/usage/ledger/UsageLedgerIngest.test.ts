@@ -33,6 +33,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Logger from "effect/Logger";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as Tracer from "effect/Tracer";
 import * as TestClock from "effect/testing/TestClock";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
@@ -361,6 +362,49 @@ const pick = (row: LedgerRow | undefined, columns: ReadonlyArray<keyof LedgerRow
     : Object.fromEntries(columns.map((column) => [column, row[column]]));
 
 describe("UsageLedgerIngest", () => {
+  it.effect("reads file cursors once per batch without per-file spans", () =>
+    Effect.gen(function* () {
+      const world = yield* makeWorld({});
+      for (let index = 0; index < 5; index++) {
+        yield* world.write(
+          `claude-main/projects/test/s-${index}.jsonl`,
+          requestLine({
+            requestId: `request-${index}`,
+            atMs: T0,
+            sessionId: `session-${index}`,
+            cwd: world.home,
+          }),
+        );
+      }
+      const names: Array<string> = [];
+      const queries: Array<string> = [];
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          const end = span.end.bind(span);
+          span.end = (time, exit) => {
+            end(time, exit);
+            names.push(span.name);
+            const query = span.attributes.get("db.query.text");
+            if (typeof query === "string") queries.push(query);
+          };
+          return span;
+        },
+      });
+      yield* world.ingest.ingestNow().pipe(Effect.withTracer(tracer));
+      assert.lengthOf(world.rows(), 5);
+      assert.lengthOf(
+        queries.filter((query) => /SELECT[\s\S]*FROM ingest_cursors/i.test(query)),
+        1,
+      );
+      assert.lengthOf(
+        names.filter(
+          (name) => name === "UsageLedgerIngest.readFile" || name === "UsageLedgerStore.readCursor",
+        ),
+        0,
+      );
+    }).pipe(Effect.scoped),
+  );
   it.effect("at 35 days keeps only the last pre-reset sample of each older week", () =>
     Effect.gen(function* () {
       const { store, ingest } = yield* makeWorld({});

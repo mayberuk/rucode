@@ -336,15 +336,11 @@ const make = Effect.gen(function* () {
     return files.toSorted((a, b) => a.mtimeMs - b.mtimeMs);
   });
 
-  const readFile = Effect.fn("UsageLedgerIngest.readFile")(function* (file: ListedFile) {
-    const fileId = yield* Effect.promise(() =>
-      NodeFSP.stat(file.path, { bigint: true }).then(
-        (stats) => `${stats.dev}:${stats.ino}`,
-        () => null,
-      ),
-    );
-    if (fileId === null) return null;
-    const cursor = yield* store.readCursor(fileId);
+  const readFile = Effect.fnUntraced(function* (
+    file: ListedFile,
+    fileId: string,
+    cursor: LedgerCursor | null,
+  ) {
     const compressed = file.path.endsWith(".jsonl.zst");
     if (
       cursor !== null &&
@@ -731,7 +727,24 @@ const make = Effect.gen(function* () {
     for (const alias of knownAliases) yield* store.fillAccountKey(alias);
     const files = yield* listFiles(sinceMs);
     for (const batch of Arr.chunksOf(files, BATCH_FILES)) {
-      const read = yield* Effect.forEach(batch, readFile, { concurrency: FILE_CONCURRENCY });
+      const identified = yield* Effect.forEach(
+        batch,
+        (file) =>
+          Effect.promise(() =>
+            NodeFSP.stat(file.path, { bigint: true }).then(
+              (stats) => ({ file, fileId: `${stats.dev}:${stats.ino}` }),
+              () => null,
+            ),
+          ),
+        { concurrency: FILE_CONCURRENCY },
+      );
+      const present = identified.filter((item) => item !== null);
+      const cursors = yield* store.readCursors(present.map(({ fileId }) => fileId));
+      const read = yield* Effect.forEach(
+        present,
+        ({ file, fileId }) => readFile(file, fileId, cursors.get(fileId) ?? null),
+        { concurrency: FILE_CONCURRENCY },
+      );
       yield* ingestBatch(
         read.filter((file) => file !== null),
         context,

@@ -120,6 +120,7 @@ const decodeThreadShellJson = Schema.decodeUnknownSync(OrchestrationV2ThreadShel
 
 const traceSqlStatements = () => {
   const statements: Array<string> = [];
+  const spanNames: Array<string> = [];
   const queryTransactions: Array<string | null> = [];
   const tracer = Tracer.make({
     span(options) {
@@ -127,6 +128,7 @@ const traceSqlStatements = () => {
       const end = span.end.bind(span);
       span.end = (endTime, exit) => {
         end(endTime, exit);
+        spanNames.push(span.name);
         const query = span.attributes.get("db.query.text");
         if (typeof query === "string") {
           statements.push(query);
@@ -140,8 +142,54 @@ const traceSqlStatements = () => {
       return span;
     },
   });
-  return { statements, tracer, queryTransactions };
+  return { statements, tracer, queryTransactions, spanNames };
 };
+
+it.effect("lists fifty picked accounts with one choice lookup and no per-thread spans", () =>
+  Effect.gen(function* () {
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const now = yield* DateTime.now;
+    for (let index = 0; index < 50; index++) {
+      const id = ThreadId.make(`thread:choice-batch:${index}`);
+      yield* store.apply(
+        threadCreatedEvent(
+          `event:choice-batch:${index}`,
+          makeThread(id, now, {
+            accountChoice: {
+              _tag: "picked",
+              accountKey: AccountKey.make("account:test"),
+              spendKept: true,
+            },
+          }),
+          now,
+        ),
+      );
+    }
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`INSERT INTO orchestration_command_receipts
+      (command_id, aggregate_kind, aggregate_id, accepted_at, result_sequence, status, command_type)
+      VALUES ('command:choice', 'thread', 'thread:choice-batch:0', '2026-01-01T00:00:00.000Z', 1, 'accepted', 'thread.account-choice.set')`;
+    const trace = traceSqlStatements();
+    const snapshot = yield* store.getShellSnapshot().pipe(Effect.withTracer(trace.tracer));
+    assert.lengthOf(snapshot.threads, 50);
+    for (const thread of snapshot.threads) {
+      assert.equal(
+        DateTime.formatIso(thread.accountChoiceAt!),
+        thread.id === "thread:choice-batch:0"
+          ? "2026-01-01T00:00:00.000Z"
+          : DateTime.formatIso(now),
+      );
+    }
+    assert.lengthOf(
+      trace.statements.filter((query) => query.includes("orchestration_command_receipts")),
+      1,
+    );
+    assert.lengthOf(
+      trace.spanNames.filter((name) => name === "ProjectionStore.getAccountChoiceTime"),
+      0,
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
 
 /** The shell index flags every live shell and matches its shells on the fields subscriber trims read. */
 const assertShellIndexCoversShells = Effect.fnUntraced(function* () {

@@ -15309,13 +15309,31 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
             id = fork.sourceId;
           }
         }
-        const accountChoiceAt = yield* getAccountChoiceTime(state.thread);
-        shells.push({
-          ...shellFromState({ state, visibleItemCount }),
-          ...(accountChoiceAt && { accountChoiceAt }),
-        });
+        shells.push(shellFromState({ state, visibleItemCount }));
       }
-      return shells;
+      const picked = shells.filter((shell) => shell.accountChoice?._tag === "picked");
+      if (picked.length === 0) return shells;
+      const choices = yield* sql<{
+        readonly thread_id: string;
+        readonly accepted_at: string | null;
+      }>`
+        SELECT value AS thread_id, (
+          SELECT accepted_at FROM orchestration_command_receipts
+          WHERE aggregate_kind = 'thread' AND aggregate_id = ids.value
+            AND status = 'accepted' AND command_type = 'thread.account-choice.set'
+          ORDER BY result_sequence DESC LIMIT 1
+        ) AS accepted_at
+        FROM json_each(${encodeIdList(picked.map((shell) => shell.id))}) ids
+      `;
+      const choiceTimes = new Map(choices.map((choice) => [choice.thread_id, choice.accepted_at]));
+      return shells.map((shell) => {
+        if (shell.accountChoice?._tag !== "picked") return shell;
+        const acceptedAt = choiceTimes.get(shell.id);
+        return {
+          ...shell,
+          accountChoiceAt: acceptedAt ? DateTime.makeUnsafe(acceptedAt) : shell.createdAt,
+        };
+      });
     });
 
     const readShellSnapshotRows = Effect.fn("ProjectionStore.readShellSnapshotRows")(function* (
