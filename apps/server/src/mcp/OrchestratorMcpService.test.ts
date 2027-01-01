@@ -913,6 +913,41 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
         assert.equal(failed.code, "orchestration_error");
         assert.equal(yield* Ref.get(dispatched), 0);
         readFails = false;
+        for (const [reason, explanation] of [
+          ["limit", "usage limit"],
+          ["pinnedLimit", "usage limit"],
+          ["pinnedSignedOut", "signed out"],
+          ["signedOut", "signed out"],
+          ["emptyPool", "no available accounts"],
+          ["removedFromPool", "removed from the pool"],
+          ["otherLogin", "different account"],
+          ["checking", "being checked"],
+          ["notAllowedHere", "not allowed"],
+          ["kindUnsupported", "not supported"],
+          ["modelMissing", "model is unavailable"],
+          ["backgroundWork", "background work"],
+          ["memoryUnavailable", "memory is unavailable"],
+          ["crossingNeedsYes", "needs approval"],
+          ["spending", "spending is not allowed"],
+        ] as const) {
+          childRuns = [
+            makeRun({
+              id: cutRunId,
+              threadId: childThreadId,
+              ordinal: 1,
+              status: "queued",
+              delegatedTaskId: taskId,
+              accountWait: { reason, accountKey: null, until: null, canSpendKept: false },
+            }),
+          ];
+          const waiting = yield* service.taskStatus(scope, taskId);
+          assert.equal(waiting.workState, "waiting_to_start", reason);
+          assert.include(waiting.next ?? "", "Waiting to start", reason);
+          assert.include(waiting.next ?? "", explanation, reason);
+          assert.include(waiting.next ?? "", "Check task_status", reason);
+          assert.notInclude(waiting.next ?? "", "Do not wait", reason);
+        }
+        childRuns = baseChildRuns;
         const held = yield* service.taskStatus(scope, taskId);
         assert.equal(held.status, "running");
         assert.equal(held.workState, "working");
@@ -3850,6 +3885,83 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService provider resolution", (it)
           ),
         ),
       );
+    }),
+  );
+
+  it.effect("returns a blocked child as waiting from delegate_task and task_status", () =>
+    Effect.gen(function* () {
+      const task = makeSubagent({ id: taskId, threadId: parentThreadId, childThreadId });
+      const run = makeRun({
+        id: RunId.make("run:waiting-delegate"),
+        threadId: childThreadId,
+        delegatedTaskId: taskId,
+        status: "queued",
+        accountWait: {
+          reason: "backgroundWork",
+          accountKey: null,
+          until: null,
+          canSpendKept: false,
+        },
+      });
+      let created = false;
+      const layer = layerOrchestratorMcp({
+        providers: [
+          providerSnapshot({
+            instanceId: codexInstanceId,
+            driver: ProviderDriverKind.make("codex"),
+            model: "gpt-5.4",
+          }),
+        ],
+        adapterInstanceIds: [codexInstanceId],
+        wrapProjects: (real) =>
+          ProjectService.ProjectService.of({
+            ...real,
+            getById: () =>
+              Effect.succeedSome({
+                id: projectId,
+                title: "Project",
+                workspaceRoot: "/work/project",
+              } as never),
+          }),
+        wrapThreads: (real) =>
+          ThreadManagementService.ThreadManagementService.of({
+            ...real,
+            hasReceipt: () => Effect.succeed(false),
+            getThreadRecords: (id) =>
+              Effect.succeed(
+                id === parentThreadId
+                  ? parentProjection(created ? [task] : [])
+                  : { ...childProjection, runs: [run] },
+              ),
+            delegatedWaitState: (_, { subagents }) =>
+              Effect.succeed({ limitedRunIds: new Set(), subagents }),
+            dispatch: () =>
+              Effect.sync(() => {
+                created = true;
+                return {
+                  sequence: 1,
+                  storedEvents: [
+                    { event: { type: "subagent.updated", payload: task } },
+                    { event: { type: "run.created", threadId: childThreadId, payload: run } },
+                  ],
+                } as never;
+              }),
+          }),
+      });
+      yield* Effect.gen(function* () {
+        const service = yield* OrchestratorMcpService.OrchestratorMcpService;
+        const launched = yield* service.delegateTask(scope, {
+          task: "Review the change.",
+          target: { model: "gpt-5.4" },
+          mode: "async",
+        });
+        const status = yield* service.taskStatus(scope, taskId);
+        for (const result of [launched, status]) {
+          assert.equal(result.workState, "waiting_to_start");
+          assert.include(result.next ?? "", "background work");
+          assert.include(result.next ?? "", "Check task_status");
+        }
+      }).pipe(Effect.provide(layer));
     }),
   );
 
