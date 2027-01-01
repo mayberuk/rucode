@@ -249,7 +249,8 @@ it.live("stores first-message Slack context for every launch origin that promise
       const context = { version: 1, records: [slack] } as const;
       const launches = yield* ThreadLaunch.ThreadLaunchService;
       const threads = yield* ThreadManagement.ThreadManagementService;
-      for (const origin of origins) {
+      // A second origin, so a launch that ignores the caller's origin fails.
+      for (const origin of [...origins, "note" as const]) {
         const spans: Tracer.Span[] = [];
         const tracer = Tracer.make({
           span(options) {
