@@ -416,7 +416,8 @@ it("shows actions and heats only the hovered passage, then clears it on leave", 
   const actions = button("Edit comment 2").element().parentElement!;
   expect(getComputedStyle(actions).opacity).toBe("0");
   await userEvent.hover(tray().getByText("Second"));
-  await vi.waitFor(() => expect(getComputedStyle(actions).opacity).toBe("1"));
+  const hover = `(hover: hover) matches: ${matchMedia("(hover: hover)").matches}`;
+  await vi.waitFor(() => expect(getComputedStyle(actions).opacity, hover).toBe("1"));
   await vi.waitFor(() => expect(highlighted(ASSISTANT_CITATION_HOT_HIGHLIGHT)).toEqual(["Beta"]));
   await expect.element(button("Edit comment 2")).toBeVisible();
   await expect.element(button("Remove comment 2")).toBeVisible();
