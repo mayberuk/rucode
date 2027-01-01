@@ -16,10 +16,17 @@ import { expect, it } from "@effect/vitest";
 import { CommandId, EnvironmentId, type MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ChiefApplyReadyParameters,
+  ChiefAskParameters,
   ChiefError,
-  type ChiefAskParameters,
+  type ChiefCard,
   type ChiefWorkRef,
 } from "@t3tools/contracts/chief";
+import {
+  CoordinatorError,
+  type GrantEntry,
+  type GrantRequest,
+} from "@t3tools/contracts/coordinator";
+import { evaluateGrant } from "@t3tools/shared/coordinator";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Deferred from "effect/Deferred";
@@ -35,6 +42,8 @@ import * as TestClock from "effect/testing/TestClock";
 import packageJson from "../../package.json" with { type: "json" };
 
 import { decodeAnswer } from "../coordinator/CoordinatorGrant.testkit.ts";
+import { CoordinatorGrant } from "../coordinator/CoordinatorGrant.ts";
+import { GRANT_SEED } from "../coordinator/grantSeed.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
 import * as CoordinatorStore from "../persistence/CoordinatorStore.ts";
@@ -148,6 +157,186 @@ const fixture = Effect.gen(function* () {
     coordinator,
   };
 });
+
+it.effect(
+  "records what the standing permissions say and still puts each question to the person",
+  () =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const chiefId = ThreadId.make("chief");
+      let chiefPresent = true;
+      const directory = Layer.succeed(Services.ChiefDirectory, {
+        here: Effect.sync(() =>
+          chiefPresent
+            ? { thread: { id: chiefId } as OrchestrationV2ThreadShell, profile: null }
+            : null,
+        ),
+        find: Effect.die("unexpected Chief search"),
+      });
+      const entries: ReadonlyArray<GrantEntry> = GRANT_SEED.map((entry) => ({
+        ...entry,
+        enabled: true,
+        updatedAt: at,
+        retiredAt: null,
+        usedToday: 0,
+      }));
+      const merge = {
+        action: "merge",
+        repository: "github.com/mayberuk/rucode",
+        pullRequest: 246,
+      } as const;
+      const makePublic = { action: "make-public", target: "github.com/mayberuk/rucode" } as const;
+      const slow = {
+        action: "restart-rucode",
+        environmentId: EnvironmentId.make("elsewhere"),
+      } as const;
+      const failed = { action: "restart-rucode" } as const;
+      const checking = yield* Deferred.make<void>();
+      const checked: GrantRequest[] = [];
+      const unexpected = Effect.die("unexpected grant operation");
+      const grant = Layer.succeed(CoordinatorGrant, {
+        entries: unexpected,
+        readNamedEnvironment: () => unexpected,
+        upsert: () => unexpected,
+        retire: () => unexpected,
+        recordCreation: () => unexpected,
+        completeDeletion: () => unexpected,
+        isOwnCreation: () => unexpected,
+        check: (caller, request, record, reading) =>
+          Effect.gen(function* () {
+            expect([caller, record, reading]).toEqual([
+              { kind: "thread", threadId: chiefId },
+              false,
+              undefined,
+            ]);
+            checked.push(request);
+            if (request.action === "restart-rucode") {
+              if (request.environmentId !== undefined) {
+                expect(request).toEqual(slow);
+                yield* Deferred.succeed(checking, undefined);
+                return yield* Effect.never;
+              }
+              return yield* new CoordinatorError({
+                reason: "source_unreadable",
+                detail: "offline",
+              });
+            }
+            return evaluateGrant(request, entries, {
+              pendingWaits: 0,
+              pendingSubagents: 0,
+              runsMidStep: 0,
+              ownCreation: false,
+              overseenWorktrees: [],
+            });
+          }),
+      });
+      const decodeAsk = Schema.decodeUnknownEffect(ChiefAskParameters);
+      const input = (text: string, request: GrantRequest, base = ask) =>
+        decodeAsk({ ...base, text, goAhead: { optionKey: "yes", request } });
+      const assertAsked = (card: ChiefCard, goAhead: unknown) =>
+        Effect.gen(function* () {
+          expect(card).toMatchObject({ status: "open", answer: null });
+          expect(card).not.toHaveProperty("goAhead");
+          const saved = yield* f.read(card.id);
+          expect(saved).toMatchObject({ status: "open", answer: null });
+          expect(saved.goAhead).toEqual(goAhead);
+        });
+      const unreadable = (request: GrantRequest) => ({
+        optionKey: "yes",
+        request,
+        allowed: false,
+        entryId: null,
+        reason: "unreadable",
+      });
+      const live = f.build().pipe(Layer.provide(directory));
+      yield* Effect.gen(function* () {
+        const cards = yield* Services.ChiefCards;
+        const visible = yield* cards.changes.pipe(
+          Stream.runHead,
+          Effect.forkChild({ startImmediately: true }),
+        );
+        const mergeReading = {
+          optionKey: "yes",
+          request: merge,
+          allowed: true,
+          entryId: "grant_seed-01-merge",
+          reason: null,
+        };
+        const allowed = yield* cards.ask(yield* input("Merge the pull request?", merge));
+        yield* assertAsked(allowed, mergeReading);
+        expect(Option.getOrThrow(yield* Fiber.join(visible))).toEqual(allowed);
+        expect(yield* cards.open).toEqual([allowed]);
+        yield* cards.answer({ cardId: allowed.id, answer: yes });
+        expect(yield* f.read(allowed.id)).toMatchObject({
+          status: "answered",
+          answer: { by: "person", kind: "option", optionKey: "yes" },
+        });
+        expect((yield* f.read(allowed.id)).goAhead).toEqual(mergeReading);
+
+        const refused = yield* cards.ask(yield* input("Make the repository public?", makePublic));
+        yield* assertAsked(refused, {
+          optionKey: "yes",
+          request: makePublic,
+          allowed: false,
+          entryId: "grant_seed-13-make-public",
+          reason: "still-yours",
+        });
+        const permanent = yield* cards.ask(
+          yield* input("Merge irreversibly?", merge, irreversible),
+        );
+        yield* assertAsked(permanent, {
+          ...mergeReading,
+          allowed: false,
+          reason: "irreversible",
+        });
+
+        const invalid = yield* Effect.flip(
+          cards.ask({
+            ...ask,
+            goAhead: { optionKey: "missing", request: merge },
+          }),
+        );
+        expect([invalid.reason, invalid.detail]).toEqual([
+          "invalid-card",
+          "goAhead must name one of the options.",
+        ]);
+
+        const restart = yield* input("Restart the linked server?", slow);
+        const pending = yield* cards
+          .ask(restart)
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* Deferred.await(checking);
+        const concurrent = yield* cards.ask({ ...ask, text: "Ask while the lookup is pending?" });
+        yield* assertAsked(concurrent, undefined);
+        yield* TestClock.adjust("4999 millis");
+        expect(new Set((yield* cards.open).map((card) => card.id))).toEqual(
+          new Set([refused.id, permanent.id, concurrent.id]),
+        );
+        yield* TestClock.adjust("1 millis");
+        yield* assertAsked(yield* Fiber.join(pending), unreadable(slow));
+        const unavailable = yield* cards.ask(yield* input("Restart this server?", failed));
+        yield* assertAsked(unavailable, unreadable(failed));
+        for (const card of [refused, permanent, concurrent, unavailable])
+          yield* cards.withdraw({ cardId: card.id, why: "The question was observed." });
+
+        chiefPresent = false;
+        yield* assertAsked(
+          yield* cards.ask(yield* input("Merge while Chief has no chat?", merge)),
+          unreadable(merge),
+        );
+      }).pipe(Effect.provide(live.pipe(Layer.provide(grant))));
+      expect(checked).toEqual([merge, makePublic, merge, slow, failed]);
+
+      chiefPresent = true;
+      yield* Effect.gen(function* () {
+        const cards = yield* Services.ChiefCards;
+        yield* assertAsked(
+          yield* cards.ask(yield* input("Merge while the permission service is missing?", merge)),
+          unreadable(merge),
+        );
+      }).pipe(Effect.provide(live));
+    }).pipe(Effect.provide(database)),
+);
 
 it.effect("takes an answer once it is saved, and tells Chief when Chief is back on", () =>
   Effect.gen(function* () {

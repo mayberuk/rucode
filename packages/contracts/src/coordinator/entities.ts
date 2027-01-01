@@ -250,6 +250,10 @@ export const CoordinatorPullRequest = Schema.Struct({
   state: Schema.Literals(["open", "merged", "closed"]),
   mergedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
   checks: Schema.Literals(["passing", "failing", "pending", "unknown"]),
+  /** The commit the `checks` verdict applies to, absent from older servers. */
+  headSha: Schema.optionalKey(Schema.String),
+  draft: Schema.optionalKey(Schema.Literal(true)),
+  conflicting: Schema.optionalKey(Schema.Literal(true)),
   url: Schema.String,
 });
 export type CoordinatorPullRequest = typeof CoordinatorPullRequest.Type;

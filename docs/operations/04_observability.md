@@ -76,3 +76,33 @@ over a minute and needs roughly one heap's worth of free RAM. Avoid swapping hos
 
 Open `$state/logs/server-<pid>-<timestamp>.heapsnapshot` in Chrome DevTools Memory. It contains
 tokens, secrets and thread content. Never share publicly. Delete it when finished.
+
+## What Chief would not have to ask
+
+Set `state` to the server's state folder above. The database is `statev2.sqlite` in that folder.
+Use `-readonly` for both queries.
+
+Count the questions from the seven-day trial of #246 by what answering sets off. The cutoff
+uses the same `T`-separated timestamp format as `created_at`.
+
+```sh
+sqlite3 -readonly "$state/statev2.sqlite" <<'SQL'
+SELECT coalesce(json_extract(body_json,'$.touches'),'not marked') AS touches, count(*) AS asked, count(*) FILTER (WHERE json_extract(body_json,'$.answer.by')='person') AS answered
+FROM coordinator_records WHERE kind='chief-card' AND created_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days') GROUP BY 1;
+SQL
+```
+
+Count the questions that name an action, grouped by kind of action.
+
+```sh
+sqlite3 -readonly "$state/statev2.sqlite" <<'SQL'
+SELECT json_extract(body_json,'$.goAhead.request.action') AS kind, count(*) AS asked, count(*) FILTER (WHERE json_extract(body_json,'$.goAhead.allowed')=1) AS allowed,
+count(*) FILTER (WHERE json_extract(body_json,'$.goAhead.allowed')=1 AND json_extract(body_json,'$.answer.by')='person') AS answered,
+count(*) FILTER (WHERE json_extract(body_json,'$.goAhead.allowed')=1 AND json_extract(body_json,'$.answer.by')='person' AND json_extract(body_json,'$.answer.optionKey') IS json_extract(body_json,'$.goAhead.optionKey')) AS agreed
+FROM coordinator_records WHERE kind='chief-card' AND json_extract(body_json,'$.goAhead') IS NOT NULL GROUP BY 1;
+SQL
+```
+
+Compare `agreed` with `answered` for each kind of action. Agreement means the person chose the
+option that would let the standing permission apply. Chief still asks every question. Irreversible
+actions and actions whose permission could not be read count as disallowed.

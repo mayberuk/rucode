@@ -12,6 +12,7 @@ import {
   ChiefAwaited,
   ChiefCard,
   ChiefCardAnswer,
+  ChiefCardOption,
   ChiefComingUp,
   ChiefCopy,
   ChiefCopyState,
@@ -45,6 +46,7 @@ import {
   GrantAction,
   GrantEntry,
   GrantEntryId,
+  GrantRequest,
   OverseenLink,
   RemoteOversight,
   RemoteThread,
@@ -206,6 +208,15 @@ const recordBodySchemas = {
       confirmAsked: Schema.optionalKey(Schema.Boolean),
       /** Linked work that gave no reply when last checked. */
       unreached: Schema.optionalKey(Schema.Array(Schema.String)),
+      goAhead: Schema.optionalKey(
+        Schema.Struct({
+          optionKey: ChiefCardOption.fields.key,
+          request: GrantRequest,
+          allowed: Schema.Boolean,
+          entryId: Schema.NullOr(Schema.String),
+          reason: Schema.NullOr(Schema.String),
+        }),
+      ),
       settingChange: Schema.optionalKey(
         Schema.NullOr(
           Schema.Struct({

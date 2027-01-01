@@ -21,6 +21,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 
+import { CoordinatorGrant } from "../coordinator/CoordinatorGrant.ts";
 import * as WakeScheduler from "../coordinator/WakeScheduler.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -77,6 +78,7 @@ const doubted = (card: Stored) => Boolean(card.confirmAsked || card.unreached?.l
 const toCard = ({
   fingerprints: _,
   settingChange: _change,
+  goAhead: _goAhead,
   confirmAsked,
   unreached,
   ...card
@@ -152,6 +154,7 @@ const make = Effect.gen(function* () {
   if (!store || !records || !work || !random) return unavailable;
   const chief = optional(ChiefService);
   const directory = optional(ChiefDirectory);
+  const grant = optional(CoordinatorGrant);
   const environment = optional(ServerEnvironment.ServerEnvironment);
   const peers = optional(PeerMcpClient.PeerMcpClient);
   const links = optional(PeerLinks.PeerLinks);
@@ -358,8 +361,9 @@ const make = Effect.gen(function* () {
     }
   });
   const create = Effect.fn("ChiefCards.create")(function* (
-    input: Input<"ask"> | Input<"draft">,
+    input: Omit<Input<"ask">, "goAhead"> | Input<"draft">,
     proposal?: SettingProposal,
+    goAhead?: Stored["goAhead"],
   ) {
     const card: ChiefCard = {
       ...("draft" in input
@@ -408,6 +412,7 @@ const make = Effect.gen(function* () {
     return yield* save({
       ...card,
       settingChange: proposal ? { ...proposal, claimed: false } : null,
+      ...(goAhead === undefined ? {} : { goAhead }),
       fingerprints: states.map((s) => (s.known ? s.fingerprint : null)),
       unreached: card.refs
         .filter((ref, i) => linked(ref) && !states[i]?.known)
@@ -749,7 +754,10 @@ const make = Effect.gen(function* () {
   }, exclusive);
 
   return ChiefCards.of({
-    ask: Effect.fn("ChiefCards.ask")(function* (input: Input<"ask">) {
+    ask: Effect.fn("ChiefCards.ask")(function* ({ goAhead, ...input }: Input<"ask">) {
+      if (goAhead && !input.options.some((option) => option.key === goAhead.optionKey)) {
+        return yield* invalid("goAhead must name one of the options.");
+      }
       const chiefHere = directory ? yield* directory.here : null;
       if (
         (chiefHere?.profile?.birdsEye ?? true) &&
@@ -758,7 +766,27 @@ const make = Effect.gen(function* () {
         return yield* invalid(
           "Link the chat the person should open: add it to refs as a thread. A question about no chat belongs in your own message.",
         );
-      return yield* create(input);
+      if (!goAhead) return yield* create(input);
+      const verdict =
+        grant && chiefHere
+          ? yield* grant
+              .check({ kind: "thread", threadId: chiefHere.thread.id }, goAhead.request, false)
+              .pipe(
+                Effect.timeout("5 seconds"),
+                Effect.catchCause(() => Effect.succeed(null)),
+              )
+          : null;
+      const reason = input.irreversible
+        ? "irreversible"
+        : verdict?.allowed
+          ? null
+          : (verdict?.reason ?? "unreadable");
+      return yield* create(input, undefined, {
+        ...goAhead,
+        allowed: reason === null,
+        entryId: verdict?.entryId ?? null,
+        reason,
+      });
     }),
     draft: Effect.fn("ChiefCards.draft")((input: Input<"draft">) => create(input)),
     askSetting: create,
