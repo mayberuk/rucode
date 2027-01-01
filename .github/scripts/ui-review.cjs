@@ -243,7 +243,7 @@ function scenarioReport({ files, body, filesAt, head }) {
     stale
       ? `The scenario result is for ${stale}, and UI files changed since.`
       : "No scenario result for this commit.",
-    'Run vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main and paste its table, or write "Scenario: none: <why>" under "## UI review".',
+    'Run vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main and paste scripts/.e2e/prove/proof.md, or write "Scenario: none: <why>" under "## UI review".',
     "Report only: this does not fail Check.",
   ].join(" ");
 }

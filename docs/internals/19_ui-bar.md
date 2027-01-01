@@ -53,7 +53,7 @@ When a pull request changes a UI file, the required `Check` reads the **UI revie
 - **Nothing to see?** Write `No visible change: <why>` instead. Text added to a translation file always needs the review.
 - **UI files changed after the reader looked?** A fix listed with its check, for a small fault too, covers changes up to its commit. If none of the rest can be seen, add `Since then: <full id of the latest commit>, <why nothing visible changed>`.
 - **Upstream sync?** Commits already on upstream's main are exempt. RuCode's own commits in the sync are not.
-- **Scenario result?** Paste the table that `vp run scenarios:prove` prints for the current commit, or write `Scenario: none: <why>`. Android, the desktop shell and provider protocols are good reasons, because [scenarios](15_testing.md#scenarios) run only on web and pooled iOS. A missing result is a warning and does not block.
+- **Scenario result?** Paste the table that `vp run scenarios:prove` writes to `scripts/.e2e/prove/proof.md` for the current commit, or write `Scenario: none: <why>`. Android, the desktop shell and provider protocols are good reasons, because [scenarios](15_testing.md#scenarios) run only on web and pooled iOS. A missing result is a warning and does not block.
 
 Editing the text makes `Check` read it again.
 

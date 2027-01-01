@@ -156,7 +156,7 @@ test("a screen change names a scenario result for its current changes, or why it
   const line = (base, head) =>
     `**Proven: the scenario fails on base \`${short(base)}\` and passes on head \`${short(head)}\`.**`;
   const advice =
-    'Run vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main and paste its table, or write "Scenario: none: <why>" under "## UI review". Report only: this does not fail Check.';
+    'Run vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main and paste scripts/.e2e/prove/proof.md, or write "Scenario: none: <why>" under "## UI review". Report only: this does not fail Check.';
   const missing = `No scenario result for this commit. ${advice}`;
 
   assert.equal(run(screen, review).ok, true);

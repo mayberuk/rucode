@@ -56,7 +56,7 @@ Serious faults: "none", or one numbered line each: "1. <fault>. Fixed in <full c
 Small faults left: in plain words, or "none".
 UI files changed later and none of it can be seen? Add "- Since then: <full latest commit id>, <why>".
 Five seconds: the reader's own words for what the screen is for and what it asks of them.
-Scenario: "none: <why>", or paste below the list what "vp run scenarios:prove" prints for the latest commit. -->
+Scenario: none: <why>, or paste below the list the table that "vp run scenarios:prove" writes to scripts/.e2e/prove/proof.md for the latest commit. -->
 
 - Before:
 - After:
