@@ -12,6 +12,7 @@ import {
 import {
   CoordinatorError,
   RuleId,
+  type CoordinatorPullRequest,
   type CoordinatorRuleState,
   type CoordinatorSource,
   type CoordinatorThreadRecord,
@@ -65,6 +66,7 @@ import {
 } from "./budgetWatch.ts";
 import { waitEndKey } from "./DomainEventIngest.ts";
 import { listLaunches } from "./launchRecord.ts";
+import { lookAtMerge, onPaperAsMergeable } from "./mergePaper.ts";
 import { StandingOrders } from "./StandingOrders.ts";
 import type { InitiativeParts } from "./unstartedParts.ts";
 import { PERSON_DECISION, WAIT_END_FACT } from "./wakeDigest.ts";
@@ -490,6 +492,12 @@ const make = Effect.gen(function* () {
       Effect.map(Option.filter(({ status }) => status !== "snoozed")),
     );
 
+  // A snoozed fire stands until the snooze ends so each round does not write it again.
+  const onceLookup = (kind: Fire["kind"], state: RuleState, nowMs: number) =>
+    (IDLE_FACTS.has(kind) || kind === "pull-request") && !ruleSnoozed(state, nowMs)
+      ? toldOnce
+      : firedOnce;
+
   const fire = Effect.fn("WakeRules.fire")(function* (input: Fire) {
     const nowMs = yield* Clock.currentTimeMillis;
     // Before the fire is recorded, so the alert can still come once the snooze ends.
@@ -501,8 +509,7 @@ const make = Effect.gen(function* () {
         ? `fire_${NodeCrypto.randomUUID()}`
         : onceRecordId(input.ruleId, input.onceKey);
     const { state } = yield* readRuleState(input.ruleId).pipe(Effect.mapError(storeFailed));
-    // While the rule itself is snoozed its record stands, or every check would write it again.
-    const told = IDLE_FACTS.has(input.kind) && !ruleSnoozed(state, nowMs) ? toldOnce : firedOnce;
+    const told = onceLookup(input.kind, state, nowMs);
     if (input.onceKey !== undefined) {
       if (Option.isSome(yield* told(input.ruleId, input.onceKey))) return;
     }
@@ -528,7 +535,7 @@ const make = Effect.gen(function* () {
           : {}),
       },
       Effect.gen(function* () {
-        // The other idle check can have saved this key since the look above.
+        // Another check can have saved this key since the look above.
         if (input.onceKey !== undefined) {
           const seen = yield* told(input.ruleId, input.onceKey);
           if (Option.isSome(seen)) return "queued" as const;
@@ -744,7 +751,42 @@ const make = Effect.gen(function* () {
       Effect.mapError(storeFailed),
     );
 
-  const lastChecks = new Map<string, string>();
+  const mergeAllowed = ({ repository, number }: CoordinatorPullRequest) =>
+    grant
+      .check({ kind: "person" }, { action: "merge", repository, pullRequest: number }, false)
+      .pipe(Effect.map(({ allowed }) => allowed));
+
+  const greenKey = ({ repository, number }: CoordinatorPullRequest, headSha: string) =>
+    `${repository.toLowerCase()}#${number}:${headSha}`;
+
+  const tellGreen = Effect.fn("WakeRules.tellGreen")(function* (
+    record: CoordinatorThreadRecord,
+    pullRequest: CoordinatorPullRequest,
+    allowed: Effect.Effect<boolean, CoordinatorError>,
+  ) {
+    const { state, checks, headSha, repository, number } = pullRequest;
+    if (state !== "open" || checks !== "passing" || headSha === undefined) return;
+    const ruleId = "pull-request-green-in-grant";
+    const kind = "pull-request";
+    const onceKey = greenKey(pullRequest, headSha);
+    const nowMs = yield* Clock.currentTimeMillis;
+    const rule = yield* readRuleState(ruleId).pipe(Effect.mapError(storeFailed));
+    if (Option.isSome(yield* onceLookup(kind, rule.state, nowMs)(ruleId, onceKey))) return;
+    if (!(yield* allowed)) return;
+    const prefix = `pull request #${number} in `;
+    const suffix = ` passes its checks at ${headSha.slice(0, 12)} and the grant allows merging it`;
+    const repositoryLabel = truncate(repository, SUMMARY_MAX - prefix.length - suffix.length);
+    yield* fire({
+      ruleId,
+      threadId: record.threadId,
+      threadTitle: record.title,
+      kind,
+      text: `${prefix}${repositoryLabel}${suffix}`,
+      source: "rucode-events",
+      observedAt: yield* nowIso,
+      onceKey,
+    });
+  });
 
   const onRegistryChange = Effect.fn("WakeRules.onRegistryChange")(function* (
     change: RegistryChange,
@@ -794,31 +836,16 @@ const make = Effect.gen(function* () {
           observedAt: change.at,
         });
       case "pull-request-checks": {
-        const key = `${change.threadId} ${change.repository}#${change.number}`;
-        const previous = lastChecks.get(key);
-        lastChecks.set(key, change.checks);
-        if (change.checks !== "passing" || previous === "passing") return;
         const record = yield* recordOf(change.threadId);
-        const pullRequest = record?.pullRequests.value?.find(
+        if (record === null) return;
+        const pullRequest = record.pullRequests.value?.find(
           (candidate) =>
             candidate.number === change.number && candidate.repository === change.repository,
         );
-        if (pullRequest !== undefined && pullRequest.state !== "open") return;
-        const verdict = yield* grant.check(
-          { kind: "person" },
-          { action: "merge", repository: change.repository, pullRequest: change.number },
-          false,
-        );
-        if (!verdict.allowed) return;
-        return yield* fire({
-          ruleId: "pull-request-green-in-grant",
-          threadId: change.threadId,
-          threadTitle: record?.title ?? (yield* titleOf(change.threadId)),
-          kind: "pull-request",
-          text: `pull request #${change.number} in ${change.repository} passes its checks and the grant allows merging it`,
-          source: "rucode-events",
-          observedAt: yield* nowIso,
-        });
+        if (pullRequest !== undefined) {
+          yield* tellGreen(record, pullRequest, mergeAllowed(pullRequest));
+        }
+        return;
       }
       case "hold-ended":
         yield* fire({
@@ -1803,9 +1830,69 @@ const make = Effect.gen(function* () {
     }
   });
 
+  /** Looks at what is recorded, so a restart or a later permission loses no green pull request. */
+  const checkPullRequests = Effect.fnUntraced(function* (
+    records: ReadonlyArray<CoordinatorThreadRecord>,
+    nowMs: number,
+  ) {
+    const open = records.flatMap((record) =>
+      (record.pullRequests.value ?? []).flatMap((pullRequest) => {
+        const { state, headSha } = pullRequest;
+        return state === "open" && headSha !== undefined
+          ? [{ record, pullRequest, commit: headSha }]
+          : [];
+      }),
+    );
+    // A merge permission looks at the repository only, so one answer serves all its pull requests.
+    // A failed ask is not kept: the repository's next pull request asks again.
+    const answers = new Map<string, boolean>();
+    for (const [key, holders] of Map.groupBy(open, ({ pullRequest, commit }) =>
+      greenKey(pullRequest, commit),
+    )) {
+      // A chat that does not watch the checks still holds the pull request.
+      const green = holders.find(({ pullRequest }) => pullRequest.checks === "passing");
+      if (green === undefined) continue;
+      yield* Effect.gen(function* () {
+        const { pullRequest, commit } = green;
+        const { number } = pullRequest;
+        const repository = pullRequest.repository.toLowerCase();
+        const told = Option.isSome(yield* toldOnce("pull-request-green-in-grant", key));
+        if (told && (yield* onPaperAsMergeable(store, { repository, number, commit }))) return;
+        let allowed = answers.get(repository);
+        if (allowed === undefined) {
+          allowed = yield* mergeAllowed(pullRequest);
+          answers.set(repository, allowed);
+        }
+        if (!allowed) return;
+        if (!told) {
+          for (const holder of holders) {
+            yield* tellGreen(holder.record, holder.pullRequest, Effect.succeed(true)).pipe(
+              guarded("pull request checks"),
+            );
+          }
+        }
+        const passing = holders.filter((holder) => holder.pullRequest.checks === "passing");
+        yield* lookAtMerge(store, {
+          pullRequest: {
+            repository,
+            number,
+            commit,
+            draft: passing.some((holder) => holder.pullRequest.draft === true),
+            conflicting: passing.some((holder) => holder.pullRequest.conflicting === true),
+          },
+          chats: holders.map(({ record }) => ({
+            threadId: record.threadId,
+            paused: holdActive(record, nowMs),
+          })),
+        }).pipe(guarded("merge paper"));
+      }).pipe(guarded("pull request checks"));
+    }
+  });
+
   const checkRecords = Effect.fnUntraced(function* (nowMs: number) {
     const records = yield* registry.budgetRecords?.(inputs.initiativeParts) ?? registry.records;
     yield* checkBudgets(records, nowMs).pipe(guarded("budgets"));
+    yield* checkPullRequests(records, nowMs).pipe(guarded("pull request checks"));
     for (const record of records) {
       yield* checkSpend(record);
       const due = record.nextExpected.value;

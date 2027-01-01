@@ -95,6 +95,7 @@ const encodeSnapshot = Schema.encodeSync(CoordinatorSnapshot);
 const decodeProfile = Schema.decodeSync(CoordinatorProfile);
 const decodeUnknownProfile = Schema.decodeUnknownEffect(CoordinatorProfile);
 const decodeRemoteOversight = Schema.decodeSync(RemoteOversight);
+const decodeRemoteThread = Schema.decodeSync(RemoteThread);
 const decodeSession = Schema.decodeSync(CoordinatorSession);
 const decodeCall = Schema.decodeSync(CoordinatorCall);
 const decodeRaiseCallParameters = Schema.decodeSync(RaiseCallParameters);
@@ -492,6 +493,19 @@ describe("coordinator contracts", () => {
     const decoded = decodeSnapshot(input);
     assert.deepStrictEqual(encodeSnapshot(decoded), input);
     assert.deepStrictEqual(roundTrip(CoordinatorSnapshot, decoded), input);
+  });
+
+  it("rejects a linked report with a 65-character pull request commit and accepts an omitted commit", () => {
+    assert.isTrue(
+      refuses(RemoteThread, {
+        ...remoteThread,
+        pullRequests: remoteThread.pullRequests.map((pullRequest) => ({
+          ...pullRequest,
+          headSha: "a".repeat(65),
+        })),
+      }),
+    );
+    assert.deepStrictEqual<unknown>(decodeRemoteThread(remoteThread), remoteThread);
   });
 
   it("round-trips an explicitly empty coordinator snapshot extension", () => {

@@ -27,6 +27,7 @@ const OWN_LINE_KINDS: ReadonlySet<string> = new Set([
   PERSON_DECISION,
   "gate-failing",
   "part-not-started",
+  "pull-request",
   "driver-plan",
   "nobody",
   WAIT_END_FACT,

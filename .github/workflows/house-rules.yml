@@ -1,0 +1,31 @@
+name: House rules
+
+on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: house-rules-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  house-rules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          # Sparse checkout defaults to blob:none, which fetches blobs one at a time.
+          filter: blob:limit=1g
+          # The vendored gitlinks in .repos break checkout cleanup.
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      - name: Report house rules
+        uses: mayberuk/house-rules@7b2beb2074ff286aaea869459765efea4ff05f66 # v1
+        continue-on-error: true

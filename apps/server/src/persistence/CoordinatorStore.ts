@@ -12,6 +12,7 @@ import {
   ChiefAwaited,
   ChiefCard,
   ChiefCardAnswer,
+  ChiefCardOption,
   ChiefComingUp,
   ChiefCopy,
   ChiefCopyState,
@@ -45,6 +46,7 @@ import {
   GrantAction,
   GrantEntry,
   GrantEntryId,
+  GrantRequest,
   OverseenLink,
   RemoteOversight,
   RemoteThread,
@@ -178,9 +180,17 @@ const RecordKindSchema = Schema.Literals([
   "piece-wait",
   "work-reading",
   "list-event",
+  "review-mark",
+  "merge-paper",
 ]);
 
 export type CoordinatorRecordKind = typeof RecordKindSchema.Type;
+
+const reviewedPullRequest = {
+  repository: Schema.String,
+  number: Schema.Int,
+  commit: Schema.String,
+} as const;
 
 const recordBodySchemas = {
   call: CoordinatorCall,
@@ -206,6 +216,15 @@ const recordBodySchemas = {
       confirmAsked: Schema.optionalKey(Schema.Boolean),
       /** Linked work that gave no reply when last checked. */
       unreached: Schema.optionalKey(Schema.Array(Schema.String)),
+      goAhead: Schema.optionalKey(
+        Schema.Struct({
+          optionKey: ChiefCardOption.fields.key,
+          request: GrantRequest,
+          allowed: Schema.Boolean,
+          entryId: Schema.NullOr(Schema.String),
+          reason: Schema.NullOr(Schema.String),
+        }),
+      ),
       settingChange: Schema.optionalKey(
         Schema.NullOr(
           Schema.Struct({
@@ -286,6 +305,21 @@ const recordBodySchemas = {
   "piece-wait": PieceWaits,
   "work-reading": KeptReading,
   "list-event": ListEvent,
+  "review-mark": Schema.Struct({
+    ...reviewedPullRequest,
+    reviewedBy: Schema.String,
+    /** The chat that said so. */
+    threadId: ThreadId,
+    at: IsoDateTime,
+    withdrawn: Schema.optionalKey(Schema.Literal(true)),
+  }),
+  "merge-paper": Schema.Struct({
+    ...reviewedPullRequest,
+    threadIds: Schema.Array(ThreadId),
+    verdict: Schema.Literals(["would-merge", "would-not-merge"]),
+    why: Schema.String,
+    at: IsoDateTime,
+  }),
 } as const satisfies Record<CoordinatorRecordKind, Schema.Top>;
 
 export type CoordinatorRecordBody<Kind extends CoordinatorRecordKind> =

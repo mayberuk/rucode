@@ -7,7 +7,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import {
-  type CoordinatorError,
+  CoordinatorError,
   type GrantEntry,
   GrantEntryId,
   type GrantRequest,
@@ -2653,6 +2653,82 @@ it.layer(layerBaseSupport)("pull requests toolkit", (it) => {
         yield* harness.call("pull_request_review", { verdict: "comment", body: "A question." });
         expect(reviews).toHaveLength(2);
         expect(reviews[1]).not.toHaveProperty("expectedHeadSha");
+      }),
+    );
+
+    it.effect("stores a review mark only for the current head of a review that found nothing", () =>
+      Effect.gen(function* () {
+        const head = "0123456789abcdef0123456789abcdef01234567";
+        const done: Array<object> = [];
+        let withdrawFails = false;
+        // oxlint-disable-next-line t3code/no-mock-soup-in-tests -- the real coordinator needs a whole running server; only what it is given to keep matters here.
+        const coordinator = Layer.mock(CoordinatorService)({
+          markReviewed: (caller, mark) => Effect.sync(() => void done.push({ mark, caller })),
+          withdrawMark: (_caller, pullRequest) =>
+            withdrawFails
+              ? Effect.fail(new CoordinatorError({ reason: "store_failed", detail: "disk full" }))
+              : Effect.sync(() => void done.push({ withdraw: pullRequest })),
+        });
+        const harness = yield* makeHarness({
+          thread: branchThread,
+          coordinator,
+          pullRequests: {
+            detail: () => Effect.succeed({ ...detail, headSha: head }),
+            submitReview: (input) => Effect.sync(() => void done.push({ post: input.verdict })),
+          },
+        });
+        const stored = {
+          mark: {
+            repository: "github.com/t3tools/t3code",
+            number: 42,
+            commit: head,
+            reviewedBy: "Codex reviewer",
+          },
+          caller: { kind: "thread", threadId: THREAD_ID },
+        };
+        const marking = {
+          verdict: "comment",
+          reviewedBy: "Codex reviewer",
+          expectedHeadSha: head,
+        } as const;
+
+        yield* harness.call("pull_request_review", marking);
+        expect(done.splice(0)).toEqual([stored]);
+
+        const refused = [
+          [{ ...marking, expectedHeadSha: "f".repeat(40) }, "The head is now"],
+          [{ ...marking, expectedHeadSha: head.slice(0, 12) }, "The head is now"],
+          [
+            { verdict: "comment", reviewedBy: "Codex reviewer" },
+            "reviewedBy needs expectedHeadSha: the headSha pull_request_read reported for the commits that were reviewed.",
+          ],
+          [
+            { ...marking, verdict: "request-changes", body: "No." },
+            "reviewedBy is for a review that found nothing left to change.",
+          ],
+        ] as const;
+        for (const [input, sentence] of refused) {
+          const error = yield* harness.call("pull_request_review", input).pipe(Effect.flip);
+          expect(error.message.startsWith(sentence), error.message).toBe(true);
+        }
+        expect(done).toEqual([]);
+
+        yield* harness.call("pull_request_review", { ...marking, body: "Ready." });
+        expect(done.splice(0)).toEqual([{ post: "comment" }, stored]);
+
+        const objection = { verdict: "request-changes", body: "One thing." } as const;
+        yield* harness.call("pull_request_review", objection);
+        expect(done.splice(0)).toEqual([
+          { withdraw: { repository: "github.com/t3tools/t3code", number: 42 } },
+          { post: "request-changes" },
+        ]);
+
+        withdrawFails = true;
+        const error = yield* harness.call("pull_request_review", objection).pipe(Effect.flip);
+        expect(error.message).toBe(
+          "The older review mark could not be withdrawn, so nothing was posted. Try again.",
+        );
+        expect(done).toEqual([]);
       }),
     );
 

@@ -7,6 +7,11 @@ declare module "effect/Schema" {
     interface Annotations {
       /** On an optional tool parameter: `null` means something other than omitting it, so advertise it. */
       readonly advertiseNull?: boolean | undefined;
+      /**
+       * `false` on an optional property leaves it out of the advertised schema; it still decodes.
+       * Only below the top level: an unlisted top-level argument is rejected.
+       */
+      readonly advertise?: boolean | undefined;
     }
   }
 }
@@ -171,6 +176,26 @@ const advertiseNullPaths = (ast: SchemaAST.AST, path = ""): ReadonlyArray<string
   });
 };
 
+const withoutUnadvertised = (schema: Json, ast: SchemaAST.AST): Json => {
+  if (!Predicate.isObject(schema)) return schema;
+  const encoded = SchemaAST.toEncoded(ast);
+  if (SchemaAST.isArrays(encoded)) {
+    const [item] = encoded.rest;
+    return item === undefined || schema.items === undefined
+      ? schema
+      : { ...schema, items: withoutUnadvertised(schema.items, item) };
+  }
+  if (!SchemaAST.isObjects(encoded) || !Predicate.isObject(schema.properties)) return schema;
+  const properties: JsonObject = { ...schema.properties };
+  for (const { name, type } of encoded.propertySignatures) {
+    const key = String(name);
+    if (!(key in properties)) continue;
+    if (type.context?.annotations?.advertise === false) delete properties[key];
+    else properties[key] = withoutUnadvertised(properties[key], type);
+  }
+  return { ...schema, properties };
+};
+
 /**
  * The input schema T3 advertises for a tool, without JSON noise every thread pays for. Optional
  * properties lose their `null` branch unless annotated `advertiseNull`. Unions of objects become one
@@ -178,7 +203,8 @@ const advertiseNullPaths = (ast: SchemaAST.AST, path = ""): ReadonlyArray<string
  */
 export const advertisedJsonSchema = (tool: Tool.Any) => {
   const keepsNull = new Set(advertiseNullPaths(tool.parametersSchema.ast));
-  return compact(Tool.getJsonSchema(tool), false, keepsNull) as ReturnType<
-    typeof Tool.getJsonSchema
-  >;
+  return withoutUnadvertised(
+    compact(Tool.getJsonSchema(tool), false, keepsNull),
+    tool.parametersSchema.ast,
+  ) as ReturnType<typeof Tool.getJsonSchema>;
 };

@@ -43,8 +43,21 @@ const merged = {
   repository: "github.com/org/repo",
   state: "merged",
   mergedAt: epoch,
+  headSha: "a1",
   checks: "passing",
   url: "https://github.com/org/repo/pull/8",
+} as const;
+
+const conflictingDraft = {
+  number: 9,
+  title: "Follow-up",
+  repository: "forge.example/org/repo",
+  state: "open",
+  mergedAt: null,
+  checks: "unknown",
+  draft: true,
+  conflicting: true,
+  url: "https://forge.example/org/repo/pull/9",
 } as const;
 
 const encodeCoordinatorError = Schema.encodeSync(CoordinatorError);
@@ -111,7 +124,7 @@ it.effect.each([
                   stage: retry ? "done" : "blocked",
                   waitingOn: retry ? null : "Which tag?",
                   question: retry ? null : "Which tag?",
-                  pullRequests: [merged],
+                  pullRequests: [merged, conflictingDraft],
                   spendUsd: 3,
                   reportedAt: retry ? "1970-01-01T00:01:00.000Z" : epoch,
                 },
@@ -218,6 +231,18 @@ it.effect.each([
                         headSha: "a1",
                       },
                       endedWatch: { headSha: "a1", failedChecks: [], passed: true },
+                    },
+                    {
+                      number: 9,
+                      host: "forge.example",
+                      repository: "org/repo",
+                      url: conflictingDraft.url,
+                      snapshot: {
+                        title: "Follow-up",
+                        state: "open",
+                        isDraft: true,
+                        mergeability: "conflicting",
+                      },
                     },
                     { source: "stack-dismissed" },
                   ],

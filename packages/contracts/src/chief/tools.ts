@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 import { EnvironmentId, NonNegativeInt, ThreadId, isNonBlank } from "../baseSchemas.ts";
-import { CoordinatorCall, CoordinatorSnapshot } from "../coordinator/entities.ts";
+import { CoordinatorCall, CoordinatorSnapshot, GrantRequest } from "../coordinator/entities.ts";
 import { ReadyToTryReport, ReadyTried } from "../coordinator/tools.ts";
 import { ReadyToTryItem } from "../questionInbox.ts";
 import {
@@ -102,6 +102,12 @@ export const ChiefAskParameters = Schema.Struct({
     description:
       "What answering sets off: somebody gets a message, it costs money, it changes how something looks, or it starts new work. Empty when none does.",
   }),
+  goAhead: Schema.optionalKey(
+    Schema.Struct({ optionKey: ChiefCardOption.fields.key, request: GrantRequest }).annotate({
+      description:
+        "Set when one choice only lets a listed action happen: that choice and the action.",
+    }),
+  ),
 });
 export const ChiefAskResult = Schema.Struct({ card: ChiefCard });
 

@@ -430,6 +430,7 @@ function verdictWatch(link: ThreadPullRequestLink) {
 
 export function pullRequestFact(link: ThreadPullRequestLink): CoordinatorPullRequest {
   const watch = verdictWatch(link);
+  const { snapshot } = link;
   const checks: CoordinatorPullRequest["checks"] =
     watch === undefined
       ? "unknown"
@@ -440,11 +441,14 @@ export function pullRequestFact(link: ThreadPullRequestLink): CoordinatorPullReq
           : "pending";
   return {
     number: link.number,
-    title: link.snapshot?.title ?? `#${link.number}`,
+    title: snapshot?.title ?? `#${link.number}`,
     repository: `${link.host}/${link.repository}`,
-    state: link.snapshot?.state ?? "open",
-    mergedAt: link.snapshot?.mergedAt ?? null,
+    state: snapshot?.state ?? "open",
+    mergedAt: snapshot?.mergedAt ?? null,
     checks,
+    ...(snapshot?.headSha === undefined ? {} : { headSha: snapshot.headSha }),
+    ...(snapshot?.isDraft ? { draft: true } : {}),
+    ...(snapshot?.mergeability === "conflicting" ? { conflicting: true } : {}),
     url: link.url,
   };
 }
