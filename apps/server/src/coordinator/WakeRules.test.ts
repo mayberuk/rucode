@@ -1455,16 +1455,13 @@ describe("thread changes", () => {
           yield* setPullRequests([pr]);
           yield* announce(pr);
         });
-        const line = (number: number, shortSha: string) =>
-          `- Fix the sidebar: pull request #${number} in github.com/mayberuk/rucode passes its checks at ${shortSha} and the grant allows merging it [pull-request-green-in-grant; rucode-events]`;
+        const line = (number: number, shortSha: string, time: string, repo = repository) =>
+          `- Fix the sidebar: pull request #${number} in ${repo} passes its checks at ${shortSha} and the grant allows merging it [pull-request-green-in-grant; rucode-events at ${time}Z]`;
         const flush = Effect.fnUntraced(function* (expected: ReadonlyArray<string> = []) {
+          const sentinelTime = DateTime.formatIso(yield* DateTime.now).slice(11, 16);
           yield* sentinel;
           const message = yield* nextMessage;
-          const withoutTime = (line: string) => line.replace(/ at \d{2}:\d{2}Z\]$/, "]");
-          assert.deepStrictEqual(linesOf(message.text).map(withoutTime), [
-            ...expected,
-            withoutTime(SENTINEL_LINE()),
-          ]);
+          assert.deepStrictEqual(linesOf(message.text), [...expected, SENTINEL_LINE(sentinelTime)]);
           assert.deepStrictEqual(yield* Queue.clear(rig.sent), []);
         });
         const startFresh = Effect.gen(function* () {
@@ -1498,7 +1495,7 @@ describe("thread changes", () => {
             ]);
 
             yield* report(greenA);
-            yield* flush([line(12, "0123456789ab")]);
+            yield* flush([line(12, "0123456789ab", "10:30")]);
             yield* report(greenA);
             yield* flush();
             assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [[repository, 12]]);
@@ -1519,13 +1516,13 @@ describe("thread changes", () => {
             assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [[repository, 12]]);
             yield* Ref.set(rig.mergeAllowed, true);
             yield* ticks(1);
-            yield* flush([line(12, "abcdef012345")]);
+            yield* flush([line(12, "abcdef012345", "10:31")]);
 
             const first = pullRequest(13, { headSha: commitA });
             const second = pullRequest(14, { headSha: commitB });
             yield* setPullRequests([pullRequest(16, { headSha: commitA }), first, second]);
             yield* ticks(1);
-            yield* flush([line(13, "0123456789ab"), line(14, "abcdef012345")]);
+            yield* flush([line(13, "0123456789ab", "10:32"), line(14, "abcdef012345", "10:32")]);
             assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [
               [repository, 12],
               [repository, 16],
@@ -1550,7 +1547,7 @@ describe("thread changes", () => {
             yield* flush();
             yield* setPullRequests([paused]);
             yield* ticks(1);
-            yield* flush([line(15, "abcdef012345")]);
+            yield* flush([line(15, "abcdef012345", "10:33")]);
             yield* Queue.clear(rig.mergeChecks);
 
             yield* restarted.snooze(person, "pull-request-green-in-grant", at(600));
@@ -1568,7 +1565,7 @@ describe("thread changes", () => {
           Effect.gen(function* () {
             yield* startFresh;
             yield* ticks(1);
-            yield* flush([line(12, "fedcba987654")]);
+            yield* flush([line(12, "fedcba987654", "10:40")]);
 
             yield* report(pullRequest(15, { headSha: commitA, checks: "failing" }));
             yield* flush();
@@ -1577,7 +1574,7 @@ describe("thread changes", () => {
 
             yield* report(pullRequest(12, { headSha: commitA, repository: longMergeRepository }));
             yield* flush([
-              `- Fix the sidebar: pull request #12 in github.com/mayberuk/${"r".repeat(53)}… passes its checks at 0123456789ab and the grant allows merging it [pull-request-green-in-grant; rucode-events]`,
+              line(12, "0123456789ab", "10:40", `${longMergeRepository.slice(0, 73)}…`),
             ]);
           }),
         );
