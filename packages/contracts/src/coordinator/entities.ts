@@ -914,6 +914,7 @@ const RemotePullRequest = Schema.Struct({
   title: Text(REMOTE_THREAD_TITLE_MAX),
   repository: Text(300),
   url: Text(2000),
+  headSha: Schema.optionalKey(Text(64)),
 });
 
 /** Sent by a linked server, so every field that reaches the snapshot is bounded. */
