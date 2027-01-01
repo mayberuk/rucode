@@ -305,7 +305,7 @@ const RECENT_WAKES = 50;
 /** The batch survives a restart in one record under this id. */
 const PENDING_ID = WakeId.make("wake_pending");
 /** Each wake is a paid model turn, so urgent fires that arrive together share one. */
-const URGENT_GROUPING = Duration.seconds(5);
+const URGENT_GROUPING = Duration.seconds(15);
 /** Without it a failing delivery with an urgent item or a lapsed cache would retry in a hot loop. */
 const RETRY_AFTER_FAILURE = Duration.seconds(30);
 /** How often a batch held for want of a coordinator thread looks for one. */
