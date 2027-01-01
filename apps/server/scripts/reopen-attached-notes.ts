@@ -8,7 +8,7 @@ import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeOS from "node:os";
 import * as NodeSqlite from "node:sqlite";
-import * as NodeUrl from "node:url";
+import * as NodeURL from "node:url";
 import type { Note } from "@t3tools/contracts/note";
 import * as NotesDriver from "@t3tools/issue-tracker-notes/server/driver";
 import { fromJsonStringPretty } from "@t3tools/shared/schemaJson";
@@ -76,7 +76,7 @@ function chatOf(database: NodeSqlite.DatabaseSync, threadId: string, key: string
     .get(`note:start:${threadId}`);
   const said = String(first?.["payload_json"] ?? "");
   // The message names the note by its file address, which percent-encodes a hand-named file.
-  const inAddress = NodeUrl.pathToFileURL(`/${key}.md`).pathname.split("/").at(-1)!;
+  const inAddress = NodeURL.pathToFileURL(`/${key}.md`).pathname.split("/").at(-1)!;
   return {
     title: String(thread["title"]),
     startedForNote: said.includes(key) || said.includes(inAddress),
