@@ -190,6 +190,7 @@ import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as TaskFolderStore from "../workspace/TaskFolderStore.ts";
 import { openQuestionsText, remoteQuestionMessagePrefix } from "../peer/remoteQuestion.ts";
@@ -6417,6 +6418,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           ? {}
           : { launchedFrom: command.launchedFrom }),
       ...(command.handedOffFrom === undefined ? {} : { handedOffFrom: command.handedOffFrom }),
+      ...(command.startCommit === undefined ? {} : { startCommit: command.startCommit }),
       ...(command.workflowRun === undefined ? {} : { workflowRun: command.workflowRun }),
       lineage: {
         parentThreadId: parent?.id ?? null,
@@ -7882,6 +7884,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
+            ...(thread.startCommit === undefined && command.startCommit !== undefined
+              ? { startCommit: command.startCommit }
+              : {}),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
@@ -14199,7 +14204,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const taskTitle = subagentTitleDetail(command.task, command.title);
       const childThread: OrchestrationV2AppThread = {
         ...makeSubagentChildThread({
-          parentThread,
+          parentThread: Struct.omit(parentThread, ["startCommit"]),
           sameProvider,
           childThreadId,
           parentNodeId: taskNodeId,
@@ -14225,6 +14230,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         runtimeMode: command.runtimeMode,
         interactionMode: command.interactionMode,
         ...(command.workspaceStrategy === undefined ? {} : { branch: null, worktreePath: null }),
+        ...(command.startCommit === undefined ? {} : { startCommit: command.startCommit }),
       };
       const task: OrchestrationV2Subagent = {
         id: taskNodeId,

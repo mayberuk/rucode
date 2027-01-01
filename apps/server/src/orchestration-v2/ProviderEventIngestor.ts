@@ -696,7 +696,7 @@ export const layer: Layer.Layer<
         function* (input, compareAtCommit = false) {
           switch (input.event.type) {
             case "app_thread.created": {
-              const offered = input.event.appThread;
+              const { startCommit: _startCommit, ...offered } = input.event.appThread;
               const existing = yield* projections.findThread(offered.id);
               if (
                 existing !== null &&

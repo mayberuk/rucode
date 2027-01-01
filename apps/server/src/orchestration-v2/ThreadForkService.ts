@@ -124,6 +124,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         followedByThreadId: _followedByThreadId,
         followedFrom: _followedFrom,
         longChatNoticeClosedAt: _longChatNoticeClosedAt,
+        startCommit: _startCommit,
         ...inherited
       } = inheritedThreadFields(input.sourceProjection.thread);
       const contextThreadId = input.sideChat ? null : sideChatContextThreadId(sourceLineage);

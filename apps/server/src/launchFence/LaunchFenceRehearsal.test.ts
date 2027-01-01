@@ -1325,7 +1325,12 @@ function layerLaunchPaths(profile: Effect.Success<ReturnType<typeof makeProfile>
         ),
     }),
     DocumentText.layer,
-    Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+    Layer.mock(GitVcsDriver.GitVcsDriver)({
+      resolveCommit: ({ revision }) => {
+        expect(revision).toBe("HEAD");
+        return Effect.succeed({ commitSha: "d46a81ed0d37f75d72f1bf1023456789ab012def" });
+      },
+    }),
     Layer.mock(HandoffImport.HandoffImport)({
       destination: () => Effect.succeed({ projectId }),
     }),
@@ -1336,7 +1341,10 @@ function layerLaunchPaths(profile: Effect.Success<ReturnType<typeof makeProfile>
       isScratchProject: () => Effect.succeed(false),
       folderForThread: () => Effect.succeedNone,
     }),
-    Layer.mock(GitWorkflow.GitWorkflowService)({ currentBranch: () => Effect.succeed("main") }),
+    Layer.mock(GitWorkflow.GitWorkflowService)({
+      currentBranch: () => Effect.succeed("main"),
+      headCommit: () => Effect.succeed(null),
+    }),
     Layer.mock(CheckpointStore.CheckpointStore)({}),
     Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
     Layer.mock(TerminalManager.TerminalManager)({}),

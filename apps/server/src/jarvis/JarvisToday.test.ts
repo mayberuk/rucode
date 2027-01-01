@@ -179,6 +179,7 @@ const makeWorld = Effect.fnUntraced(function* (options: {
     Layer.mock(GitWorkflow.GitWorkflowService)({
       repositoryRoot: () => Effect.succeed(project.workspaceRoot),
       currentBranch: () => Effect.succeed(null),
+      headCommit: () => Effect.succeed(null),
       remoteExists: () => Effect.succeed(true),
     }),
     Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {

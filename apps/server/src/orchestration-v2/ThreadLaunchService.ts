@@ -179,6 +179,7 @@ type PreparationInput = Pick<
   | "initialMessage"
   | "linkOrigin"
   | "projectCheckStartedAt"
+  | "importedNativeThread"
 > & {
   readonly reusedWorktree?: { readonly baseRef: string };
   /** Set when an agent asked for this run, with the thread it asked from if it has one. */
@@ -1121,11 +1122,17 @@ const make = Effect.gen(function* () {
       if (reused === undefined) {
         // An existing worktree launched without a branch records its checkout's. Kept out of
         // `branch` so a checkout on a temporary branch is not renamed below.
-        const recordedBranch =
-          branch ??
-          (worktreePath === null
-            ? null
-            : yield* git.currentBranch(worktreePath).pipe(Effect.orElseSucceed(() => null)));
+        const [recordedBranch, startCommit] = yield* Effect.all(
+          [
+            branch === null && worktreePath !== null
+              ? git.currentBranch(worktreePath).pipe(Effect.orElseSucceed(() => null))
+              : Effect.succeed(branch),
+            input.importedNativeThread === undefined
+              ? git.headCommit(worktreePath ?? project.workspaceRoot)
+              : Effect.succeed(null),
+          ],
+          { concurrency: "unbounded" },
+        );
         yield* threads
           .dispatch({
             type: "thread.metadata.update",
@@ -1133,6 +1140,7 @@ const make = Effect.gen(function* () {
             threadId,
             branch: recordedBranch,
             worktreePath,
+            ...(startCommit === null ? {} : { startCommit }),
           })
           .pipe(
             Effect.mapError(mapError(input, "update-thread", threadId)),

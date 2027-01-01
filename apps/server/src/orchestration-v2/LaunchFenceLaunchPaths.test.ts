@@ -219,13 +219,21 @@ const withFence = Effect.fnUntraced(function* <A, E, R>(
       folderForThread: () =>
         Ref.update(folderRequests, (count) => count + 1).pipe(Effect.as(Option.none())),
     }),
-    Layer.mock(GitWorkflow.GitWorkflowService)({ currentBranch: () => Effect.succeed("main") }),
+    Layer.mock(GitWorkflow.GitWorkflowService)({
+      currentBranch: () => Effect.succeed("main"),
+      headCommit: () => Effect.succeed(null),
+    }),
     Layer.mock(CheckpointStore.CheckpointStore)({}),
     Layer.mock(ProjectSetupScriptRunner.ProjectSetupScriptRunner)({}),
     Layer.mock(TerminalManager.TerminalManager)({}),
     Layer.mock(TextGeneration.TextGeneration)({}),
     Layer.mock(TaskFolders.TaskFolders)({}),
-    Layer.mock(GitVcsDriver.GitVcsDriver)({}),
+    Layer.mock(GitVcsDriver.GitVcsDriver)({
+      resolveCommit: ({ revision }) => {
+        expect(revision).toBe("HEAD");
+        return Effect.succeed({ commitSha: "d46a81ed0d37f75d72f1bf1023456789ab012def" });
+      },
+    }),
     Layer.mock(ScheduledTaskService.ScheduledTaskService)({}),
     Layer.mock(SecretRequests.SecretRequests)({}),
     Layer.mock(RemoteDelegation.RemoteDelegation)({}),

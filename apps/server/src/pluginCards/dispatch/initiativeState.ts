@@ -18,7 +18,6 @@ const Stages = Schema.Array(
     state: Schema.String,
     branches: nullableStrings,
     plans: Schema.Struct({ written: Schema.Number, total: Schema.Number }),
-    draftingDue: Schema.optionalKey(Schema.Boolean),
     needsPerson: Schema.Boolean,
     approval: Schema.optionalKey(
       Schema.NullOr(

@@ -165,6 +165,7 @@ export function withCreationProvenance(
         initialMessage: _initialMessage,
         reviewPullRequest: _reviewPullRequest,
         workflowRun: _workflowRun,
+        startCommit: _startCommit,
         ...rest
       } = command;
       return { ...rest, ...provenance };
@@ -173,8 +174,15 @@ export function withCreationProvenance(
     case "runtime-request.respond":
     case "thread.fork":
     case "thread.merge_back":
-    case "delegated_task.request":
       return { ...command, ...provenance };
+    case "delegated_task.request": {
+      const { startCommit: _startCommit, ...rest } = command;
+      return { ...rest, ...provenance };
+    }
+    case "thread.metadata.update": {
+      const { startCommit: _startCommit, ...rest } = command;
+      return rest;
+    }
     default:
       return command;
   }

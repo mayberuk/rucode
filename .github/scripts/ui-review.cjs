@@ -69,7 +69,7 @@ function reviewSection(body) {
 }
 
 const LABEL =
-  /^((?:[-*+>#\s]|\d+\.\s|\[[ x]\])*)(Before|After|Phone|Data shown|Reader|Serious faults|Small faults left|Since then|Five seconds|Verdict|No visible change)(?:\s*\(\d+\))?\**\s*:\**(.*)$/i;
+  /^((?:[-*+>#\s]|\d+\.\s|\[[ x]\])*)(Before|After|Phone|Data shown|Reader|Serious faults|Small faults left|Since then|Five seconds|Verdict|No visible change|Scenario)(?:\s*\(\d+\))?\**\s*:\**(.*)$/i;
 
 /**
  * The first line with a label starts its answer; a repeated label is part of the answer above it.
@@ -106,6 +106,8 @@ const CHECKED_FIX =
   /(?<!\bnot )\bfixed in\W+(?:commits?\W+)?((?:[0-9a-f]{7,40}\W+(?:and\W+)?)+)checked by\W+\w(?:(?![.;]\s).)*?\sagainst\W+\w(?:(?![.;]\s+\S).)*$/i;
 const NO_FAULT = /^\W*(none|no serious faults?)( found)?\W*$/i;
 
+const sameChanges = (a, b) => JSON.stringify([...a]) === JSON.stringify([...b]);
+
 /**
  * `filesAt(commit)`: the PR's UI changes as they were at that commit, undefined if it is unknown.
  * `contains(tip, commit)`: whether `commit` is `tip` or one of its ancestors.
@@ -124,7 +126,11 @@ function evaluate({ files, body, head, filesAt, contains }) {
   const passed = /^pass(ed)?[.!]?\s*$/i.test(verdict);
   const reviewed = verdict || faults.length > 0;
   if (wayOut && wording.length === 0 && !reviewed)
-    return { ok: true, message: `Author says there is nothing to see: ${wayOut}` };
+    return {
+      ok: true,
+      nothingToSee: true,
+      message: `Author says there is nothing to see: ${wayOut}`,
+    };
 
   const problems = [];
   if (wayOut)
@@ -146,7 +152,7 @@ function evaluate({ files, body, head, filesAt, contains }) {
     (text.match(/\b[0-9a-f]{7,40}\b/g) ?? [])
       .map((commit) => ({ commit, files: filesAt(commit) }))
       .filter((seen) => seen.files);
-  const isCurrent = (seen) => JSON.stringify([...seen.files]) === JSON.stringify([...files]);
+  const isCurrent = (seen) => sameChanges(seen.files, files);
   const readings = known(field("Reader"));
   if (readings.length === 0)
     problems.push(
@@ -207,6 +213,39 @@ function evaluate({ files, body, head, filesAt, contains }) {
       "Edit the PR text; Check then reads it again by itself.",
     ].join("\n"),
   };
+}
+
+/**
+ * The warning for a screen change that names neither a result of scripts/prove-scenario.ts nor why
+ * it has none. It never fails the check: the result is pasted text.
+ */
+function scenarioReport({ files, body, filesAt, head }) {
+  // Only whether the way out is accepted is read, and that never depends on ancestry.
+  const review = () => evaluate({ files, body, head, filesAt, contains: () => false });
+  if (files.size === 0 || review().nothingToSee) return;
+  let stale;
+  for (const line of body.replace(/<!--[\s\S]*?-->/g, "").split(/\r?\n/)) {
+    const plain = line.replaceAll("`", "");
+    const [, , label, answer] = plain.match(LABEL) ?? [];
+    const reason =
+      label?.toLowerCase() === "scenario" && answer.match(/^[\s*_]*none[*_]*\s*:(.*)$/i)?.[1];
+    if (reason && /\w/.test(reason.replace("<why>", ""))) return;
+    // The pasted table prints the verdict in bold.
+    const commit = plain.match(/^\**Proven:.*\bpasses on head ([0-9a-f]{7,40})\b/)?.[1];
+    if (!commit) continue;
+    if (head.startsWith(commit)) return;
+    const changes = filesAt(commit);
+    if (!changes) continue;
+    if (sameChanges(changes, files)) return;
+    stale = commit;
+  }
+  return [
+    stale
+      ? `The scenario result is for ${stale}, and UI files changed since.`
+      : "No scenario result for this commit.",
+    'Run vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main and paste its table, or write "Scenario: none: <why>" under "## UI review".',
+    "Report only: this does not fail Check.",
+  ].join(" ");
 }
 
 function run(command, ...args) {
@@ -294,16 +333,20 @@ function checkCommits({ body, base, head, isUpstream = isOnUpstreamMain }) {
           )
         : run("git", "diff", ...patch, `${base}...${tip}`, "--", ...PATHSPECS),
     );
-  return evaluate({
+  const change = {
     files: uiChanges(head),
     body,
     head,
     filesAt: (commit) => (isKnown(commit) ? uiChanges(commit) : undefined),
+  };
+  const result = evaluate({
+    ...change,
     contains: (tip, commit) => succeeds("git", "merge-base", "--is-ancestor", commit, tip),
   });
+  return { ...result, report: scenarioReport(change) };
 }
 
-module.exports = { checkCommits, evaluate, changedLines };
+module.exports = { checkCommits, evaluate, changedLines, scenarioReport };
 
 if (require.main === module) {
   const pr = JSON.parse(gh("pr", "view", process.argv[2], "--json", "body,baseRefName,headRefOid"));
@@ -312,6 +355,7 @@ if (require.main === module) {
   run("git", "fetch", "--quiet", "--no-tags", "origin", `+refs/heads/${pr.baseRefName}:${base}`);
   const result = checkCommits({ body: pr.body, base, head: pr.headRefOid });
   console.log(result.message);
+  if (result.report) console.log(`::warning title=Screen proof::${result.report}`);
   if (!result.ok) {
     console.log("::error title=UI review::See the log for what the UI review section still needs.");
     process.exitCode = 1;

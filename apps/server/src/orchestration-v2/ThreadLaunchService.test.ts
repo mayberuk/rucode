@@ -307,6 +307,65 @@ const preparationSettled = (threadId: ThreadId) =>
     return yield* threads.getThreadProjection(threadId);
   });
 
+it.live("records the starting commit from the launch folder and keeps it through updates", () =>
+  withGitRepo("launch-start-commit-", ({ tmp, repo, git }) =>
+    Effect.gen(function* () {
+      yield* git.execute({ operation: "launch-test", cwd: repo, args: ["branch", "base"] });
+      const { commitSha: baseCommit } = yield* git.resolveCommit({ cwd: repo, revision: "base" });
+      yield* git.execute({
+        operation: "launch-test",
+        cwd: repo,
+        args: ["commit", "--allow-empty", "-m", "advance main"],
+      });
+      const { commitSha: mainCommit } = yield* git.resolveCommit({ cwd: repo, revision: "HEAD" });
+      assert.notStrictEqual(baseCommit, mainCommit);
+
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const { threadId } = yield* launches.launch(
+          launchInput({
+            command: "launch-start-commit-worktree",
+            message: "Start in the worktree",
+            workspace: { type: "worktree", baseRef: "base" },
+          }),
+        );
+        const worktree = yield* preparationSettled(threadId);
+        assert.strictEqual(worktree.runs[0]?.status, "starting");
+        assert.strictEqual(worktree.thread.startCommit, baseCommit);
+        yield* threads.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("change-start-commit"),
+          threadId,
+          startCommit: mainCommit,
+        });
+        assert.strictEqual(
+          (yield* threads.getThreadProjection(threadId)).thread.startCommit,
+          baseCommit,
+        );
+
+        const root = yield* launches.launch(
+          launchInput({ command: "launch-start-commit-root", message: "Start in the project" }),
+        );
+        assert.strictEqual(
+          (yield* preparationSettled(root.threadId)).thread.startCommit,
+          mainCommit,
+        );
+      }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer));
+
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const { threadId } = yield* launches.launch(
+          launchInput({ command: "launch-without-git", message: "Start outside Git" }),
+        );
+        const outsideGit = yield* preparationSettled(threadId);
+        assert.strictEqual(outsideGit.runs[0]?.status, "starting");
+        assert.notProperty(outsideGit.thread, "startCommit");
+      }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: tmp }).layer));
+    }),
+  ),
+);
+
 it.live.each(["This coordinator is switched off.", "This coordinator reached today's limit."])(
   "refuses only the stopped coordinator's launches with %s",
   (reason) =>
