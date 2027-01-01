@@ -3,7 +3,7 @@ import * as Struct from "effect/Struct";
 
 import { EnvironmentId, NonNegativeInt, ThreadId, isNonBlank } from "../baseSchemas.ts";
 import { CoordinatorCall, CoordinatorSnapshot } from "../coordinator/entities.ts";
-import { ReadyToTryReport } from "../coordinator/tools.ts";
+import { ReadyToTryReport, ReadyTried } from "../coordinator/tools.ts";
 import { ReadyToTryItem } from "../questionInbox.ts";
 import {
   ChiefCard,
@@ -128,6 +128,11 @@ export const ChiefApplyReadyParameters = Schema.Struct({
   installedOn: Schema.optionalKey(ReadyToTryReport.fields.installedOn),
   threadId: ChiefFinished.fields.threadId,
   picture: ReadyToTryItem.fields.picture.schema.check(isNonBlank),
+  tried: Schema.optionalKey(
+    ReadyTried.annotate({
+      description: "Who followed the steps, or why nobody could, in six words at most.",
+    }),
+  ),
 });
 export const ChiefReadyToTryParameters = Schema.Struct({
   ...ChiefApplyReadyParameters.fields,

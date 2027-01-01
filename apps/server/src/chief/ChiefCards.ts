@@ -681,6 +681,37 @@ const make = Effect.gen(function* () {
     );
   }, exclusive);
 
+  const checkTried = Effect.fnUntraced(function* (
+    { threadId, tried }: Input<"applyReady">,
+    environmentId: Input<"readyToTry">["environmentId"],
+  ) {
+    const here = directory ? yield* directory.here.pipe(Effect.mapError(readyFailure)) : null;
+    if (!here?.profile || here.profile.triedFirst === false) return;
+    const refused = (detail: string) => new ChiefError({ reason: "ready-failed", detail });
+    if (tried === undefined) {
+      return yield* refused(
+        "Have a fresh helper follow the same steps in the installed app, changing nothing of the person's (use a test chat), then send tried, or send tried.notTried saying why it can't.",
+      );
+    }
+    if ("notTried" in tried) return;
+    if (tried.threadId === threadId || tried.threadId === here.thread.id) {
+      return yield* refused(
+        "tried.threadId must be the helper's chat, not yours or the one that built this.",
+      );
+    }
+    // A helper on a linked computer cannot be looked up from here.
+    const isLinked =
+      environmentId !== undefined &&
+      environment !== undefined &&
+      environmentId !== (yield* environment.getEnvironmentId);
+    if (isLinked || !projections) return;
+    const helper = yield* projections
+      .findThread(tried.threadId)
+      .pipe(Effect.mapError(readyFailure));
+    if (helper === null || helper.deletedAt !== null) {
+      return yield* refused("No chat has that tried.threadId.");
+    }
+  });
   const applyReady = Effect.fn("ChiefCards.applyReady")(function* ({
     threadId,
     installedOn,
@@ -879,6 +910,7 @@ const make = Effect.gen(function* () {
       environmentId,
       ...input
     }: Input<"readyToTry">) {
+      yield* checkTried(input, environmentId);
       if (environmentId === undefined) return yield* applyReady(input);
       if (!environment) return yield* notAvailable();
       if (environmentId === (yield* environment.getEnvironmentId)) return yield* applyReady(input);

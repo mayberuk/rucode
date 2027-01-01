@@ -3,10 +3,14 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, expectTypeOf, it } from "@effect/vitest";
 import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ReadyToTryReport } from "@t3tools/contracts/coordinator";
-import type { OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { QuestionInboxError } from "@t3tools/contracts/questionInbox";
 import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -16,6 +20,7 @@ import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import packageJson from "../../package.json" with { type: "json" };
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { ChiefDirectory } from "../chief/services.ts";
 import * as ServerConfig from "../config.ts";
@@ -459,6 +464,68 @@ it.layer(layerTest)("ReadyToTry", (it) => {
       expect(yield* refusal(store.report(otherThread, report("CSV import")))).toEqual(failed);
       expect(yield* refusal(store.markDone(threadId))).toEqual(failed);
       expect(yield* store.list).toEqual([reported("CSV export", EVENING)]);
+    }),
+  );
+
+  it.effect("marks what was tried only while that version is the installed one", () =>
+    Effect.gen(function* () {
+      const { fs, start } = yield* setup;
+      const home = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ready-home-" });
+      yield* fs.makeDirectory(`${home}/.claude/plugins`, { recursive: true });
+      const install = (version: string) =>
+        fs.writeFileString(
+          `${home}/.claude/plugins/installed_plugins.json`,
+          JSON.stringify({ plugins: { "acme@shop": [{ scope: "user", version }] } }),
+        );
+      const store = yield* start;
+      const tried = (product: string, version: string) => ({
+        ...report("CSV export"),
+        tried: { threadId: otherThread, product, version, at: EVENING, picture: "end.png" },
+      });
+      const marks = Effect.gen(function* () {
+        const entries = yield* store.list;
+        const found = yield* store.triedMarks(entries);
+        return entries.map((entry) => found.get(entry));
+      }).pipe(
+        Effect.provideService(HostProcess.HomeDirectory, home),
+        Effect.provideService(HostProcess.Environment, { PATH: home }),
+      );
+
+      yield* install("1.4.0");
+      yield* store.report(threadId, tried("acme", "v1.4.0"));
+      expect(yield* marks).toEqual([{ version: "1.4.0" }]);
+      yield* install("1.5.0");
+      expect(yield* marks).toEqual([undefined]);
+      yield* fs.writeFileString(`${home}/.claude/plugins/installed_plugins.json`, "broken");
+      expect(yield* marks).toEqual([undefined]);
+
+      yield* store.report(threadId, tried("rucode", packageJson.version));
+      expect(yield* marks).toEqual([{ version: packageJson.version }]);
+      yield* store.report(threadId, tried("rucode", "0.0.0-older"));
+      expect(yield* marks).toEqual([undefined]);
+      yield* store.report(threadId, tried("the iPhone app", "1.4.0"));
+      expect(yield* marks).toEqual([undefined]);
+      yield* store.report(threadId, report("CSV export"));
+      expect(yield* marks).toEqual([undefined]);
+      yield* store.report(threadId, {
+        ...report("CSV export"),
+        tried: { notTried: "needs your Mac" },
+      });
+      expect(yield* marks).toEqual([{ notTried: "needs your Mac" }]);
+      const off = {
+        on: true,
+        createdAt: EVENING,
+        maySettings: false,
+        notify: "never" as const,
+        triedFirst: false,
+      };
+      const silenced = yield* marks.pipe(
+        Effect.provideService(ChiefDirectory, {
+          here: Effect.succeed({ thread: {} as OrchestrationV2ThreadShell, profile: off }),
+          find: Effect.succeed({ place: "here" as const }),
+        }),
+      );
+      expect(silenced).toEqual([undefined]);
     }),
   );
 

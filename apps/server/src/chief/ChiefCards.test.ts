@@ -761,6 +761,87 @@ it.effect(
     }).pipe(Effect.provide(database)),
 );
 
+it.effect("refuses ready work that does not say who tried it, unless the rule is off", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const dir = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped();
+    const projection = yield* ProjectionStore.ProjectionStoreV2;
+    const chiefThread = ThreadId.make("current");
+    const helper = ThreadId.make("helper");
+    for (const id of [f.threadId, chiefThread, helper])
+      yield* projection.apply(threadCreatedEvent(id, makeThread(id, yield* DateTime.now)));
+    const profile: { on: true; createdAt: string; maySettings: false; triedFirst?: boolean } = {
+      on: true,
+      createdAt: at,
+      maySettings: false,
+    };
+    const directory = Layer.succeed(Services.ChiefDirectory, {
+      here: Effect.sync(() => ({
+        thread: { id: chiefThread } as OrchestrationV2ThreadShell,
+        profile: { ...profile, notify: "never" as const },
+      })),
+      find: Effect.succeed({ place: "here" as const }),
+    });
+    const reports = ReadyToTry.layer.pipe(
+      Layer.provide(ServerEnvironment.layer),
+      Layer.provide(ServerSecretStore.layer),
+      Layer.provide(ServerSettings.layerTest()),
+      Layer.provide(ServerConfig.ServerConfig.layerTest("/repo", dir)),
+    );
+    yield* Effect.gen(function* () {
+      const cards = yield* Services.ChiefCards;
+      const ready = yield* ReadyToTry.ReadyToTry;
+      const entry = {
+        threadId: f.threadId,
+        name: "Export reports",
+        firstStep: "Open Reports",
+        how: "Choose Export.",
+        picture: "reports.png",
+      };
+      const tried = {
+        threadId: helper,
+        product: "rucode",
+        version: "1.2.3",
+        at,
+        picture: "end.png",
+      };
+      const refused = (input: Parameters<typeof cards.readyToTry>[0]) =>
+        Effect.map(Effect.flip(cards.readyToTry(input)), ({ detail }) => detail);
+      expect(yield* refused(entry)).toBe(
+        "Have a fresh helper follow the same steps in the installed app, changing nothing of the person's (use a test chat), then send tried, or send tried.notTried saying why it can't.",
+      );
+      const notTheHelper =
+        "tried.threadId must be the helper's chat, not yours or the one that built this.";
+      for (const threadId of [f.threadId, chiefThread]) {
+        expect(yield* refused({ ...entry, tried: { ...tried, threadId } })).toBe(notTheHelper);
+      }
+      expect(
+        yield* refused({ ...entry, tried: { ...tried, threadId: ThreadId.make("nobody") } }),
+      ).toBe("No chat has that tried.threadId.");
+      expect(yield* ready.list).toEqual([]);
+
+      yield* cards.readyToTry({ ...entry, tried });
+      expect(yield* ready.list).toMatchObject([{ tried }]);
+      yield* cards.readyToTry({ ...entry, tried: { notTried: "needs your Mac" } });
+      expect(yield* ready.list).toMatchObject([{ tried: { notTried: "needs your Mac" } }]);
+      profile.triedFirst = false;
+      yield* cards.readyToTry(entry);
+      expect((yield* ready.list).map(({ tried }) => tried)).toEqual([undefined]);
+    }).pipe(Effect.provide(f.build().pipe(Layer.provideMerge(reports), Layer.provide(directory))));
+  }).pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        database,
+        ProcessRunner.layer,
+        ProjectionStore.layer.pipe(
+          Layer.provide(Sqlite.layerMemory),
+          Layer.provide(NodeCrypto.layerDigest),
+        ),
+      ).pipe(Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer))),
+    ),
+  ),
+);
+
 it.effect("titles ready work by its name when the chat cannot be found", () =>
   Effect.gen(function* () {
     const f = yield* fixture;
@@ -776,6 +857,7 @@ it.effect("titles ready work by its name when the chat cannot be found", () =>
       markDone: () => Effect.void,
       undoDone: () => Effect.void,
       list: Effect.succeed([entry]),
+      triedMarks: () => Effect.succeed(new Map()),
       changes: Stream.empty,
     });
     yield* Effect.gen(function* () {

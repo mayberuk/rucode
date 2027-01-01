@@ -66,6 +66,16 @@ const versionsHere = Effect.fn("InstallCheck.versionsHere")(function* (
   return dp.version === null ? [] : [dp.version];
 });
 
+/** The one version of `item` installed with this server, or null when it cannot tell. */
+export const installedVersion = Effect.fn("InstallCheck.installedVersion")(function* (
+  item: string,
+) {
+  const { serverVersion } = yield* (yield* ServerEnvironment).getDescriptor;
+  const versions = new Set(yield* versionsHere(item, serverVersion));
+  const [version] = versions;
+  return versions.size === 1 && version !== "unknown" ? (version ?? null) : null;
+});
+
 /**
  * Marks each copy whose installed version is the named one or newer. What this server can read
  * itself it never takes from the thread's `readBack`.

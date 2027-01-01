@@ -1,6 +1,10 @@
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
-import type { ReadyToTryReport } from "@t3tools/contracts/coordinator";
-import { QuestionInboxError, ReadyToTryItem } from "@t3tools/contracts/questionInbox";
+import { ReadyTried, type ReadyToTryReport } from "@t3tools/contracts/coordinator";
+import {
+  QuestionInboxError,
+  type ReadyTriedMark,
+  ReadyToTryItem,
+} from "@t3tools/contracts/questionInbox";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as Context from "effect/Context";
@@ -21,7 +25,7 @@ import * as ServerConfig from "../config.ts";
 import type { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { ProjectionStoreV2 } from "../orchestration-v2/ProjectionStore.ts";
 import type * as ProcessRunner from "../processRunner.ts";
-import { checkInstalled } from "./installCheck.ts";
+import { checkInstalled, installedVersion } from "./installCheck.ts";
 
 const DAY_MS = 24 * 60 * 60_000;
 const SHOWN_MS = 14 * DAY_MS;
@@ -29,7 +33,13 @@ const SHOWN_MS = 14 * DAY_MS;
 const FIRST_READ_MS = 5 * 60_000;
 
 const StoredEntry = Schema.Struct({
-  ...Struct.omit(ReadyToTryItem.fields, ["threadTitle", "settled", "unreadPullRequests"]),
+  ...Struct.omit(ReadyToTryItem.fields, [
+    "threadTitle",
+    "settled",
+    "unreadPullRequests",
+    "triedMark",
+  ]),
+  tried: Schema.optionalKey(ReadyTried),
   /** Why the thread took the item back. The file keeps it, and no list shows it. */
   withdrawn: Schema.optionalKey(Schema.String),
 });
@@ -51,7 +61,7 @@ const notAvailable = Effect.fail(
 export class ReadyToTry extends Context.Reference<{
   readonly report: (
     threadId: ThreadId,
-    report: ReadyToTryReport,
+    report: ReadyToTryReport & { readonly tried?: ReadyTried | undefined },
   ) => Effect.Effect<void, QuestionInboxError>;
   /** The thread taking back its own current entry, which leaves the person's lists. */
   readonly withdraw: (
@@ -62,6 +72,10 @@ export class ReadyToTry extends Context.Reference<{
   readonly undoDone: (threadId: ThreadId) => Effect.Effect<void, QuestionInboxError>;
   /** Every entry ever stored, oldest first; the older ones have `agedOutAt`. */
   readonly list: Effect.Effect<Entries>;
+  /** What each entry may say today about having been tried. An entry without a mark is absent. */
+  readonly triedMarks: (
+    entries: Entries,
+  ) => Effect.Effect<ReadonlyMap<StoredReady, ReadyTriedMark>>;
   readonly changes: Stream.Stream<ThreadId>;
 }>("t3/questions/ReadyToTry", {
   defaultValue: () => ({
@@ -70,6 +84,7 @@ export class ReadyToTry extends Context.Reference<{
     markDone: () => notAvailable,
     undoDone: () => notAvailable,
     list: Effect.succeed([]),
+    triedMarks: () => Effect.succeed(new Map()),
     changes: Stream.empty,
   }),
 }) {}
@@ -197,7 +212,7 @@ const make = Effect.gen(function* () {
 
   const report = Effect.fn("ReadyToTry.report")(function* (
     threadId: ThreadId,
-    input: ReadyToTryReport,
+    input: ReadyToTryReport & { readonly tried?: ReadyTried | undefined },
   ) {
     if (!input.picture?.trim()) {
       const chief = Option.orElse(yield* Effect.serviceOption(ChiefDirectory), () => directory);
@@ -249,6 +264,7 @@ const make = Effect.gen(function* () {
         link: input.link ?? null,
         ...(input.picture === undefined ? {} : { picture: input.picture }),
         installedOn,
+        ...(input.tried === undefined ? {} : { tried: input.tried }),
         reportedAt: DateTime.formatIso(now),
         doneAt: null,
         agedOutAt: null,
@@ -304,7 +320,44 @@ const make = Effect.gen(function* () {
       Effect.withSpan("ReadyToTry.list"),
     );
 
-  return { report, withdraw, markDone, undoDone, list, changes: Stream.fromPubSub(changes) };
+  const triedMarks = Effect.fn("ReadyToTry.triedMarks")(function* (entries: Entries) {
+    const marks = new Map<StoredReady, ReadyTriedMark>();
+    const chief = Option.orElse(yield* Effect.serviceOption(ChiefDirectory), () => directory);
+    const here = Option.isSome(chief)
+      ? yield* chief.value.here.pipe(Effect.orElseSucceed(() => null))
+      : null;
+    if (here?.profile?.triedFirst === false) return marks;
+    const installed = new Map<string, string | null>();
+    for (const entry of entries) {
+      const { tried } = entry;
+      if (tried === undefined) continue;
+      if ("notTried" in tried) {
+        marks.set(entry, { notTried: tried.notTried });
+        continue;
+      }
+      let version = installed.get(tried.product);
+      if (version === undefined) {
+        version = yield* installedVersion(tried.product).pipe(
+          Effect.provideContext(installServices),
+        );
+        installed.set(tried.product, version);
+      }
+      if (version !== null && version === tried.version.replace(/^v/, "")) {
+        marks.set(entry, { version });
+      }
+    }
+    return marks;
+  });
+
+  return {
+    report,
+    withdraw,
+    markDone,
+    undoDone,
+    list,
+    triedMarks,
+    changes: Stream.fromPubSub(changes),
+  };
 });
 
 /**

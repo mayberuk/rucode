@@ -64,7 +64,7 @@ export const CoordinatorDirectoryResult = Schema.Struct({
 export type CoordinatorDirectoryResult = typeof CoordinatorDirectoryResult.Type;
 
 const NAME_WORDS = 6;
-const isShortName = Schema.makeFilter(
+export const isShortName = Schema.makeFilter(
   (name: string) => name.trim().split(/\s+/u).length <= NAME_WORDS || "Use at most six plain words",
 );
 const saysNothingToDo = /^(?:nothing|none|no steps?|n\/a)\b/iu;
@@ -72,6 +72,19 @@ const isStep = Schema.makeFilter(
   (step: string) =>
     !saysNothingToDo.test(step) || "Report only work the person can see or use themselves",
 );
+
+/** Who followed the steps on which installed version, or why nobody could. */
+export const ReadyTried = Schema.Union([
+  Schema.Struct({
+    threadId: ThreadId,
+    product: Text(60),
+    version: Text(40),
+    at: IsoDateTime,
+    picture: Text(2048),
+  }),
+  Schema.Struct({ notTried: TrimmedNonEmptyString.check(Schema.isMaxLength(60), isShortName) }),
+]);
+export type ReadyTried = typeof ReadyTried.Type;
 
 export const ReadyToTryReport = Schema.Struct({
   picture: Schema.optionalKey(Text(2048)),

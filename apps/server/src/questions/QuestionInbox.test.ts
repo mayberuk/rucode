@@ -404,6 +404,14 @@ const makeHarness = Effect.fnUntraced(function* (options: Options) {
         Layer.succeed(ReadyToTry, {
           ...(yield* ReadyToTry),
           list: Effect.sync(() => world.ready),
+          triedMarks: (entries) =>
+            Effect.succeed(
+              new Map(
+                entries.flatMap((entry) =>
+                  entry.tried && "notTried" in entry.tried ? [[entry, entry.tried] as const] : [],
+                ),
+              ),
+            ),
           changes: Stream.fromPubSub(readyChanges),
         }),
         ServerSettingsModule.ServerSettingsService.layerTest(options.settings),
@@ -1555,6 +1563,18 @@ it.effect("shows the newest 100 ready entries and gives the others on request", 
       { ...ready(KITE, START), threadTitle: "Title of thread-kite", settled: false },
       { ...ready(STRING, after(-3 * MINUTE), { agedOutAt: START }), ...older },
     ]);
+  }),
+);
+
+it.effect("puts the tried mark on the entry it belongs to, and on no other", () =>
+  Effect.gen(function* () {
+    const tried = { notTried: "needs your Mac" };
+    const h = yield* harness({
+      threads: [appThread(KITE), appThread(STRING)],
+      ready: [ready(KITE, after(MINUTE), { tried }), ready(STRING, START)],
+    });
+    const { ready: listed } = yield* h.inbox.state;
+    expect(listed.map(({ triedMark }) => triedMark)).toEqual([tried, undefined]);
   }),
 );
 

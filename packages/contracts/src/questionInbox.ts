@@ -118,6 +118,12 @@ export const InstalledCopy = Schema.Struct({
 });
 export type InstalledCopy = typeof InstalledCopy.Type;
 
+export const ReadyTriedMark = Schema.Union([
+  Schema.Struct({ version: Schema.String.check(Schema.isMaxLength(40)) }),
+  Schema.Struct({ notTried: Schema.String.check(Schema.isMaxLength(60)) }),
+]);
+export type ReadyTriedMark = typeof ReadyTriedMark.Type;
+
 export const ReadyToTryItem = Schema.Struct({
   threadId: ThreadId,
   threadTitle: Schema.String,
@@ -138,6 +144,8 @@ export const ReadyToTryItem = Schema.Struct({
   settled: Schema.Boolean,
   /** Linked pull requests whose state was never read, so whether they are merged is unknown. */
   unreadPullRequests: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Present only while it is true of what this server has installed. */
+  triedMark: Schema.optionalKey(ReadyTriedMark),
 });
 export type ReadyToTryItem = typeof ReadyToTryItem.Type;
 

@@ -184,6 +184,8 @@ export const ChiefProfile = Schema.Struct({
   requestNames: Schema.optionalKey(Schema.Boolean),
   /** Chief's panel lists project folders that stay behind. On unless set to false. */
   behindProjects: Schema.optionalKey(Schema.Boolean),
+  /** Ready to try says who tried it. On unless set to false. */
+  triedFirst: Schema.optionalKey(Schema.Boolean),
 });
 export type ChiefProfile = typeof ChiefProfile.Type;
 
