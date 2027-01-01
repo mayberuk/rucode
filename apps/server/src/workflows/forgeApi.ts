@@ -10,7 +10,6 @@ import type { InRun } from "./workflow.ts";
 import { waitAs } from "./workflow.ts";
 import {
   type IssueAddress,
-  type PullRequestAct,
   type PullRequestAddress,
   PullRequestStanding,
   type PullRequestUntil,
@@ -65,18 +64,20 @@ export const pullRequests = {
   read: (pullRequest: PullRequestAddress) => forge((all) => all.pullRequests.read(pullRequest)),
   comment: (pullRequest: PullRequestAddress, body: string) =>
     forge((all) => all.pullRequests.comment(pullRequest, body)),
-  /**
-   * `merge`, `close`, `ready`, `update-branch` and the host's other actions on a pull request.
-   * `merge` and `enable-auto-merge` name the commit they are for in `expectedHeadSha`.
-   */
-  act: (pullRequest: PullRequestAddress, ...act: PullRequestAct) => {
-    checkOptions("pullRequests.act", act[1], ["expectedHeadSha", "mergeMethod"]);
-    return forge((all) => all.pullRequests.act(pullRequest, ...act));
+  /** `merge`, `close`, `ready`, `update-branch` and the host's other actions on a pull request. */
+  act: (
+    pullRequest: PullRequestAddress,
+    action: Parameters<WorkflowForge["Service"]["pullRequests"]["act"]>[1],
+    options?: Parameters<WorkflowForge["Service"]["pullRequests"]["act"]>[2],
+  ) => {
+    checkOptions("pullRequests.act", options, ["mergeMethod"]);
+    return forge((all) => all.pullRequests.act(pullRequest, action, options));
   },
   /**
-   * Wait in the body, holding nothing: `checks` until no check is still running, `merged` or
-   * `closed` until it is no longer open, which ends any of them. Gives where it stands, with the
-   * commit its checks ran on in `headSha`, or nothing after `timeout`. Asks about once a minute.
+   * Wait in the body until the pull request gets somewhere, without holding anything: `checks`
+   * until none of its checks is still running, `merged` or `closed` until it is no longer open.
+   * A pull request that is merged or closed ends any of them. Gives where it stands, or nothing
+   * after `timeout`. The host is asked about once a minute.
    */
   wait: (
     name: string,

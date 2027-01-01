@@ -935,10 +935,7 @@ const land = workflow(
       { project: PROJECT, url: payload.url },
       { until: "checks", timeout: "1 hour" },
     );
-    return Option.match(standing, {
-      onNone: () => "gave up",
-      onSome: (at) => `${at.checks} ${at.headSha}`,
-    });
+    return Option.match(standing, { onNone: () => "gave up", onSome: (at) => at.checks });
   }),
 );
 const issueAt = (key: string, createdAt: string) =>
@@ -1019,7 +1016,6 @@ const fakeForge = () => {
     state: "open",
     mergeability: "mergeable",
     url: "https://github.com/me/app/pull/7",
-    headSha: "a".repeat(40),
     checks: [{ name: "test", status: "pending", description: null, url: null }],
   };
   return {
@@ -3146,7 +3142,7 @@ it.effect("a wait on a pull request ends when its checks have, and says how", ()
         yield* TestClock.adjust("2 minutes");
         yield* workflows.sweep;
         const done = yield* workflows.waitFor(runId, status("completed"));
-        assert.equal(done.result, `passing ${"a".repeat(40)}`);
+        assert.equal(done.result, "passing");
         // Each look kept it on the wait's step, and the replay after the wake added nothing.
         assert.deepStrictEqual(
           (yield* workflows.get(runId)).references.map(({ kind, steps, state }) => ({

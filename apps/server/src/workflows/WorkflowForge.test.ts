@@ -9,10 +9,7 @@ import type {
   IssueTrackerApi,
   TrackerIssueDetail,
 } from "@t3tools/source-control-core/server/IssueTracker";
-import type {
-  ProviderChangeRequestDetail,
-  PullRequestProviderApi,
-} from "@t3tools/source-control-core/server/PullRequestProvider";
+import type { ProviderChangeRequestDetail } from "@t3tools/source-control-core/server/PullRequestProvider";
 import { fakePullRequestProvider } from "@t3tools/source-control-testing/fakeSourceControlDriver";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -27,9 +24,7 @@ import * as IssueTrackerBindings from "../persistence/IssueTrackerBindings.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
-import { pullRequests as workflowPullRequests } from "./forgeApi.ts";
 import { StepReferences } from "./runReferences.ts";
-import { text } from "./workflow.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
 import type { ReferenceInput } from "./WorkflowStore.ts";
 
@@ -93,15 +88,6 @@ const changeRequestDetail: ProviderChangeRequestDetail = {
   },
 };
 
-const passedCheck = { name: "ci", status: "success" as const, description: null, url: null };
-
-const readyToMerge: ProviderChangeRequestDetail = {
-  ...changeRequestDetail,
-  state: "open",
-  mergedAt: null,
-  checks: [passedCheck],
-};
-
 const issueDetail = (key: string): TrackerIssueDetail => ({
   key,
   displayKey: `#${key}`,
@@ -151,8 +137,6 @@ const fakeGithubTracker: IssueTrackerApi = {
 const makeForge = (
   workspaceRoot: string,
   listIssues?: IssueService.IssueService["Service"]["list"],
-  runAction: PullRequestProviderApi["runAction"] = () => Effect.void,
-  detail: () => ProviderChangeRequestDetail = () => changeRequestDetail,
 ) =>
   Layer.unwrap(
     Effect.gen(function* () {
@@ -160,8 +144,8 @@ const makeForge = (
         projects: [makeProject(workspaceRoot)],
         providers: [
           fakePullRequestProvider(SourceControlProviderKind.make("github"), {
-            getChangeRequest: () => Effect.sync(detail),
-            runAction,
+            getChangeRequest: () => Effect.succeed(changeRequestDetail),
+            runAction: () => Effect.void,
           }),
         ],
       });
@@ -207,9 +191,6 @@ it.effect("what a step does through the forge is kept against it, one key per th
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-workflow-forge-" });
-    let merged = false;
-    const merge = () => Effect.sync(() => void (merged = true));
-    const detail = () => (merged ? changeRequestDetail : readyToMerge);
     yield* Effect.gen(function* () {
       const { issues, pullRequests } = yield* WorkflowForge.WorkflowForge;
       const noted: Array<ReferenceInput> = [];
@@ -229,7 +210,6 @@ it.effect("what a step does through the forge is kept against it, one key per th
           pullRequests.act(
             { project: workspaceRoot, url: "https://github.com/Me/App/pull/7" },
             "merge",
-            { expectedHeadSha: changeRequestDetail.headSha! },
           ),
           pullRequests.read({ projectId, host: "github.com", repository: "me/app", number: 7 }),
           issues.comment(issue, "Looking at it."),
@@ -262,80 +242,7 @@ it.effect("what a step does through the forge is kept against it, one key per th
         repository: "me/app",
         number: 7,
       });
-    }).pipe(Effect.provide(makeForge(workspaceRoot, undefined, merge, detail)));
-  }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
-);
-
-it.effect("a workflow merges only the commit it names", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const workspaceRoot = yield* fs.makeTempDirectoryScoped({ prefix: "t3-workflow-forge-" });
-    const sent: Array<Parameters<PullRequestProviderApi["runAction"]>[0]> = [];
-    const provider = (input: (typeof sent)[number]) => Effect.sync(() => void sent.push(input));
-    let current = readyToMerge;
-    yield* Effect.gen(function* () {
-      const address = { project: workspaceRoot, url: "https://github.com/Me/App/pull/7" };
-      const head = "1".repeat(40);
-      yield* workflowPullRequests.act(address, "merge", {
-        expectedHeadSha: head,
-        mergeMethod: "merge",
-      });
-      assert.deepStrictEqual(
-        sent.map(({ action, number, expectedHeadSha, mergeMethod }) => ({
-          action,
-          number,
-          expectedHeadSha,
-          mergeMethod,
-        })),
-        [{ action: "merge", number: 7, expectedHeadSha: head, mergeMethod: "merge" }],
-      );
-
-      const moved = yield* Effect.flip(
-        workflowPullRequests.act(address, "merge", { expectedHeadSha: "2".repeat(40) }),
-      );
-      assert.include(text(moved), "The head is now");
-      assert.lengthOf(sent, 1);
-
-      // A workflow file is not type-checked, so it can leave the commit out.
-      const unchecked = workflowPullRequests.act as (
-        pullRequest: typeof address,
-        action: string,
-        options?: { readonly expectedHeadSha?: string },
-      ) => ReturnType<typeof workflowPullRequests.act>;
-      for (const action of ["merge", "enable-auto-merge"]) {
-        for (const options of [undefined, {}, { expectedHeadSha: " " }]) {
-          const refused = yield* Effect.flip(unchecked(address, action, options));
-          assert.strictEqual(
-            text(refused),
-            "A merge needs expectedHeadSha, the headSha that pullRequests.wait or pullRequests.read gave.",
-          );
-        }
-      }
-      assert.lengthOf(sent, 1);
-
-      const checked = (...statuses: ReadonlyArray<"pending" | "failure">) => ({
-        ...readyToMerge,
-        checks: statuses.map((status) => ({ ...passedCheck, status })),
-      });
-      for (const [found, says] of [
-        [checked("pending"), "still pending"],
-        [checked("failure"), "are failing"],
-        [checked(), "lists no checks"],
-        [{ ...readyToMerge, state: "closed" as const }, "is closed, not open"],
-        [{ ...readyToMerge, headSha: "2".repeat(40) }, "The head is now"],
-      ] as const) {
-        current = found;
-        const refused = yield* Effect.flip(
-          workflowPullRequests.act(address, "merge", { expectedHeadSha: head }),
-        );
-        assert.include(text(refused), says);
-      }
-      assert.lengthOf(sent, 1);
-
-      current = readyToMerge;
-      yield* workflowPullRequests.act(address, "merge", { expectedHeadSha: head.slice(0, 7) });
-      assert.lengthOf(sent, 2);
-    }).pipe(Effect.provide(makeForge(workspaceRoot, undefined, provider, () => current)));
+    }).pipe(Effect.provide(makeForge(workspaceRoot)));
   }).pipe(Effect.provide(NodeServices.layer), Effect.scoped),
 );
 
