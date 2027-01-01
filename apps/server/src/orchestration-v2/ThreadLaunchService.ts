@@ -84,6 +84,7 @@ import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { randomUuidV4 } from "@t3tools/provider-core/server/randomUuid";
 import { DispatchModeLimit } from "./DispatchModeLimit.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import type { LaunchOrigin } from "./threadOrigins.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
@@ -125,6 +126,7 @@ export interface ThreadLaunchInput extends Pick<
   OrchestrationV2ThreadLaunchInput,
   "choice" | "poolId" | "crossings"
 > {
+  readonly origin: LaunchOrigin;
   readonly commandId: CommandId;
   readonly threadId?: ThreadId;
   readonly parentThreadId?: ThreadId;
@@ -177,6 +179,7 @@ type PreparationInput = Pick<
   | "initialMessage"
   | "linkOrigin"
   | "projectCheckStartedAt"
+  | "importedNativeThread"
 > & {
   readonly reusedWorktree?: { readonly baseRef: string };
   /** Set when an agent asked for this run, with the thread it asked from if it has one. */
@@ -1119,11 +1122,17 @@ const make = Effect.gen(function* () {
       if (reused === undefined) {
         // An existing worktree launched without a branch records its checkout's. Kept out of
         // `branch` so a checkout on a temporary branch is not renamed below.
-        const recordedBranch =
-          branch ??
-          (worktreePath === null
-            ? null
-            : yield* git.currentBranch(worktreePath).pipe(Effect.orElseSucceed(() => null)));
+        const [recordedBranch, startCommit] = yield* Effect.all(
+          [
+            branch === null && worktreePath !== null
+              ? git.currentBranch(worktreePath).pipe(Effect.orElseSucceed(() => null))
+              : Effect.succeed(branch),
+            input.importedNativeThread === undefined
+              ? git.headCommit(worktreePath ?? project.workspaceRoot)
+              : Effect.succeed(null),
+          ],
+          { concurrency: "unbounded" },
+        );
         yield* threads
           .dispatch({
             type: "thread.metadata.update",
@@ -1131,6 +1140,7 @@ const make = Effect.gen(function* () {
             threadId,
             branch: recordedBranch,
             worktreePath,
+            ...(startCommit === null ? {} : { startCommit }),
           })
           .pipe(
             Effect.mapError(mapError(input, "update-thread", threadId)),
@@ -1649,6 +1659,7 @@ const make = Effect.gen(function* () {
 
   const launch: ThreadLaunchService["Service"]["launch"] = Effect.fn("ThreadLaunchService.launch")(
     function* (request) {
+      yield* Effect.annotateCurrentSpan("thread.origin", request.origin);
       // Scratch has no Git repository. Normalize before folder allocation so
       // durable preparation and retries use the thread's own Scratch folder.
       const input: ThreadLaunchInput =

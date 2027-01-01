@@ -179,6 +179,7 @@ const makeWorld = Effect.fnUntraced(function* (options: {
     Layer.mock(GitWorkflow.GitWorkflowService)({
       repositoryRoot: () => Effect.succeed(project.workspaceRoot),
       currentBranch: () => Effect.succeed(null),
+      headCommit: () => Effect.succeed(null),
       remoteExists: () => Effect.succeed(true),
     }),
     Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
@@ -614,6 +615,7 @@ it.effect("tells a Jarvis thread from any other thread by its tag", () =>
         const { threadId } = yield* jarvis.startToday;
         const launches = yield* ThreadLaunch.ThreadLaunchService;
         const other = yield* launches.launch({
+          origin: "app",
           commandId: CommandId.make("command:plain-thread"),
           projectId,
           title: "Plain thread",

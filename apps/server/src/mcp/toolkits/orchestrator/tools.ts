@@ -69,6 +69,7 @@ import * as Path from "effect/Path";
 import * as ServerConfig from "../../../config.ts";
 import * as ThreadLaunchService from "../../../orchestration-v2/ThreadLaunchService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
+import { ListAnswerFields } from "../../listAnswer.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
@@ -222,10 +223,18 @@ const ScheduleTaskCheckModeTool = Tool.make("schedule_task_check_mode", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.chiefOrCoordinatorOnly);
 
 const ListScheduledTasksTool = Tool.make("list_scheduled_tasks", {
-  parameters: OrchestratorMcpListScheduledTasksInput,
+  parameters: Schema.Struct({
+    ...OrchestratorMcpListScheduledTasksInput.fields,
+    after: Schema.optionalKey(
+      ScheduledTaskId.annotate({ description: "The last task of the page before." }),
+    ),
+  }),
   description:
-    "List scheduled tasks. Omit `projectId` for this thread's project. Pass a `scheduledTaskId` to `schedule_task` or `delete_scheduled_task`. In a scheduled run, don't call this to find your task; do the prompt.",
-  success: OrchestratorMcpListScheduledTasksResult,
+    "Failed first, `after` pages, and `scheduledTaskId` reads one with prompt and check script. Use ids with schedule_task or delete_scheduled_task. In scheduled runs, do the prompt without listing.",
+  success: Schema.Struct({
+    ...OrchestratorMcpListScheduledTasksResult.fields,
+    ...ListAnswerFields,
+  }),
   failure: OrchestratorMcpFailure,
   failureMode: "return",
   dependencies,

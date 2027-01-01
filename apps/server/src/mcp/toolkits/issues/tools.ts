@@ -23,6 +23,7 @@ import { McpCapabilityUnavailableError } from "@t3tools/contracts/previewAutomat
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 import * as Toolkit from "effect/ai/Toolkit";
+import { ListAnswerFields } from "../../listAnswer.ts";
 
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as NoteActions from "../../../notes/NoteActions.ts";
@@ -178,6 +179,7 @@ export type ListIssuesResult = typeof ListIssuesResult.Type;
 
 const ListNotesResult = Schema.Struct({
   ...ListIssuesResult.fields,
+  ...ListAnswerFields,
   errors: Schema.Array(
     Schema.Struct({
       projectId: ProjectId,
@@ -215,6 +217,7 @@ const ListNotesResult = Schema.Struct({
   /** Why no linked machine was searched: the links could not be listed, so none can be named. */
   linksNotListed: Schema.optionalKey(Schema.String),
 });
+export type ListNotesResult = typeof ListNotesResult.Type;
 
 export const ReadIssueResult = Schema.Struct({
   ...IssueIdentity,
@@ -425,8 +428,7 @@ const EditNoteTool = Tool.make("edit_note", {
   .annotate(Tool.OpenWorld, false);
 
 const ListNotesTool = Tool.make("list_notes", {
-  description:
-    "List RuCode Notes here and on linked machines, newest updated first. To act on one, pass its environmentId.",
+  description: "List RuCode Notes here and on links, newest updated first. Act with environmentId.",
   parameters: Schema.Struct(ListInput),
   success: ListNotesResult,
   failure: IssueToolError,

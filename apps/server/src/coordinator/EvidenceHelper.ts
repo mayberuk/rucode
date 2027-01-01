@@ -171,6 +171,7 @@ const make = Effect.gen(function* () {
 
     const launched = yield* launches
       .launch({
+        origin: "evidence-helper",
         commandId: CommandId.make(`coordinator-evidence-helper:${NodeCrypto.randomUUID()}`),
         parentThreadId: coordinatorThreadId,
         projectId: input.projectId ?? coordinatorThread.projectId,

@@ -88,6 +88,7 @@ function makeTestWorkflowService(
     status: () => unimplemented("status"),
     localStatus: () => unimplemented("localStatus"),
     currentBranch: () => Effect.succeed(null),
+    headCommit: () => unimplemented("headCommit"),
     upstreamDivergence: () => Effect.succeed(null),
     remoteStatus: () => Effect.succeed(null),
     invalidateLocalStatus: () => Effect.void,

@@ -55,7 +55,8 @@ Reader: an agent or person who did not build it and saw only the pictures, and t
 Serious faults: "none", or one numbered line each: "1. <fault>. Fixed in <full commit id>, checked by <who did not build it> against <picture>".
 Small faults left: in plain words, or "none".
 UI files changed later and none of it can be seen? Add "- Since then: <full latest commit id>, <why>".
-Five seconds: the reader's own words for what the screen is for and what it asks of them. -->
+Five seconds: the reader's own words for what the screen is for and what it asks of them.
+Scenario: none: <why>, or paste below the list the table that "vp run scenarios:prove" writes to scripts/.e2e/prove/proof.md for the latest commit. -->
 
 - Before:
 - After:
@@ -65,5 +66,6 @@ Five seconds: the reader's own words for what the screen is for and what it asks
 - Serious faults:
 - Small faults left:
 - Five seconds:
+- Scenario:
 
 <!-- If you used an agent, end with the model and harness that did the work. -->

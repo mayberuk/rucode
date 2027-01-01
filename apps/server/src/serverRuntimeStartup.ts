@@ -388,6 +388,7 @@ const resolveAutoBootstrapWelcomeTargets = Effect.gen(function* () {
       const providers = yield* (yield* ProviderRegistry.ProviderRegistry).getProviders;
       const launched = yield* threadLaunch
         .launch({
+          origin: "welcome",
           commandId: CommandId.make(yield* randomUUID),
           projectId: project.id,
           title: "New thread",

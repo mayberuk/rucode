@@ -2194,6 +2194,7 @@ export const layer = Layer.effect(
             ? resolveWorkspaceStrategy(active.projectId, active.workspaceStrategy).pipe(
                 Effect.flatMap((workspaceStrategy) =>
                   threadLaunch.launch({
+                    origin: "scheduled-task",
                     commandId,
                     projectId: active.projectId,
                     title: active.title,

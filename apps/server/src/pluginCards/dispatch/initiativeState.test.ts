@@ -263,7 +263,15 @@ it.layer(NodeServices.layer)("dispatch initiative state", (it) => {
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const text = yield* fs.readFileString(fixturePath);
-      const bad = text.replace('"draftingDue": false', '"draftingDue": "rejected-value"');
+      const unread = text.replace('"draftingDue": false', '"draftingDue": "rejected-value"');
+      assert.notStrictEqual(unread, text);
+      const unchanged = yield* readStdout("invoice-export", text);
+      const ignored = yield* warningsOf(readStdout("invoice-export", unread));
+
+      assert.lengthOf(ignored.result?.stages ?? [], unchanged?.stages?.length ?? 0);
+      assert.lengthOf(ignored.warnings, 0);
+
+      const bad = text.replace('"needsPerson": true', '"needsPerson": "rejected-value"');
       assert.notStrictEqual(bad, text);
 
       const { result, warnings } = yield* warningsOf(readStdout("invoice-export", bad));
@@ -272,7 +280,7 @@ it.layer(NodeServices.layer)("dispatch initiative state", (it) => {
       assert.strictEqual(result?.initiative.title, "Invoice export");
       assert.lengthOf(result?.backlog ?? [], 1);
       assert.lengthOf(warnings, 1);
-      assert.include(warnings[0], "stages.0.draftingDue");
+      assert.include(warnings[0], "stages.0.needsPerson");
       assert.include(warnings[0], '"slug":"invoice-export"');
       for (const value of [
         "rejected-value",

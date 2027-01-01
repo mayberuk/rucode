@@ -217,6 +217,7 @@ const launchHere = Effect.fn("ThreadFreshHandoff.launchHere")(function* (
   yield* addOwnerCauses(threadId, [scope.thread?.threadId ?? UNKNOWN_CAUSE]);
   const launched = yield* launches
     .launch({
+      origin: "fresh-handoff",
       ...account,
       commandId,
       threadId,

@@ -4,7 +4,7 @@ const { mkdtempSync, rmSync, writeFileSync, mkdirSync } = require("node:fs");
 const { tmpdir } = require("node:os");
 const { dirname, join } = require("node:path");
 const test = require("node:test");
-const { changedLines, checkCommits, evaluate } = require("./ui-review.cjs");
+const { changedLines, checkCommits, evaluate, scenarioReport } = require("./ui-review.cjs");
 
 const diff = (file, ...lines) =>
   `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n${lines.join("\n")}\n`;
@@ -138,6 +138,59 @@ test("Markdown variations of the same answers are read", () => {
     .replace("Serious faults: none", "**Serious faults:** **None.**")
     .replace("a failed read", "a failed read\n  After: a refresh, it is the same");
   assert.equal(run(screen, written).ok, true);
+});
+
+test("a screen change names a scenario result for its current changes, or why it has none", () => {
+  const short = (commit) => commit.slice(0, 10);
+  const other = "c".repeat(40);
+  const changed = diff("apps/web/src/Page.tsx", "+  <Button>Land</Button>");
+  // The head is not listed: its short id has to count without a lookup.
+  const earlier = { [short(seen)]: screen, [short(other)]: changed };
+  const report = (body, now = screen) =>
+    scenarioReport({
+      files: changedLines(now),
+      body,
+      head: latest,
+      filesAt: (commit) => earlier[commit] && changedLines(earlier[commit]),
+    });
+  const line = (base, head) =>
+    `**Proven: the scenario fails on base \`${short(base)}\` and passes on head \`${short(head)}\`.**`;
+  const advice =
+    'Run vp run scenarios:prove scripts/scenarios/<name>.e2e.ts --base main and paste scripts/.e2e/prove/proof.md, or write "Scenario: none: <why>" under "## UI review". Report only: this does not fail Check.';
+  const missing = `No scenario result for this commit. ${advice}`;
+
+  assert.equal(run(screen, review).ok, true);
+  assert.equal(report(review), missing);
+  assert.equal(report(`${review}\n\n${line(other, latest)}`), undefined);
+  assert.equal(report(line(other, latest).replaceAll("*", "")), undefined);
+  assert.equal(report(line(other, seen)), undefined);
+  assert.equal(
+    report(line(latest, other)),
+    `The scenario result is for ${short(other)}, and UI files changed since. ${advice}`,
+  );
+  for (const body of [
+    line(other, latest).replace("Proven:", "Not proven:"),
+    "- Scenario: none",
+    "- Scenario: none: <why>",
+    "<!-- Scenario: none: Android only -->",
+  ])
+    assert.equal(report(body), missing, body);
+  for (const body of [
+    "Scenario: none: Android only",
+    "- [x] **Scenario:** none: Android only",
+    nothing,
+  ])
+    assert.equal(report(body), undefined, body);
+  assert.equal(report(nothing, wording), missing);
+  assert.equal(report("", ""), undefined);
+
+  const after = (label) =>
+    review.replace(new RegExp(`${label}: .*`), `$&\n- Scenario: none: Android only`);
+  assert.equal(run(screen, after("Serious faults")).ok, true);
+  assert.match(
+    run(screen, after("Five seconds").replace(/Five seconds: .*/, "Five seconds:")).message,
+    /- Five seconds: /,
+  );
 });
 
 test("in a repository: pictures count, and only commits from upstream's main are exempt", () => {

@@ -5,10 +5,17 @@ import {
   EnvironmentId,
   CommandId,
   MessageId,
+  NodeId,
   ProjectId,
+  ProviderSessionId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Command } from "@t3tools/contracts/orchestrationV2";
+import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { ComposerContextId, type SlackContextRecord } from "@t3tools/contracts/composerContext";
+import { SlackChannelId, SlackTs } from "@t3tools/contracts/slack";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
@@ -21,8 +28,19 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
+import * as Tracer from "effect/Tracer";
 
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
+import {
+  makeRun,
+  makeThread,
+  runEvent,
+  threadCreatedEvent,
+} from "../../testkit/PersistenceFixtures.ts";
+import type { McpInvocationScope } from "../mcp/McpInvocationContext.ts";
+import * as OrchestratorMcp from "../mcp/OrchestratorMcpService.ts";
+import * as ProviderInstanceRegistry from "../provider/ProviderInstanceRegistry.ts";
+import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMock.ts";
 import * as ServerConfig from "../config.ts";
 import { StopSwitch } from "../chief/services.ts";
 import { createPendingAttachmentId } from "../attachmentStore.ts";
@@ -45,9 +63,12 @@ import {
 } from "../workspace/TaskFolders.testkit.ts";
 import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
+import * as EventSink from "./EventSink.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ProviderEventIngestor from "./ProviderEventIngestor.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
 import * as ThreadManagement from "./ThreadManagementService.ts";
+import { THREAD_ORIGINS, type ThreadOrigin } from "./threadOrigins.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 
@@ -203,6 +224,7 @@ function launchInput(options: {
   readonly workspace?: ThreadLaunch.ThreadLaunchInput["workspaceStrategy"];
 }): ThreadLaunch.ThreadLaunchInput {
   return {
+    origin: "app",
     commandId: CommandId.make(options.command),
     ...(options.thread === undefined ? {} : { threadId: ThreadId.make(options.thread) }),
     projectId,
@@ -224,6 +246,59 @@ function launchInput(options: {
     creationSource: "web",
   };
 }
+
+it.live("stores first-message Slack context for every launch origin that promises it", () =>
+  withGitRepo("launch-slack-", ({ repo }) =>
+    Effect.gen(function* () {
+      const origins = (Object.keys(THREAD_ORIGINS) as ThreadOrigin[])
+        .filter((origin) => origin !== "delegate-task" && origin !== "create-threads")
+        .filter((origin) => THREAD_ORIGINS[origin].keepsSlackContext === true);
+      assert.include(origins, "app");
+      const slack: SlackContextRecord = {
+        version: 1,
+        kind: "slack",
+        contextId: ComposerContextId.make("slack-conversation"),
+        label: "#release",
+        channelId: SlackChannelId.make("C0123456789"),
+        threadTs: SlackTs.make("1760000000.000100"),
+        permalink: "https://example.slack.com/archives/C0123456789/p1760000000000100",
+      };
+      const context = { version: 1, records: [slack] } as const;
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      // A second origin, so a launch that ignores the caller's origin fails.
+      for (const origin of [...origins, "note" as const]) {
+        const spans: Tracer.Span[] = [];
+        const tracer = Tracer.make({
+          span(options) {
+            const span = new Tracer.NativeSpan(options);
+            if (span.name === "ThreadLaunchService.launch") spans.push(span);
+            return span;
+          },
+        });
+        const messageId = MessageId.make(`message:${origin}:slack`);
+        const { threadId } = yield* launches
+          .launch({
+            ...launchInput({ command: `launch:${origin}:slack` }),
+            origin,
+            initialMessage: {
+              messageId,
+              text: "Review this conversation",
+              attachments: [],
+              context,
+            },
+          })
+          .pipe(Effect.withTracer(tracer));
+        const messages = yield* threads.getMessagesById(threadId, [messageId]);
+        assert.deepStrictEqual(messages.get(messageId)?.context, context, origin);
+        assert.deepStrictEqual(
+          spans.map((span) => span.attributes.get("thread.origin")),
+          [origin],
+        );
+      }
+    }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer)),
+  ),
+);
 
 const preparationSettled = (threadId: ThreadId) =>
   Effect.gen(function* () {
@@ -249,6 +324,298 @@ const preparationSettled = (threadId: ThreadId) =>
     return yield* threads.getThreadProjection(threadId);
   });
 
+it.live("records the starting commit from the launch folder and keeps it through updates", () =>
+  withGitRepo("launch-start-commit-", ({ tmp, repo, git }) =>
+    Effect.gen(function* () {
+      yield* git.execute({ operation: "launch-test", cwd: repo, args: ["branch", "base"] });
+      const { commitSha: baseCommit } = yield* git.resolveCommit({ cwd: repo, revision: "base" });
+      yield* git.execute({
+        operation: "launch-test",
+        cwd: repo,
+        args: ["commit", "--allow-empty", "-m", "advance main"],
+      });
+      const { commitSha: mainCommit } = yield* git.resolveCommit({ cwd: repo, revision: "HEAD" });
+      assert.notStrictEqual(baseCommit, mainCommit);
+
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const threads = yield* ThreadManagement.ThreadManagementService;
+        const { threadId } = yield* launches.launch(
+          launchInput({
+            command: "launch-start-commit-worktree",
+            message: "Start in the worktree",
+            workspace: { type: "worktree", baseRef: "base" },
+          }),
+        );
+        const worktree = yield* preparationSettled(threadId);
+        assert.strictEqual(worktree.runs[0]?.status, "starting");
+        assert.strictEqual(worktree.thread.startCommit, baseCommit);
+        yield* threads.dispatch({
+          type: "thread.metadata.update",
+          commandId: CommandId.make("rename-started-thread"),
+          threadId,
+          title: "Renamed worktree chat",
+          startCommit: mainCommit,
+        });
+        const renamed = yield* threads.getThreadProjection(threadId);
+        assert.strictEqual(renamed.thread.title, "Renamed worktree chat");
+        assert.strictEqual(renamed.thread.startCommit, baseCommit);
+
+        const root = yield* launches.launch(
+          launchInput({ command: "launch-start-commit-root", message: "Start in the project" }),
+        );
+        assert.strictEqual(
+          (yield* preparationSettled(root.threadId)).thread.startCommit,
+          mainCommit,
+        );
+      }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer));
+
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const { threadId } = yield* launches.launch(
+          launchInput({ command: "launch-without-git", message: "Start outside Git" }),
+        );
+        const outsideGit = yield* preparationSettled(threadId);
+        assert.strictEqual(outsideGit.runs[0]?.status, "starting");
+        assert.notProperty(outsideGit.thread, "startCommit");
+      }).pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: tmp }).layer));
+    }),
+  ),
+);
+
+it.live("records an isolated delegate's starting commit only after preparing its worktree", () =>
+  withGitRepo("delegate-start-commit-", ({ repo, git }) => {
+    const fixture = makeLaunchFixture({ workspaceRoot: repo });
+    const provider = ProviderRegistryMock.layer([
+      {
+        instanceId: modelSelection.instanceId,
+        driver: codexAdapter.driver,
+        enabled: true,
+        installed: true,
+        version: "test",
+        status: "ready",
+        auth: { status: "authenticated" },
+        checkedAt: "2026-06-20T00:00:00.000Z",
+        models: [
+          {
+            slug: modelSelection.model,
+            name: modelSelection.model,
+            isCustom: false,
+            capabilities: null,
+          },
+        ],
+        slashCommands: [],
+        skills: [],
+      },
+    ]);
+    const mcpLayer = OrchestratorMcp.layer.pipe(
+      Layer.provide(provider),
+      Layer.provideMerge(fixture.layer),
+    );
+
+    return Effect.gen(function* () {
+      const launches = yield* ThreadLaunch.ThreadLaunchService;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const mcp = yield* OrchestratorMcp.OrchestratorMcpService;
+      const parent = yield* launches.launch(
+        launchInput({
+          command: "start-delegate-parent",
+          message: "Delegate the follow-up",
+          workspace: { type: "worktree", baseRef: "main" },
+        }),
+      );
+      const { thread } = yield* preparationSettled(parent.threadId);
+      const parentFolder = thread.worktreePath;
+      const { commitSha: rootHead } = yield* git.resolveCommit({ cwd: repo, revision: "HEAD" });
+      assert(parentFolder !== null);
+      assert.strictEqual(thread.startCommit, rootHead);
+      yield* git.execute({
+        operation: "launch-test",
+        cwd: parentFolder,
+        args: ["commit", "--allow-empty", "-m", "Advance the parent checkout"],
+      });
+      const { commitSha: parentHead } = yield* git.resolveCommit({
+        cwd: parentFolder,
+        revision: "HEAD",
+      });
+      assert.notStrictEqual(parentHead, thread.startCommit);
+
+      const scope: McpInvocationScope = {
+        environmentId: EnvironmentId.make("env-local"),
+        requestNamespace: "start-commit-delegate",
+        thread: {
+          threadId: parent.threadId,
+          providerSessionId: "provider-session:start-commit-delegate",
+          providerInstanceId: modelSelection.instanceId,
+        },
+        client: undefined,
+        capabilities: new Set(["orchestration"]),
+        issuedAt: 0,
+      };
+      const delegated = yield* mcp.delegateTask(scope, {
+        task: "Check the follow-up.",
+        target: { model: modelSelection.model },
+        isolation: "worktree",
+        mode: "async",
+        clientRequestId: "isolated-start-commit",
+      });
+      const childId = delegated.childThreadId;
+      assert(childId !== null);
+      const created = yield* threads
+        .streamStoredEventsFrom({
+          threadId: childId,
+          afterSequence: 0,
+          eventType: "thread.created",
+        })
+        .pipe(
+          Stream.map(({ event }) => event),
+          Stream.runHead,
+        );
+      assert(Option.isSome(created) && created.value.type === "thread.created");
+      assert.notProperty(created.value.payload, "startCommit");
+
+      const child = yield* preparationSettled(childId);
+      assert.strictEqual(child.runs[0]?.status, "starting");
+      const childFolder = child.thread.worktreePath;
+      assert(childFolder !== null);
+      assert.notStrictEqual(childFolder, parentFolder);
+      const { commitSha: childHead } = yield* git.resolveCommit({
+        cwd: childFolder,
+        revision: "HEAD",
+      });
+      assert.strictEqual(childHead, parentHead);
+      assert.strictEqual(child.thread.startCommit, childHead);
+    }).pipe(Effect.provide(mcpLayer));
+  }),
+);
+
+it("strips client-supplied starting commits from creation, updates, and delegation", () => {
+  const threadId = ThreadId.make("thread:client-starting-commit");
+  const startCommit = "a".repeat(40);
+  const provenance = { createdBy: "user", creationSource: "web" } as const;
+  const commands = [
+    {
+      type: "thread.create",
+      commandId: CommandId.make("client-create"),
+      threadId,
+      projectId,
+      title: "New chat",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+      startCommit,
+      ...provenance,
+    },
+    {
+      type: "thread.metadata.update",
+      commandId: CommandId.make("client-update"),
+      threadId,
+      title: "Renamed chat",
+      startCommit,
+    },
+    {
+      type: "delegated_task.request",
+      commandId: CommandId.make("client-delegate"),
+      parentThreadId: threadId,
+      parentRunId: RunId.make("run:client-delegate"),
+      parentNodeId: NodeId.make("node:client-delegate"),
+      task: "Review the change.",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      startCommit,
+      ...provenance,
+    },
+  ] satisfies OrchestrationV2Command[];
+  for (const command of commands) {
+    const { startCommit: _startCommit, ...expected } = command;
+    assert.deepStrictEqual(ThreadManagement.withCreationProvenance(command, provenance), expected);
+  }
+});
+
+it.effect(
+  "stores neither a fork nor a provider-created subagent with its parent's starting commit",
+  () => {
+    const parentId = ThreadId.make("thread:starting-commit-parent");
+    const forkId = ThreadId.make("thread:starting-commit-fork");
+    const childId = ThreadId.make("thread:starting-commit-subagent");
+    const runId = RunId.make("run:starting-commit-parent");
+    const base = McpToolkitSupport.makeMcpTestBaseLayer({
+      name: "starting-commit-lineage",
+      adapterRegistry: ProviderAdapterRegistry.layerFromAdapters([codexAdapter]),
+    });
+    const layer = ProviderEventIngestor.layer.pipe(
+      Layer.provide(Layer.mergeAll(IdAllocator.layer, ProviderInstanceRegistry.layerEmpty)),
+      Layer.provideMerge(base),
+    );
+
+    return Effect.gen(function* () {
+      const eventSink = yield* EventSink.EventSinkV2;
+      const threads = yield* ThreadManagement.ThreadManagementService;
+      const ingestor = yield* ProviderEventIngestor.ProviderEventIngestorV2;
+      const now = yield* DateTime.now;
+      const startCommit = "a".repeat(40);
+      const parent = makeThread(parentId, now, {
+        projectId,
+        modelSelection,
+        providerInstanceId: modelSelection.instanceId,
+        startCommit,
+      });
+      yield* eventSink.write({
+        events: [
+          threadCreatedEvent("parent-created", parent),
+          runEvent("parent-run", "run.created", makeRun(parentId, runId, now, { modelSelection })),
+        ],
+      });
+
+      yield* threads.dispatch({
+        type: "thread.fork",
+        commandId: CommandId.make("fork-starting-commit-parent"),
+        sourceThreadId: parentId,
+        targetThreadId: forkId,
+        sourcePoint: { type: "run", runId },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const { thread: fork } = yield* threads.getThreadProjection(forkId);
+      assert.strictEqual(fork.lineage.parentThreadId, parentId);
+      assert.notProperty(fork, "startCommit");
+
+      yield* ingestor.ingestNormalized({
+        threadId: parentId,
+        runId,
+        providerInstanceId: modelSelection.instanceId,
+        providerSessionId: ProviderSessionId.make("provider-session:starting-commit-parent"),
+        event: {
+          type: "app_thread.created",
+          driver: codexAdapter.driver,
+          appThread: {
+            ...parent,
+            id: childId,
+            title: "Provider subagent",
+            createdBy: "agent",
+            creationSource: "provider",
+            lineage: {
+              parentThreadId: parentId,
+              relationshipToParent: "subagent",
+              rootThreadId: parentId,
+            },
+          },
+        },
+      });
+      const { thread: child } = yield* threads.getThreadProjection(childId);
+      assert.strictEqual(child.lineage.parentThreadId, parentId);
+      assert.notProperty(child, "startCommit");
+      assert.strictEqual(
+        (yield* threads.getThreadProjection(parentId)).thread.startCommit,
+        startCommit,
+      );
+    }).pipe(Effect.provide(layer));
+  },
+);
+
 it.live.each(["This coordinator is switched off.", "This coordinator reached today's limit."])(
   "refuses only the stopped coordinator's launches with %s",
   (reason) =>
@@ -269,6 +636,7 @@ it.live.each(["This coordinator is switched off.", "This coordinator reached tod
         const error = yield* Effect.flip(
           ThreadMessageIntake.launchThread({
             ...request,
+            origin: "agent-launch",
             createdBy: "agent",
             initialMessage: {
               messageId: MessageId.make("new-driver:message"),
@@ -291,6 +659,7 @@ it.live.each(["This coordinator is switched off.", "This coordinator reached tod
         assert.strictEqual(result.threadId, "driver");
         const unrelated = yield* launches.launch({
           ...launchInput({ command: "other-driver" }),
+          origin: "agent-launch",
           createdBy: "agent",
           launchedFrom: { threadId: ThreadId.make("other") },
         });
@@ -326,6 +695,7 @@ it.live("leaves delegated tasks and workflow agent steps out of the top-level li
       };
       const handoffLaunch = {
         ...launchInput({ command: "command:top-level", thread: "thread:top-level" }),
+        origin: "fresh-handoff" as const,
         handedOffFrom,
       };
       const launched = yield* launches.launch(handoffLaunch);
@@ -335,6 +705,7 @@ it.live("leaves delegated tasks and workflow agent steps out of the top-level li
       assert.deepEqual(shell?.handedOffFrom, handedOffFrom);
       const delegated = yield* launches.launch({
         ...launchInput({ command: "command:delegated", thread: "thread:delegated" }),
+        origin: "agent-launch",
         createdBy: "agent",
         creationSource: "mcp",
         linkOrigin: { sessionId: "mcp-session:linked", label: "Linked laptop" },
@@ -346,6 +717,7 @@ it.live("leaves delegated tasks and workflow agent steps out of the top-level li
       });
       const workflowStep = yield* launches.launch({
         ...launchInput({ command: "command:workflow-step", thread: "thread:workflow-step" }),
+        origin: "workflow-step",
         createdBy: "system",
         creationSource: "server",
         workflowRun: {
@@ -373,6 +745,7 @@ const spawnedLaunchInput = (parentThreadId: ThreadId) => ({
     command: "command:launch:worker",
     thread: "thread:launch:worker",
   }),
+  origin: "agent-launch" as const,
   threadId: ThreadId.make("thread:launch:worker"),
   parentThreadId,
   createdBy: "system" as const,
@@ -651,6 +1024,7 @@ it.live("an agent's launch never starts work above the modes it asks for", () =>
           }),
           runtimeMode: "approval-required",
           interactionMode: "plan",
+          origin: "agent-launch",
           createdBy: "agent",
           creationSource: "mcp",
         })
@@ -791,6 +1165,7 @@ it.live(
                 message: "Start",
                 workspace: { type: "worktree", baseRef: "main", branch: "feature/limited-link" },
               }),
+              origin: "agent-launch",
               createdBy: "agent",
               creationSource: "mcp",
               linkOrigin: {
@@ -829,6 +1204,7 @@ it.live(
             const below = yield* launches.launch({
               ...belowInput,
               initialMessage: { ...belowInput.initialMessage!, senderThreadId: askerId },
+              origin: "agent-launch",
               createdBy: "agent",
               creationSource: "mcp",
             });
@@ -843,6 +1219,7 @@ it.live(
                 message: "Start",
                 workspace: { type: "worktree", baseRef: "main", branch: "feature/full" },
               }),
+              origin: "agent-launch",
               createdBy: "agent",
               creationSource: "mcp",
               linkOrigin: {
@@ -873,6 +1250,7 @@ it.live("a plain worktree checkout skips project setup scripts for links below f
           message: "Start",
           workspace: { type: "worktree", baseRef: "main", branch: "feature/plain-limited" },
         }),
+        origin: "agent-launch",
         createdBy: "agent",
         creationSource: "mcp",
         linkOrigin: {
@@ -891,6 +1269,7 @@ it.live("a plain worktree checkout skips project setup scripts for links below f
           message: "Start",
           workspace: { type: "worktree", baseRef: "main", branch: "feature/plain-full" },
         }),
+        origin: "agent-launch",
         createdBy: "agent",
         creationSource: "mcp",
         linkOrigin: {
@@ -1401,6 +1780,7 @@ it.live(
                     : { repositories: childRepositories, discoveredOptional: true }),
                 },
               }),
+              origin: "agent-launch",
               createdBy: "agent",
               creationSource: "mcp",
             });

@@ -60,6 +60,7 @@ export class GitWorkflowService extends Context.Service<
       options?: GitManager.GitLocalStatusOptions,
     ) => Effect.Effect<VcsStatusLocalResult, GitManagerServiceError>;
     readonly currentBranch: (cwd: string) => Effect.Effect<string | null, GitManagerServiceError>;
+    readonly headCommit: (cwd: string) => Effect.Effect<string | null>;
     readonly upstreamDivergence: (cwd: string) => Effect.Effect<
       {
         readonly refName: string;
@@ -405,6 +406,12 @@ const makeWithGitManager = Effect.fn("GitWorkflowService.makeWithGitManager")(fu
             ? gitManager.localStatus(input, options)
             : Effect.succeed(nonRepositoryLocalStatus()),
         ),
+      );
+    }),
+    headCommit: Effect.fn("GitWorkflowService.headCommit")(function (cwd) {
+      return git.resolveCommit({ cwd, revision: "HEAD" }).pipe(
+        Effect.map(({ commitSha }) => commitSha),
+        Effect.orElseSucceed(() => null),
       );
     }),
     currentBranch: Effect.fn("GitWorkflowService.currentBranch")(function* (cwd) {

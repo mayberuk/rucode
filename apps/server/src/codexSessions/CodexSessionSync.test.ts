@@ -234,7 +234,7 @@ const writeParent = Effect.gen(function* () {
         threadId: PARENT,
         providerInstanceId: CODEX_INSTANCE,
         occurredAt: at,
-        payload: appThread,
+        payload: { ...appThread, startCommit: "parent-commit" },
       },
     ],
   });
@@ -370,6 +370,8 @@ describe("CodexSessionSync", () => {
         const child = yield* findThread(childId);
         assert.isNotNull(child);
         assert.isTrue(isProviderNativeSubagentThread(child!));
+        assert.equal((yield* findThread(PARENT))?.startCommit, "parent-commit");
+        assert.isUndefined(child!.startCommit);
         assert.isFalse(isListedThreadLineage(child!.lineage));
         assert.deepEqual(child!.lineage, {
           parentThreadId: PARENT,

@@ -49,6 +49,7 @@ import * as CommandReceiptStore from "../orchestration-v2/CommandReceiptStore.ts
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { THREAD_ORIGINS } from "../orchestration-v2/threadOrigins.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf } from "../peer/PeerLinks.testkit.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
@@ -57,6 +58,8 @@ import * as ProviderRegistryMock from "../provider/testUtils/providerRegistryMoc
 import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
+import * as McpToolAccess from "./McpToolAccess.ts";
+import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import type { AccountPoolBook } from "@t3tools/contracts/accountPools";
 import { DEFAULT_ACCOUNT_SWITCHING_SETTINGS } from "@t3tools/contracts/accountSwitching";
 import { AccountKey, AccountPoolKey, type AccountSignInStatus } from "@t3tools/contracts/accounts";
@@ -1366,28 +1369,54 @@ const runAccountCase = <E = never, R = never>(
         ...(entry.byAccount && { account: askedInstanceId }),
         ...(entry.byPool && { pool: claudePool }),
       };
-      const call = yield* server
+      const clientRequestId = "named-account-launch";
+      const call = server
         .callTool({
           name: tool,
           arguments:
             tool === "delegate_task"
-              ? { task: delegatedPrompt, target, mode: "async" }
-              : { threads: [{ prompt: delegatedPrompt, target }] },
+              ? { task: delegatedPrompt, target, mode: "async", clientRequestId }
+              : { threads: [{ prompt: delegatedPrompt, target }], clientRequestId },
         })
         .pipe(
           Effect.provideService(McpInvocationContext.McpInvocationContext, scope),
           Effect.provideService(McpSchema.McpServerClient, client),
         );
-      const reply =
+      const readReply = (result: McpSchema.CallToolResult) =>
         tool === "delegate_task"
-          ? yield* decodeDelegateTaskResult(call.structuredContent)
-          : (yield* decodeCreateThreadsResult(call.structuredContent)).threads[0]!;
+          ? decodeDelegateTaskResult(result.structuredContent)
+          : Effect.map(
+              decodeCreateThreadsResult(result.structuredContent),
+              ({ threads }) => threads[0]!,
+            );
+      const expectedSpan =
+        tool === "delegate_task"
+          ? "OrchestratorMcpService.delegateTask"
+          : "OrchestratorMcpService.createThreads";
+      const spans: Tracer.Span[] = [];
+      const tracer = Tracer.make({
+        span(options) {
+          const span = new Tracer.NativeSpan(options);
+          if (span.name === expectedSpan) spans.push(span);
+          return span;
+        },
+      });
+      const reply = yield* readReply(yield* call.pipe(Effect.withTracer(tracer)));
+      expect(spans.map((span) => span.attributes.get("thread.origin"))).toEqual([
+        tool === "delegate_task" ? "delegate-task" : "create-threads",
+      ]);
       const childThreadId = "taskId" in reply ? localChild(reply.childThreadId) : reply.threadId;
       if (entry.refuses) return yield* refusedRun(childThreadId);
       const run = (yield* orchestrator.getThreadProjection(childThreadId)).runs.at(-1)!;
       expect(run.providerInstanceId).toBe(entry.used);
       expect(reply.providerInstanceId).toBe(entry.used);
       expect(reply.accountNotice).toBe(entry.notice);
+
+      const replayed = yield* readReply(yield* call);
+      expect("taskId" in replayed ? localChild(replayed.childThreadId) : replayed.threadId).toBe(
+        childThreadId,
+      );
+      expect(replayed).not.toHaveProperty("accountNotice");
     }).pipe(Effect.provide(layerTest));
   }).pipe(
     Effect.provideService(AccountTurnPlanner.AccountTurnPlannerSlot, { current: null }),
@@ -1988,11 +2017,31 @@ const accountCases: ReadonlyArray<AccountCase> = [
   { name: "no account pools", withoutPlanner: true, used: askedInstanceId, notice: undefined },
 ];
 
-describe.each(["delegate_task", "create_threads"] as const)("%s on a named account", (tool) => {
-  it.live.each(accountCases)("says where the child runs for $name", (entry) =>
-    runAccountCase(entry, tool),
+const localAccountNoticeCases = Object.entries(THREAD_ORIGINS).flatMap(
+  ([origin, { tellsOtherAccount, tool }]) =>
+    tellsOtherAccount === true && (tool === "delegate_task" || tool === "create_threads")
+      ? accountCases.map((entry) => ({ origin, tool, entry, name: entry.name }))
+      : [],
+);
+
+it("covers every origin that promises an account notice here or in the linked table", () => {
+  const localOrigins = new Set(localAccountNoticeCases.map(({ origin }) => origin));
+  const linkedOnly = Object.entries(THREAD_ORIGINS).filter(
+    ([origin, { tellsOtherAccount }]) => tellsOtherAccount === true && !localOrigins.has(origin),
   );
+  expect(linkedOnly.map(([origin, { tool }]) => [origin, tool])).toEqual([
+    ["agent-launch", "t3_thread_launch"],
+  ]);
+  expect(
+    McpToolAccess.takesLinkedEnvironment(ProjectToolkit.tools.t3_thread_launch),
+    "agent-launch",
+  ).toBe(true);
 });
+
+it.live.each(localAccountNoticeCases)(
+  "$tool says where the child runs for $name",
+  ({ entry, tool }) => runAccountCase(entry, tool),
+);
 
 describe("a personal chat and a company account", () => {
   it.live.each(["delegate_task", "create_threads"] as const)(

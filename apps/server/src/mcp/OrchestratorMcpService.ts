@@ -170,6 +170,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import { placeholderThreadTitle } from "../orchestration-v2/placeholderThreadTitle.ts";
 import { firstLineTitle } from "./firstLineTitle.ts";
 import * as ThreadLaunchService from "../orchestration-v2/ThreadLaunchService.ts";
+import { startThread } from "../orchestration-v2/threadOrigins.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import { isSnoozed } from "../orchestration-v2/ThreadSettlementService.ts";
 import { userFacingDispatchErrorMessage } from "../orchestration-v2/UserFacingErrors.ts";
@@ -1796,6 +1797,9 @@ function threadDetail(
     ...(projection.thread.handedOffFrom == null
       ? {}
       : { handedOffFrom: projection.thread.handedOffFrom }),
+    ...(projection.thread.startCommit === undefined
+      ? {}
+      : { startCommit: projection.thread.startCommit }),
     ...(projection.thread.handedOffTo == null
       ? {}
       : { handedOffTo: projection.thread.handedOffTo }),
@@ -3761,6 +3765,14 @@ const make = Effect.gen(function* () {
       effect.pipe(Effect.timeoutOption(Duration.millis(timeoutMs)), Effect.map(Option.flatten)),
   );
 
+  const resolveStartCommit = (cwd: string | undefined) =>
+    cwd === undefined
+      ? Effect.undefined
+      : gitDriver.resolveCommit({ cwd, revision: "HEAD" }).pipe(
+          Effect.map(({ commitSha }) => commitSha),
+          Effect.orElseSucceed(() => undefined),
+        );
+
   const refExists = (cwd: string, revision: string) =>
     gitDriver.resolveCommit({ cwd, revision }).pipe(
       Effect.as(true),
@@ -4763,6 +4775,10 @@ const make = Effect.gen(function* () {
           ...(parent.thread.worktreePath === null ? yield* childRepositories() : {}),
         };
       }
+      const startCommit =
+        !isRetryOfAcceptedDelegation && workspaceStrategy === undefined
+          ? yield* parentWorkspaceCwd(parent).pipe(Effect.flatMap(resolveStartCommit))
+          : undefined;
       const parentNodeId = parentRun.rootNodeId;
       // The command commits the child's preparing run, which only this call
       // prepares, so a caller that goes away must not stop it in between.
@@ -4788,12 +4804,14 @@ const make = Effect.gen(function* () {
               runtimeMode,
               interactionMode,
               ...(workspaceStrategy === undefined ? {} : { workspaceStrategy }),
+              ...(startCommit === undefined ? {} : { startCommit }),
               // Async delegations wake the parent on every child terminal; wait
               // delegations deliver through the blocking tool call until `awaitTask`
               // gives up the wait (timeout, cancelled call) and upgrades the wake.
               completionWake: input.mode === "wait" ? "settled_only" : "always",
             })
             .pipe(
+              (dispatch) => startThread("delegate-task", dispatch),
               Effect.mapError((error) =>
                 error._tag === "ThreadManagementProviderInstanceDisabledError" ||
                 error._tag === "LaunchFenceHeldError"
@@ -5179,6 +5197,7 @@ const make = Effect.gen(function* () {
           )
         )
           return yield* refuseLaunchWithoutLimit();
+        const sharedStartCommit = yield* Effect.cached(resolveStartCommit(cwd));
         const created = yield* Effect.forEach(
           input.threads,
           (request, index) =>
@@ -5245,33 +5264,37 @@ const make = Effect.gen(function* () {
                   Effect.mapError((error) => failure("orchestration_error", error.detail)),
                 );
               }
+              const startCommit = launch.isRetry ? undefined : yield* sharedStartCommit;
               const created = yield* SpawnGroup.besideLinkedLaunches(
                 threadManagement,
                 scope.thread.threadId,
-                threadManagement.dispatch({
-                  type: "thread.create",
-                  ...account,
-                  createdBy: "agent",
-                  creationSource: "mcp",
-                  commandId,
-                  threadId,
-                  projectId: parent.thread.projectId,
-                  title,
-                  ...(request.title?.trim() ? { titleRenamed: true } : {}),
-                  modelSelection: target.modelSelection,
-                  runtimeMode,
-                  interactionMode,
-                  branch: parent.thread.branch,
-                  worktreePath: parent.thread.worktreePath,
-                  ...(parent.thread.toolOverrides === undefined
-                    ? {}
-                    : { toolOverrides: parent.thread.toolOverrides }),
-                  ...(parent.thread.linkOrigin === undefined
-                    ? {}
-                    : { linkOrigin: parent.thread.linkOrigin }),
-                  launchedFrom: { threadId: scope.thread.threadId },
-                  ...(initialMessage === undefined ? {} : { initialMessage }),
-                }),
+                threadManagement
+                  .dispatch({
+                    type: "thread.create",
+                    ...account,
+                    createdBy: "agent",
+                    creationSource: "mcp",
+                    commandId,
+                    threadId,
+                    projectId: parent.thread.projectId,
+                    title,
+                    ...(request.title?.trim() ? { titleRenamed: true } : {}),
+                    modelSelection: target.modelSelection,
+                    runtimeMode,
+                    interactionMode,
+                    branch: parent.thread.branch,
+                    worktreePath: parent.thread.worktreePath,
+                    ...(startCommit === undefined ? {} : { startCommit }),
+                    ...(parent.thread.toolOverrides === undefined
+                      ? {}
+                      : { toolOverrides: parent.thread.toolOverrides }),
+                    ...(parent.thread.linkOrigin === undefined
+                      ? {}
+                      : { linkOrigin: parent.thread.linkOrigin }),
+                    launchedFrom: { threadId: scope.thread.threadId },
+                    ...(initialMessage === undefined ? {} : { initialMessage }),
+                  })
+                  .pipe((dispatch) => startThread("create-threads", dispatch)),
                 (result) =>
                   result.storedEvents
                     .map(({ event }) => event)

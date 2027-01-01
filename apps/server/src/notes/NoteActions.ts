@@ -644,6 +644,7 @@ const make = Effect.gen(function* () {
         causesOfStart(note, input.earlier ?? null, input.createdBy),
       ).pipe(Effect.provideService(SqlClient.SqlClient, sql));
       yield* ThreadMessageIntake.launchThread({
+        origin: "note",
         commandId,
         threadId,
         projectId,

@@ -117,7 +117,10 @@ it.effect("a caller below the broadest mode reads runs but does not start or cha
       expect(result).toMatchObject({ code: "capability_denied" });
     }
     expect(reached).toEqual([]);
-    expect(results.slice(changes.length)).toEqual([{ runs: [] }, { questions: [] }]);
+    expect(results.slice(changes.length)).toEqual([
+      { runs: [], leftOut: 0, more: false },
+      { questions: [] },
+    ]);
   }),
 );
 
@@ -253,19 +256,75 @@ it.effect(
     }),
 );
 
-it.effect("a paged list asks for one run more than its limit to say whether more follow", () =>
+it.effect("a status filter lists only that status in store order and passes through before", () =>
   Effect.gen(function* () {
-    const asked: Array<unknown> = [];
-    const runs = ["r1", "r2", "r3"].map(makeRun);
-    const workflows = {
-      list: (filter?: { readonly limit?: number }) =>
-        Effect.sync(() => (asked.push(filter), runs.slice(0, filter?.limit))),
+    const runs = ["r1", "r2", "r3"].map((id) => ({ ...makeRun(id), status: "skipped" as const }));
+    const workflows: Partial<Workflows.Workflows["Service"]> = {
+      list: (filter) =>
+        Effect.sync(() => {
+          expect(filter).toEqual({
+            status: "skipped",
+            tag: "review",
+            subject: "thread-1",
+            before: "r0",
+            limit: 501,
+          });
+          return runs;
+        }),
+      get: () => Effect.die("The status-filtered list validates its own cursor"),
     };
-    const listed = (input: WorkflowCallInput) =>
-      call({ action: "list", ...input }).pipe(Effect.provide(handlersWith(workflows)));
-    expect(yield* listed({ limit: 2 })).toEqual({ runs: runs.slice(0, 2), more: true });
-    expect(yield* listed({ limit: 3, before: "r0" })).toEqual({ runs, more: false });
-    expect(yield* listed({})).toEqual({ runs });
-    expect(asked).toEqual([{ limit: 3 }, { limit: 4, before: "r0" }, {}]);
+    const listed = yield* call({
+      action: "list",
+      status: "skipped",
+      tag: "review",
+      subject: "thread-1",
+      before: "r0",
+      limit: 2,
+    }).pipe(Effect.provide(handlersWith(workflows)));
+    expect(listed).toEqual({ runs: runs.slice(0, 2), leftOut: 1, more: true });
+  }),
+);
+
+it.effect("an unknown before fails with the run lookup error", () =>
+  Effect.gen(function* () {
+    const result = yield* call({ action: "list", before: "unknown" }).pipe(
+      Effect.provide(
+        handlersWith({
+          get: (id) => {
+            expect(id).toBe("unknown");
+            return Effect.fail(new Workflows.WorkflowRunNotFoundError({ runId: id }));
+          },
+          list: () => Effect.die("An unknown cursor cannot list any runs"),
+        }),
+      ),
+    );
+    expect(result).toMatchObject({
+      code: "invalid_request",
+      message: "Workflow run unknown was not found.",
+    });
+  }),
+);
+
+it.effect("a status-filtered list returns the service's cursor error", () =>
+  Effect.gen(function* () {
+    const result = yield* call({ action: "list", status: "paused", before: "unknown" }).pipe(
+      Effect.provide(
+        handlersWith({
+          get: () => Effect.die("The status-filtered list validates its own cursor"),
+          list: (filter) => {
+            expect(filter).toEqual({ status: "paused", before: "unknown", limit: 501 });
+            return Effect.fail(
+              new Workflows.WorkflowInputError({
+                problem: "No run unknown to list after.",
+              }),
+            );
+          },
+        }),
+      ),
+    );
+    expect(result).toMatchObject({
+      code: "invalid_request",
+      message: "No run unknown to list after.",
+    });
   }),
 );

@@ -681,7 +681,9 @@ describe("note tools", () => {
 
         const page = yield* harness.call("list_notes", { limit: 1 });
         expect(page.issues).toHaveLength(1);
+        expect(page).toMatchObject({ leftOut: 1, more: true });
         const rest = yield* harness.call("list_notes", { limit: 1, cursors: page.nextCursors });
+        expect(rest).toMatchObject({ leftOut: 0, more: false });
         expect([...page.issues, ...rest.issues].map((note) => note.key).toSorted()).toEqual(
           [first.key, second.key].toSorted(),
         );
@@ -1110,6 +1112,8 @@ describe("note tools", () => {
           nextCursors: {},
           errors: [],
           notSearched: [],
+          leftOut: 0,
+          more: false,
         });
         const refusals = [
           yield* harness
@@ -1419,13 +1423,30 @@ describe("note tools", () => {
     ])("lists only this machine's notes when $when", ({ scope, params, peers }) =>
       scoped(
         Effect.gen(function* () {
-          const harness = yield* makeHarness(undefined, undefined, "full-access", { peers });
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const folder = yield* fs.makeTempDirectoryScoped({ prefix: "t3-notes-" });
+          const harness = yield* makeHarness(folder, undefined, "full-access", { peers });
           const { key } = yield* harness.call("create_note", { said: "here" });
+          const title = "x".repeat(20_000);
+          yield* fs.writeFileString(
+            path.join(folder, `${key}.md`),
+            `---\ntitle: ${title}\n---\nhere\n`,
+          );
 
           const listed = yield* harness.call("list_notes", params, ["issues"], scope);
 
           expect(placed(listed.issues)).toEqual([[key, scope.environmentId, "this machine"]]);
-          expect(listed).toMatchObject({ nextCursors: {}, errors: [], notSearched: [] });
+          expect(listed).toMatchObject({
+            nextCursors: {},
+            errors: [],
+            notSearched: [],
+            leftOut: 0,
+            more: false,
+          });
+          expect(listed.issues[0]?.title).toBe(
+            scope.client?.linked === true ? title : `${"x".repeat(199)}…`,
+          );
         }),
       ),
     );
@@ -1451,6 +1472,8 @@ describe("note tools", () => {
           yield* harness.call("create_note", { said: "two" });
 
           const first = yield* harness.call("list_notes", { limit: 1 });
+          expect(first).not.toHaveProperty("leftOut");
+          expect(first.more).toBe(true);
           expect(first.nextCursors).toEqual({
             "notes notes": expect.any(String),
             [laptopCursor]: "1",
@@ -1517,6 +1540,7 @@ describe("note tools", () => {
             nextCursors: cursors,
             errors: [],
             notSearched: [{ environmentId: LAPTOP, machine, reason }],
+            more: true,
           });
           expect(calls).toHaveLength(called);
         }),
