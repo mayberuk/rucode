@@ -34,6 +34,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 import * as TxRef from "effect/TxRef";
 
 import * as ServerConfig from "../config.ts";
@@ -504,7 +505,7 @@ const make = Effect.gen(function* () {
       DEFAULT_MODEL_BY_PROVIDER[CODEX_DRIVER] ??
       DEFAULT_MODEL;
     const created = makeSubagentChildThread({
-      parentThread: parent,
+      parentThread: Struct.omit(parent, ["startCommit"]),
       childThreadId,
       parentNodeId: search.parentNodeId ?? rootNodeId,
       activeProviderThreadId: null,
