@@ -202,14 +202,15 @@ describe("link labels", () => {
   });
 
   it("labels a pasted link with parentheses in its address", () => {
-    const url = "https://github.com/acme/docs/pull/12/files?path=cart(old)&w=1";
-    const labelled = labelPastedLinks(url, gitlab);
-    expect(splitPromptIntoComposerSegments(labelled)).toEqual([
-      expect.objectContaining({
-        type: "link-label",
-        label: expect.objectContaining({ text: "docs#12", url: url.replace("(old)", "%28old%29") }),
-      }),
-    ]);
+    const pull = "https://github.com/acme/docs/pull/12";
+    for (const query of ["?path=cart(old)&w=1", "?path=cart(old)"]) {
+      const encoded = query.replace("(old)", "%28old%29");
+      const labelled = `(see [docs#12](${pull}${encoded})).`;
+      expect(labelPastedLinks(`(see ${pull}${query}).`, gitlab)).toBe(labelled);
+      expect(splitPromptIntoComposerSegments(labelled)).toContainEqual(
+        expect.objectContaining({ type: "link-label" }),
+      );
+    }
   });
 
   it("reads a typed merge request number only where the repository is on GitLab", () => {

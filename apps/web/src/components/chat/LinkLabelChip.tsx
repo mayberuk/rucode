@@ -20,6 +20,7 @@ import { usePullRequestPreviewTarget } from "~/lib/openPullRequestLink";
 import { pullRequestEnvironment } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
 
+import { openContextMenuFromKeyboard } from "../../contextMenuSource";
 import { ContextChip, ContextChipLabel, type ContextChipKind } from "../ContextChip";
 import { PULL_REQUEST_CHIP_KINDS } from "../contextChipParts";
 import { PullRequestContextDetails } from "../PullRequestContextDetails";
@@ -36,6 +37,7 @@ interface LinkLabelChipProps {
   readonly copyMarkdown?: string | undefined;
   /** Prevents the link's own navigation when it opens the address in the app. */
   readonly onOpen?: ((event: MouseEvent<HTMLElement>, url: string) => void) | undefined;
+  readonly onContextMenu?: ((event: MouseEvent<HTMLElement>, url: string) => void) | undefined;
 }
 
 type LabelOfKind<Kind extends ComposerLinkLabel["kind"]> = LinkLabelChipProps & {
@@ -102,13 +104,14 @@ function LinkChip({
   label,
   copyMarkdown,
   onOpen,
+  onContextMenu,
   kind,
   Icon,
   text,
   name,
   tooltip,
   hoverTarget = null,
-}: Pick<LinkLabelChipProps, "label" | "copyMarkdown" | "onOpen"> & {
+}: Pick<LinkLabelChipProps, "label" | "copyMarkdown" | "onOpen" | "onContextMenu"> & {
   readonly kind: ContextChipKind;
   readonly Icon: PullRequestChipIcon;
   readonly text: string;
@@ -126,6 +129,8 @@ function LinkChip({
       data-markdown-copy={copyMarkdown}
       onClick={open}
       onAuxClick={open}
+      onContextMenu={onContextMenu && ((event) => onContextMenu(event, label.url))}
+      onKeyDown={onContextMenu && openContextMenuFromKeyboard}
     >
       <Icon aria-hidden="true" />
       <ContextChipLabel>{text}</ContextChipLabel>

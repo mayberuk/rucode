@@ -146,6 +146,13 @@ function linkLabelSource(
   return slack?.resource === "archives" ? formatComposerLinkLabel(`#${slack.id}`, href) : null;
 }
 
+/** Closing parentheses stay when the address opened them, as in `?path=cart(old)`. */
+function withoutTrailingPunctuation(address: string): string {
+  let url = address.replace(TRAILING_PUNCTUATION, "");
+  while (address[url.length] === ")" && url.split("(").length > url.split(")").length) url += ")";
+  return url;
+}
+
 /** Only links become labels in pasted prose; `text` is the paste alone, never the whole draft. */
 export function labelPastedLinks(
   text: string,
@@ -154,7 +161,7 @@ export function labelPastedLinks(
   if (!text.includes("://")) return text;
   const links = Array.from(text.matchAll(BARE_LINK)).flatMap((match) => {
     if (text.slice(0, match.index).endsWith("](")) return [];
-    const url = match[0].replace(TRAILING_PUNCTUATION, "");
+    const url = withoutTrailingPunctuation(match[0]);
     const source = linkLabelSource(url, identity);
     return source === null ? [] : [{ source, start: match.index, end: match.index + url.length }];
   });

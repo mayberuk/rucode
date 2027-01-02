@@ -1759,6 +1759,64 @@ const CHAT_MARKDOWN_COMPONENTS = {
         <span>{label}</span>
       );
     }
+    const canOpenInPreview =
+      canOperatePreview && Boolean(threadRef && isPreviewAvailableFor(threadRef.environmentId));
+    const showLinkMenu = (event: ReactMouseEvent<HTMLElement>, href: string) => {
+      event.preventDefault();
+      event.stopPropagation();
+      const api = readLocalApi();
+      if (!api) return;
+      const source = contextMenuSourceOf(event);
+      const threadLinkAction = !canOperateHost
+        ? undefined
+        : linkedThreadPullRequestFor(href) !== null
+          ? "unlink-from-thread"
+          : resolveThreadPullRequest(href) === null
+            ? undefined
+            : "link-to-thread";
+      void showExternalLinkContextMenu({
+        href,
+        canOpenInPreview,
+        threadLinkAction,
+        position: { x: event.clientX, y: event.clientY },
+        showContextMenu: (items, position) => api.contextMenu.show(items, position, source),
+        openInPreview: async (target) => {
+          const result = await openExternalLinkInPreview(target);
+          if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+            reportMarkdownActionFailure(
+              { operation: "open-link-in-preview", target },
+              result.cause,
+            );
+          }
+        },
+        openExternal: (target) => openExternalLink(target),
+        copyLink: (target) =>
+          writeTextToClipboard(target, {
+            target: "link",
+            unavailableMessage: msg("Clipboard API is unavailable while copying link."),
+            failureMessage: msg("Failed to copy link to the clipboard."),
+          }),
+        updateThreadLink: updateThreadPullRequestLink,
+        reportFailure: (operation, cause) => {
+          reportMarkdownActionFailure({ operation, target: href }, cause);
+          if (
+            operation === "link-pull-request-to-thread" ||
+            operation === "unlink-pull-request-from-thread"
+          ) {
+            toastManager.add(
+              stackedThreadToast({
+                type: "error",
+                title:
+                  operation === "link-pull-request-to-thread"
+                    ? gt`Unable to link pull request`
+                    : gt`Unable to unlink pull request`,
+                description: thrownErrorMessage(cause, m) ?? gt`The request failed.`,
+              }),
+            );
+          }
+        },
+      });
+    };
     const linkLabel =
       labelsLinks && href ? parseComposerLinkLabel(hastPlainTextDeep(node), href) : null;
     if (linkLabel !== null) {
@@ -1772,6 +1830,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
             if (!openChangeRequestLink(event, url, undefined, environmentId ?? undefined))
               openIssueLink(event, url, environmentId ?? undefined, issueTrackers);
           }}
+          onContextMenu={showLinkMenu}
         />
       );
     }
@@ -1864,8 +1923,6 @@ const CHAT_MARKDOWN_COMPONENTS = {
                   if (target !== null) preloadPullRequestDetailPanel();
                 }
               : undefined;
-      const canOpenInPreview =
-        canOperatePreview && Boolean(threadRef && isPreviewAvailableFor(threadRef.environmentId));
       const linkChildren = <MarkdownLinkContext value>{children}</MarkdownLinkContext>;
       const link = (
         <a
@@ -1977,61 +2034,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
             if (href && faviconHost) openContextMenuFromKeyboard(event);
           }}
           onContextMenu={(event) => {
-            if (!href || !faviconHost) return;
-            event.preventDefault();
-            event.stopPropagation();
-            const api = readLocalApi();
-            if (!api) return;
-            const source = contextMenuSourceOf(event);
-            const threadLinkAction = !canOperateHost
-              ? undefined
-              : linkedThreadPullRequestFor(href) !== null
-                ? "unlink-from-thread"
-                : resolveThreadPullRequest(href) === null
-                  ? undefined
-                  : "link-to-thread";
-            void showExternalLinkContextMenu({
-              href,
-              canOpenInPreview,
-              threadLinkAction,
-              position: { x: event.clientX, y: event.clientY },
-              showContextMenu: (items, position) => api.contextMenu.show(items, position, source),
-              openInPreview: async (target) => {
-                const result = await openExternalLinkInPreview(target);
-                if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-                  reportMarkdownActionFailure(
-                    { operation: "open-link-in-preview", target },
-                    result.cause,
-                  );
-                }
-              },
-              openExternal: (target) => openExternalLink(target),
-              copyLink: (target) =>
-                writeTextToClipboard(target, {
-                  target: "link",
-                  unavailableMessage: msg("Clipboard API is unavailable while copying link."),
-                  failureMessage: msg("Failed to copy link to the clipboard."),
-                }),
-              updateThreadLink: updateThreadPullRequestLink,
-              reportFailure: (operation, cause) => {
-                reportMarkdownActionFailure({ operation, target: href }, cause);
-                if (
-                  operation === "link-pull-request-to-thread" ||
-                  operation === "unlink-pull-request-from-thread"
-                ) {
-                  toastManager.add(
-                    stackedThreadToast({
-                      type: "error",
-                      title:
-                        operation === "link-pull-request-to-thread"
-                          ? gt`Unable to link pull request`
-                          : gt`Unable to unlink pull request`,
-                      description: thrownErrorMessage(cause, m) ?? gt`The request failed.`,
-                    }),
-                  );
-                }
-              },
-            });
+            if (href && faviconHost) showLinkMenu(event, href);
           }}
         >
           {faviconHost && hasText && !isPullRequestAutolink ? (
