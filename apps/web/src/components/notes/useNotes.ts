@@ -63,6 +63,7 @@ export interface NoteRef {
 export interface ListedNote {
   readonly environmentId: EnvironmentId;
   readonly row: NoteRow;
+  readonly snippet?: string | null;
 }
 
 export const noteId = ({ environmentId, key }: NoteRef) => `${environmentId}:${key}`;
@@ -87,6 +88,7 @@ interface EnvironmentNotes {
   readonly counts: NotesListResult["counts"];
   /** Undefined from a server too old to filter, whose pages then come the old way. */
   readonly repositories: NotesListResult["repositories"];
+  readonly order?: NotesListResult["order"];
   readonly pickedUp: ReadonlyArray<{ readonly key: string; readonly title: string }>;
   /** When the oldest of its pages was read; 0 before the first answer. */
   readonly readAt: number;
@@ -107,15 +109,16 @@ interface NotesTarget {
   readonly today: string;
   readonly by: NoteAuthorFilter;
   readonly repository?: string | undefined;
+  readonly metadataOnly?: true | undefined;
   readonly environments: ReadonlyArray<{
     readonly environmentId: EnvironmentId;
-    readonly pages: number;
+    readonly pages: number | null;
   }>;
 }
 
 const pageAtom = (
   environmentId: EnvironmentId,
-  { tab, today, by, repository }: Omit<NotesTarget, "environments">,
+  { tab, today, by, repository, metadataOnly }: Omit<NotesTarget, "environments">,
   cursor: string | null,
 ) =>
   noteEnvironment.list({
@@ -124,6 +127,8 @@ const pageAtom = (
       tab,
       today,
       by,
+      order: "date",
+      ...(metadataOnly ? { metadataOnly } : {}),
       ...(repository === undefined ? {} : { repository }),
       ...(cursor === null ? {} : { cursor }),
     },
@@ -138,13 +143,14 @@ const listingAtom = Atom.family((target: string) =>
       let pickedUp: EnvironmentNotes["pickedUp"] = [];
       let counts: NotesListResult["counts"];
       let repositories: NotesListResult["repositories"];
+      let order: NotesListResult["order"];
       let readAt = 0;
       let pages = 0;
       let failure: EnvironmentNotes["failure"] = null;
       let isReading = false;
       let isAwaiting = false;
       let cursor: string | null = null;
-      while (pages < wanted && (pages === 0 || cursor !== null)) {
+      while ((wanted === null || pages < wanted) && (pages === 0 || cursor !== null)) {
         const result: AsyncResult.AsyncResult<NotesListResult, unknown> = get(
           pageAtom(environmentId, input, cursor),
         );
@@ -163,6 +169,7 @@ const listingAtom = Atom.family((target: string) =>
           pickedUp = success.value.pickedUp;
           counts = success.value.counts;
           repositories = success.value.repositories;
+          order = success.value.order;
         }
         readAt = pages === 0 ? success.timestamp : Math.min(readAt, success.timestamp);
         cursor = success.value.nextCursor;
@@ -179,6 +186,7 @@ const listingAtom = Atom.family((target: string) =>
         rows: [...rows.values()],
         counts,
         repositories,
+        order,
         pickedUp,
         readAt,
         pages,
@@ -189,11 +197,43 @@ const listingAtom = Atom.family((target: string) =>
   }).pipe(Atom.withLabel("notes:listing")),
 );
 
+const tabCountsAtom = Atom.family((key: string) =>
+  Atom.make((get) => {
+    const counts: Partial<Record<NoteTab, NotesListResult["counts"]>> = {};
+    for (const { environmentId, ...input } of JSON.parse(key) as ReadonlyArray<
+      Omit<NotesTarget, "environments"> & { environmentId: EnvironmentId }
+    >) {
+      const value = AsyncResult.getOrElse(
+        get(pageAtom(environmentId, { ...input, metadataOnly: true }, null)),
+        () => null,
+      );
+      const next = value?.counts;
+      if (
+        next === undefined ||
+        (input.repository !== undefined && value?.repositories === undefined)
+      ) {
+        counts[input.tab] = undefined;
+      } else if (!(input.tab in counts)) {
+        counts[input.tab] = next;
+      } else {
+        const total = counts[input.tab];
+        if (total !== undefined) {
+          counts[input.tab] = {
+            yours: total.yours + next.yours,
+            agents: total.agents + next.agents,
+          };
+        }
+      }
+    }
+    return counts;
+  }).pipe(Atom.withLabel("notes:tab-counts")),
+);
+
 function refreshListing(registry: AtomRegistry.AtomRegistry, target: string) {
   const { environments, ...input } = JSON.parse(target) as NotesTarget;
   for (const { environmentId, pages } of environments) {
     let cursor: string | null = null;
-    for (let page = 0; page < pages; page += 1) {
+    for (let page = 0; pages === null || page < pages; page += 1) {
       const atom = pageAtom(environmentId, input, cursor);
       const next: string | null =
         AsyncResult.getOrElse(registry.get(atom), () => null)?.nextCursor ?? null;
@@ -210,15 +250,19 @@ function refreshListing(registry: AtomRegistry.AtomRegistry, target: string) {
  */
 export function mergeNotes(
   environments: ReadonlyArray<
-    Pick<EnvironmentNotes, "environmentId" | "rows" | "hasMore" | "repositories">
+    Pick<EnvironmentNotes, "environmentId" | "rows" | "hasMore" | "repositories" | "order">
   >,
   tab: NoteTab,
   today: string,
+  order?: "date",
 ): ReadonlyArray<ListedNote> {
-  const compare = compareNotesIgnoringAuthor(tab, today);
-  const ends = environments.flatMap(({ rows, hasMore, repositories }) => {
-    // An older server pages the user's notes first, so its last row bounds nothing.
-    const last = hasMore && repositories !== undefined ? rows.toSorted(compare).at(-1) : undefined;
+  const compare = compareNotesIgnoringAuthor(tab, today, order);
+  const ends = environments.flatMap(({ rows, hasMore, repositories, order: received }) => {
+    // A server using another order cannot tell us which rows belong before the next page.
+    const last =
+      hasMore && repositories !== undefined && received === order
+        ? rows.toSorted(compare).at(-1)
+        : undefined;
     return last === undefined ? [] : [last];
   });
   return environments
@@ -260,7 +304,7 @@ interface AddedNote extends ListedNote {
   readonly at: number;
 }
 
-const addedRow = (note: Note): NoteRow => ({
+export const listedNoteRow = (note: Note): NoteRow => ({
   key: note.key,
   title: note.title,
   status: note.status,
@@ -273,6 +317,7 @@ const addedRow = (note: Note): NoteRow => ({
   blocks: note.blocks,
   built: note.built,
   checking: note.repeatOf?.state === "checking",
+  picked: note.picked,
   brokeAgain: note.brokeAgain !== null,
   heldTwice: note.repeatOf?.state === "held-twice",
   created: note.created,
@@ -280,7 +325,12 @@ const addedRow = (note: Note): NoteRow => ({
 });
 
 /** The notes of one tab, from every environment that answers. */
-export function useNotes(tab: NoteTab, today: string, { by, repository }: NoteFilter) {
+export function useNotes(
+  tab: NoteTab,
+  today: string,
+  { by, repository }: NoteFilter,
+  grouped = false,
+) {
   const gt = useGT();
   const m = useMessages();
   const registry = useContext(RegistryContext);
@@ -299,7 +349,7 @@ export function useNotes(tab: NoteTab, today: string, { by, repository }: NoteFi
     repository,
     environments: environments.capable.map((environmentId) => ({
       environmentId,
-      pages: pages.get(environmentId) ?? 1,
+      pages: grouped ? null : (pages.get(environmentId) ?? 1),
     })),
   } satisfies NotesTarget);
   const listing = useAtomValue(listingAtom(target));
@@ -316,7 +366,29 @@ export function useNotes(tab: NoteTab, today: string, { by, repository }: NoteFi
       listing.some((entry) => entry.environmentId === environmentId && entry.rows.length > 0),
   );
   const isReading = answering.some((entry) => entry.isReading);
-  const refresh = () => refreshListing(registry, target);
+  const inactive = (["open", "someday", "closed"] as const).filter((name) => name !== tab);
+  const countTargets = inactive.flatMap((name) =>
+    listing.flatMap(({ environmentId, order }) =>
+      order === "date"
+        ? [
+            {
+              tab: name,
+              environmentId,
+              today,
+              by: name === "open" ? ("yours" as const) : ("all" as const),
+              repository,
+            },
+          ]
+        : [],
+    ),
+  );
+  const inactiveCounts = useAtomValue(tabCountsAtom(JSON.stringify(countTargets)));
+  const refresh = () => {
+    refreshListing(registry, target);
+    for (const { environmentId, ...input } of countTargets) {
+      registry.refresh(pageAtom(environmentId, { ...input, metadataOnly: true }, null));
+    }
+  };
   useLiveRefresh(() => (isReading ? false : refresh()), { key: "notes" });
 
   const shown = (row: NoteRow) =>
@@ -390,13 +462,16 @@ export function useNotes(tab: NoteTab, today: string, { by, repository }: NoteFi
   return {
     environments,
     listKey,
-    rows: mergeNotes(entries, tab, today),
+    rows: mergeNotes(entries, tab, today, "date"),
     loaded: listing.reduce((total, entry) => total + entry.pages, 0),
     repositories: answered ? repositories : lastRepositories,
     offline: offline.map((env) => env.label),
     failedMachine: environments.all.find((env) => env.environmentId === failed?.environmentId)
       ?.label,
-    counts: answered ? counted : lastCounts.key === countsKey ? lastCounts.counts : undefined,
+    counts: {
+      ...inactiveCounts,
+      [tab]: answered ? counted : lastCounts.key === countsKey ? lastCounts.counts : undefined,
+    } as Partial<Record<NoteTab, NotesListResult["counts"]>>,
     pickedUpIn: (environmentId: EnvironmentId) =>
       listing.find((entry) => entry.environmentId === environmentId)?.pickedUp ?? [],
     error:
@@ -417,7 +492,13 @@ export function useNotes(tab: NoteTab, today: string, { by, repository }: NoteFi
         ),
       }),
     showAdded: (environmentId: EnvironmentId, note: Note) =>
-      setAdded((current) => [...current, { environmentId, row: addedRow(note), at: Date.now() }]),
+      setAdded((current) => [
+        ...current.filter((entry) => {
+          const listed = listing.find(({ environmentId }) => environmentId === entry.environmentId);
+          return listed === undefined || entry.at > listed.readAt;
+        }),
+        { environmentId, row: listedNoteRow(note), at: Date.now() },
+      ]),
     refresh,
   };
 }

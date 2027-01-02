@@ -22,7 +22,7 @@ export function SelectedCount({ count }: { count: number }) {
 }
 
 export function NoteSelectionBar(props: {
-  tab: NoteTab;
+  tab: NoteTab | null;
   notes: ReadonlyArray<ListedNote>;
   connected: ReadonlyArray<EnvironmentId>;
   pending: boolean;
@@ -32,7 +32,7 @@ export function NoteSelectionBar(props: {
   const { tab, notes } = props;
   const count = notes.length;
   const small = useMediaQuery("max-sm");
-  // A size down on a phone, so four buttons still share one row.
+
   const size = small ? "xs" : "sm";
   const { permissions, run } = useBulkNotes(notes);
   const projects = useProjects();
@@ -100,16 +100,9 @@ export function NoteSelectionBar(props: {
   const change = (action: BulkAction) => {
     if (!disabled) props.onChange(run(action));
   };
-  const status =
-    tab === "closed"
-      ? small
-        ? gt`Reopen ${{ count }}`
-        : gt`${plural({ count }, { one: part`Reopen ${{ count }} note`, other: part`Reopen ${{ count }} notes` })}`
-      : small
-        ? gt`Close ${{ count }}`
-        : gt`${plural({ count }, { one: part`Close ${{ count }} note`, other: part`Close ${{ count }} notes` })}`;
+  const status = tab === "closed" ? gt`Reopen ${{ count }}` : gt`Close ${{ count }}`;
   return (
-    <div className="flex min-h-13 flex-wrap items-center justify-end gap-2 rounded-2xl border border-input bg-card p-1.5 ps-4 text-sm sm:min-h-12">
+    <div className="flex min-h-13 items-center justify-end gap-1 rounded-2xl border border-input bg-card p-1.5 text-sm max-sm:overflow-x-auto sm:min-h-12 sm:gap-2 sm:ps-4">
       {!small && (
         <div className="me-auto">
           <SelectedCount count={count} />
@@ -122,38 +115,34 @@ export function NoteSelectionBar(props: {
       </span>
       <Button
         ref={copyButton}
-        size={small ? "icon-xs" : "sm"}
+        size={size}
         variant="secondary"
-        aria-label={small ? (isCopied ? gt`Copied` : gt`Copy`) : undefined}
+
         aria-keyshortcuts="Control+C Meta+C"
         disabled={disabled}
         onClick={copy}
       >
-        {isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />}
-        {small ? null : isCopied ? gt`Copied` : gt`Copy`}
+        {!small && (isCopied ? <CheckIcon aria-hidden /> : <CopyIcon aria-hidden />)}
+        {isCopied ? gt`Copied` : gt`Copy`}
       </Button>
-      <Button
-        size={size}
-        variant="secondary"
-        disabled={disabled || !permissions.status}
-        onClick={() => change(tab === "closed" ? "reopen" : "close")}
-      >
-        {status}
-      </Button>
-      {tab !== "closed" && (
+      {tab !== null && (
+        <Button
+          size={size}
+          variant="secondary"
+          disabled={disabled || !permissions.status}
+          onClick={() => change(tab === "closed" ? "reopen" : "close")}
+        >
+          {status}
+        </Button>
+      )}
+      {tab !== null && tab !== "closed" && (
         <Button
           size={size}
           variant="secondary"
           disabled={disabled || !permissions.move}
           onClick={() => change(tab === "someday" ? "open" : "someday")}
         >
-          {tab === "someday"
-            ? small
-              ? gt`To Open`
-              : gt`Move to Open`
-            : small
-              ? gt`To Someday`
-              : gt`Move to Someday`}
+          {tab === "someday" ? gt`To Open` : gt`To Someday`}
         </Button>
       )}
       <Button
