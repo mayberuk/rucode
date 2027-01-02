@@ -240,6 +240,10 @@ export class CoordinatorRegistry extends Context.Service<
       threadId: ThreadId,
       report: ReportStatusParameters,
     ) => Effect.Effect<Pick<ReportStatusResult, "stageIgnored">, CoordinatorError>;
+    readonly setSpendCeiling: (
+      threadId: ThreadId,
+      usd: number,
+    ) => Effect.Effect<void, CoordinatorError>;
     /** The coordinator's own stage; refused with `stage_owned_by_source` while another is fresh. */
     readonly setStage: (
       threadId: ThreadId,
@@ -804,6 +808,24 @@ const make = Effect.gen(function* () {
       Effect.map((rows) => new Map(rows.map((row) => [row.factKey, row]))),
       Effect.mapError(storeFailed),
     );
+
+  /** A raise keeps the limit's start; a ceiling set before starts were kept has none to keep. */
+  const putCeiling = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    usd: number,
+    now: IsoDateTime,
+  ) {
+    const held = decodeFact("spendCeiling", (yield* factsOf(threadId)).get("spendCeiling"))?.value;
+    const since = held == null ? now : held.since;
+    yield* putFact(
+      threadId,
+      "spendCeiling",
+      { usd, source: "status-tool", ...(since === undefined ? {} : { since }) },
+      "status-tool",
+      null,
+      now,
+    );
+  });
 
   const runsFor = (link: StoredLink | undefined, runs: ReadonlyArray<StoredRun>) => {
     const workdir = link?.workdir ?? null;
@@ -1982,7 +2004,8 @@ const make = Effect.gen(function* () {
       }
       budget = {
         highMinutes: plan?.highMinutes ?? null,
-        highUsd: plan?.highUsd ?? null,
+        // A ceiling reported during the job replaces the limit it was planned with.
+        highUsd: plan?.highUsd == null ? null : (ceiling?.usd ?? plan.highUsd),
         activeMinutes,
         spentUsd: spend.value?.usd ?? 0,
         finishedShare: finishedShare(parts, planned?.ids),
@@ -2317,6 +2340,10 @@ const make = Effect.gen(function* () {
     ),
     coordinatorThreadId: Effect.sync(() => coordinatorThreadId),
     coordinatorSince: Effect.sync(() => coordinatorSince),
+    setSpendCeiling: Effect.fn("CoordinatorRegistry.setSpendCeiling")(function* (threadId, usd) {
+      const now = yield* DateTime.now;
+      yield* putCeiling(threadId, usd, IsoDateTime.make(DateTime.formatIso(now)));
+    }, writeLock.withPermit),
     reportStatus: Effect.fn("CoordinatorRegistry.reportStatus")(function* (threadId, report) {
       const live = yield* liveChecksPassing(threadId, report.stage);
       return yield* writeLock.withPermit(
@@ -2367,24 +2394,7 @@ const make = Effect.gen(function* () {
             );
           }
           if (report.spendCeilingUsd !== undefined) {
-            const held = decodeFact(
-              "spendCeiling",
-              (yield* factsOf(threadId)).get("spendCeiling"),
-            )?.value;
-            // A raise keeps the start; a ceiling set before starts were kept has none to keep.
-            const since = held == null ? now : held.since;
-            yield* putFact(
-              threadId,
-              "spendCeiling",
-              {
-                usd: report.spendCeilingUsd,
-                source: "status-tool",
-                ...(since === undefined ? {} : { since }),
-              },
-              "status-tool",
-              null,
-              now,
-            );
+            yield* putCeiling(threadId, report.spendCeilingUsd, now);
           }
 
           let stageIgnored: ReportStatusResult["stageIgnored"] = null;

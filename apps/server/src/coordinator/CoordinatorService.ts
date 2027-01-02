@@ -1690,17 +1690,34 @@ const make = Effect.gen(function* () {
     if (caller.kind === "thread" && caller.threadId !== threadId) {
       return yield* refuse("A thread reports only its own status.");
     }
+    const { spendCeilingFor: limitOf, ...own } = report;
+    // A coordinator has no status to report here, only limits to set.
+    if (
+      own.spendCeilingUsd !== undefined &&
+      caller.kind === "thread" &&
+      caller.threadId === (yield* registry.coordinatorThreadId)
+    ) {
+      const target = limitOf ?? threadId;
+      if (target !== threadId && (yield* overseerOf(target))?.threadId !== threadId) {
+        return yield* refuse("You set limits only on yourself and the threads you oversee.");
+      }
+      yield* mutating(registry.setSpendCeiling(target, own.spendCeilingUsd));
+      return { recorded: true, overseer: null, stageIgnored: null, woke: false };
+    }
+    if (limitOf !== undefined && limitOf !== threadId) {
+      return yield* refuse("Only a coordinator sets another thread's limit.");
+    }
     const remote = yield* remoteOversightOf(threadId);
     // An older server refuses a whole call for one argument it does not know.
-    if (remote !== null && report.report !== undefined) {
+    if (remote !== null && own.report !== undefined) {
       return yield* refuse(
         "`report` does not reach a coordinator on another server, so send the question in needsDetail.",
       );
     }
     const result: ReportStatusResult =
       remote !== null
-        ? yield* forwarding.report(threadId, report, remote)
-        : yield* recordStatus(threadId, report);
+        ? yield* forwarding.report(threadId, own, remote)
+        : yield* recordStatus(threadId, own);
     // `turnContextFor` puts orders in this same case: a thread with a local overseer.
     if (caller.kind !== "thread" || (yield* overseerOf(threadId)) === null) return result;
     return { ...result, ...(yield* leftOutOrders(threadId)) };

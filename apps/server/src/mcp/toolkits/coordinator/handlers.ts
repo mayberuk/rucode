@@ -56,6 +56,13 @@ const reportStatus = Effect.fn("CoordinatorToolkit.reportStatus")(function* ({
     const caller = yield* requireRole("reporter");
     return { caller, service: yield* coordinatorService };
   });
+  if (status.spendCeilingUsd !== undefined && thread !== undefined) {
+    const service = yield* coordinatorService;
+    if (yield* service.isCoordinatorThread(thread.threadId)) {
+      const caller = yield* requireRole("coordinator");
+      return yield* service.reportStatus(caller, caller.threadId, status);
+    }
+  }
   if (readyToTry === undefined || thread === undefined) {
     const { caller, service } = yield* reporter;
     return yield* service.reportStatus(caller, caller.threadId, status);

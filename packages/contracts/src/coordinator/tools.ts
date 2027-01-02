@@ -124,6 +124,8 @@ export const ReportStatusParameters = Schema.Struct({
   nextExpected: Schema.optionalKey(Schema.Struct({ label: Text(120), dueAt: IsoDateTime })),
   nextReportBy: Schema.optionalKey(IsoDateTime),
   spendCeilingUsd: Schema.optionalKey(Schema.Number),
+  /** Whose limit `spendCeilingUsd` sets, for a coordinator. */
+  spendCeilingFor: Schema.optionalKey(ThreadId),
   readyToTry: Schema.optionalKey(Schema.Union([ReadyToTryReport, ReadyToTryWithdrawal])),
 });
 export type ReportStatusParameters = typeof ReportStatusParameters.Type;

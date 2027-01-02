@@ -545,6 +545,7 @@ const doubles = Layer.unwrap(
             ...reached,
             `reportStatus:${threadId}${report.needsDetail === undefined ? "" : `:${report.needsDetail}`}${report.report === undefined ? "" : ":form"}`,
           ]).pipe(Effect.as({ stageIgnored: null })),
+        setSpendCeiling: (threadId, usd) => reach(`ceiling:${threadId}:${usd}`),
       }),
       Layer.mock(DispatchFeedIngest)({
         start: Effect.void,
@@ -1810,6 +1811,41 @@ describe("who may call which tool", () => {
       assert.deepStrictEqual(yield* Ref.get(rig.reached), [
         `reportStatus:${worker}`,
         `setHold:${worker}`,
+      ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("lets the coordinator set its own limit and an overseen thread's", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const service = yield* CoordinatorService;
+      const rig = yield* Rig;
+      const limit = { update: "Raised", needs: "nothing", spendCeilingUsd: 187 } as const;
+
+      yield* service.reportStatus(asCoordinator, coordinator, limit);
+      yield* service.reportStatus(asCoordinator, coordinator, {
+        ...limit,
+        spendCeilingFor: worker,
+      });
+      assert.strictEqual(
+        yield* refusalOf(
+          service.reportStatus(asCoordinator, coordinator, {
+            ...limit,
+            spendCeilingFor: stranger,
+          }),
+        ),
+        "grant_refused",
+      );
+      // A driver raises its own limit and nobody else's.
+      assert.strictEqual(
+        yield* refusalOf(
+          service.reportStatus(helper, worker, { ...limit, spendCeilingFor: coordinator }),
+        ),
+        "grant_refused",
+      );
+      assert.deepStrictEqual(yield* Ref.get(rig.reached), [
+        `ceiling:${coordinator}:187`,
+        `ceiling:${worker}:187`,
       ]);
     }).pipe(Effect.provide(testLayer)),
   );
