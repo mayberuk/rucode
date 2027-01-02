@@ -90,6 +90,8 @@ export function NoteRowItem(props: {
   firstDay: string;
   repository: string | null;
   showRepository: boolean;
+  /** The same for every row, so the columns line up. */
+  readonly wideRepository?: boolean;
   showAuthor: boolean;
   work: NoteWork | undefined;
   query: string;
@@ -273,7 +275,12 @@ export function NoteRowItem(props: {
             </>
           )}
           {props.showRepository && (
-            <span className="contents @lg/notes:block @lg/notes:w-20 @lg/notes:shrink-0">
+            <span
+              className={cn(
+                "contents @lg/notes:block @lg/notes:shrink-0",
+                props.wideRepository ? "@lg/notes:w-36" : "@lg/notes:w-20",
+              )}
+            >
               {repository && (
                 <>
                   <bdi

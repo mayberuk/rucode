@@ -173,6 +173,9 @@ export function NotesList(props: {
       ? repository
       : label;
   };
+  const showsOwner = [...labelsOfRepositories.keys()].some((name) =>
+    repositoryShown(name).includes("/"),
+  );
   const renderRows = (notes: ReadonlyArray<ListedNote>, showRepository: boolean) =>
     notes.map((note) => {
       const id = idOf(note);
@@ -186,6 +189,7 @@ export function NotesList(props: {
           firstDay={firstDay}
           repository={repository === null ? null : repositoryShown(repository)}
           showRepository={showRepository}
+          wideRepository={showsOwner}
           showAuthor={list === "all"}
           work={chat}
           query={props.query.trim()}
