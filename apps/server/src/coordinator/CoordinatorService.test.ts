@@ -1,3 +1,6 @@
+import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import { recordUsage } from "./CoordinatorUsage.testkit.ts";
 import {
   CommandId,
   NodeId,
@@ -2439,6 +2442,7 @@ describe("coordinator profiles", () => {
                 Layer.mock(HostResources)({}),
               ),
             ),
+            Layer.provideMerge(UsageLedgerStore.layer),
             Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
             Layer.provideMerge(ServerSettings.layerTest()),
           ),
@@ -2448,6 +2452,10 @@ describe("coordinator profiles", () => {
         const snapshot = yield* service.snapshot(person);
         assert.strictEqual(snapshot.spentTodayUsd, 9);
         assert.strictEqual(snapshot.spend.value?.calls, 2);
+        assert.strictEqual(
+          snapshot.spend.value?.chats?.reduce((sum, chat) => sum + chat.usd, 0),
+          9,
+        );
         assert.strictEqual(snapshot.runState, "on");
         yield* service.setSettings(person, { dailyBudgetUsd: 9 });
         assert.strictEqual((yield* service.profile)?.limitStops, true);
@@ -2458,6 +2466,57 @@ describe("coordinator profiles", () => {
         assert.strictEqual((yield* service.snapshot(person)).runState, "off");
         yield* control.set(true);
         assert.strictEqual((yield* service.snapshot(person)).runState, "on");
+
+        // The ledger holds $7 of the driver, whose turns price $6, and $4 of its helper's helper.
+        const sql = yield* SqlClient.SqlClient;
+        const helper = (parent: ThreadId, child: string) => sql`
+          INSERT INTO orchestration_v2_projection_subagents ${sql.insert({
+            subagent_id: child,
+            thread_id: parent,
+            parent_node_id: parent,
+            provider: "claude",
+            child_thread_id: child,
+            origin: "app_owned",
+            status: "completed",
+            updated_at: at(0),
+            payload_json: "{}",
+          })}
+        `;
+        yield* sink.write({
+          events: ["thread:helper", "thread:helper-helper"].map((id) =>
+            threadCreatedEvent(
+              "create:" + id,
+              makeThread(ThreadId.make(id), DateTime.makeUnsafe(START)),
+            ),
+          ),
+        });
+        yield* helper(worker, "thread:helper");
+        yield* helper(ThreadId.make("thread:helper"), "thread:helper-helper");
+        yield* Effect.forEach(
+          [
+            [worker, 7],
+            ["thread:helper-helper", 4],
+            [stranger, 50],
+          ] as const,
+          ([threadId, usd]) =>
+            recordUsage(usd, { threadId, at: at(0) }).pipe(
+              Effect.provideService(
+                UsageLedgerStore.UsageLedgerStore,
+                Context.get(context, UsageLedgerStore.UsageLedgerStore),
+              ),
+            ),
+        );
+        yield* service.update(person, { dailyBudgetUsd: 20 });
+        const recorded = (yield* service.snapshot(person)).spend.value!;
+        assert.strictEqual(recorded.usd, 14);
+        assert.deepStrictEqual(
+          recorded.chats?.map(({ threadId, usd }) => [threadId, usd]),
+          [
+            [worker, 7],
+            ["thread:helper-helper", 4],
+            [coordinator, 3],
+          ],
+        );
       }).pipe(Effect.provide(profileLayer)),
   );
   it.effect("starts with neither profile nor session without a coordinator thread", () =>

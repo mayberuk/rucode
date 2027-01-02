@@ -117,6 +117,7 @@ import { ownQuestions, withWholeText } from "./DomainEventIngest.ts";
 import { EvidenceHelper } from "./EvidenceHelper.ts";
 import { dayTime, writtenForm } from "./questionBlock.ts";
 import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
+import { UsageLedgerStore } from "../usage/ledger/UsageLedgerStore.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
 import {
   findFlagsFile,
@@ -2564,6 +2565,7 @@ export const inputsLayer = Layer.effect(
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const usage = yield* UsageService;
+    const ledger = yield* Effect.serviceOption(UsageLedgerStore);
     const runner = yield* ProcessRunner;
     const resources = yield* HostResources;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -2818,14 +2820,27 @@ export const inputsLayer = Layer.effect(
           if (threadIds.length === 0) return unknown;
           const local = DateTime.setZone(DateTime.makeUnsafe(nowMs), DateTime.zoneMakeLocal());
           const startOfDay = DateTime.toEpochMillis(DateTime.startOf(local, "day"));
-          let usd = 0;
           let calls = 0;
-          let unpricedTurns = 0;
-          for (const threadId of threadIds) {
-            const { providerTurns, attempts, runs } = yield* projections.getThreadRecords(
-              threadId,
-              ["providerTurns", "attempts", "runs"],
-            );
+          const priced = new Map<ThreadId, { usd: number; unpriced: number }>();
+          // Helpers have chats of their own, and theirs can have helpers too.
+          const chats = new Set(threadIds);
+          for (const threadId of chats) {
+            for (const child of yield* projections.listAppOwnedChildThreadIds(threadId)) {
+              chats.add(child);
+            }
+            const own = { usd: 0, unpriced: 0 };
+            priced.set(threadId, own);
+            const read = projections.getThreadRecords(threadId, [
+              "providerTurns",
+              "attempts",
+              "runs",
+            ]);
+            // A helper's chat can be gone while its parent's row still names it.
+            const records = threadIds.includes(threadId)
+              ? yield* read
+              : Option.getOrNull(yield* Effect.option(read));
+            if (records === null) continue;
+            const { providerTurns, attempts, runs } = records;
             const runsById = new Map(runs.map((run) => [run.id, run]));
             const runByAttempt = new Map(
               attempts.map((attempt) => [attempt.id, runsById.get(attempt.runId)]),
@@ -2841,13 +2856,44 @@ export const inputsLayer = Layer.effect(
               if (input === null) continue;
               calls++;
               if (input.model === undefined) {
-                unpricedTurns++;
+                own.unpriced++;
                 continue;
               }
-              const priced = yield* usage.priceTokens({ ...input, model: input.model });
-              if (priced.costSource === "unpriced") unpricedTurns++;
-              else usd += priced.costUsd;
+              const cost = yield* usage.priceTokens({ ...input, model: input.model });
+              if (cost.costSource === "unpriced") own.unpriced++;
+              else own.usd += cost.costUsd;
             }
+          }
+          // The ledger has helper requests and the real cache rates, but lags; the turns cover
+          // what it has not read yet.
+          const recorded = Option.isNone(ledger)
+            ? []
+            : yield* ledger.value
+                .threadCosts(
+                  [...chats].map((threadId) => ({
+                    key: threadId,
+                    threadId,
+                    since: startOfDay,
+                    until: nowMs,
+                  })),
+                )
+                .pipe(
+                  Effect.catch((error) =>
+                    Effect.logWarning("Could not read today's spend from the usage ledger", {
+                      error,
+                    }).pipe(Effect.as([])),
+                  ),
+                );
+          for (const cost of recorded) {
+            const own = priced.get(cost.key as ThreadId)!;
+            own.usd = Math.max(own.usd, cost.usd);
+            own.unpriced = Math.max(own.unpriced, cost.unpriced);
+          }
+          let usd = 0;
+          let unpricedTurns = 0;
+          for (const own of priced.values()) {
+            usd += own.usd;
+            unpricedTurns += own.unpriced;
           }
           return {
             value: {
@@ -2856,6 +2902,9 @@ export const inputsLayer = Layer.effect(
               dailyBudgetUsd,
               calls,
               unpricedTurns,
+              chats: [...priced]
+                .flatMap(([threadId, own]) => (own.usd > 0 ? [{ threadId, usd: own.usd }] : []))
+                .toSorted((left, right) => right.usd - left.usd),
             },
             source: "usage-pricing" as const,
             observedAt,
