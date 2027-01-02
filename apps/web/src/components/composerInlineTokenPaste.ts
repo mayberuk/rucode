@@ -35,7 +35,8 @@ export function readPastedComposerClipboard(
   plainTextOnly = false,
 ) {
   const plain = readPastedPlainText(clipboardData);
-  if (plainTextOnly || !plain) return { text: plain, context: null, hasCopiedContext: false };
+  if (plainTextOnly || !plain)
+    return { text: plain, context: null, hasCopiedContext: false, plainTextOnly };
   const html = clipboardData.getData("text/html");
   const text = restorePastedMarkdownLinks(plain, html);
   const copied =
@@ -76,7 +77,7 @@ export function readPastedComposerClipboard(
   };
   const hasCopiedContext =
     copied?.records.some((record) => pastedIds.has(record.contextId)) ?? false;
-  return { text, context, hasCopiedContext };
+  return { text, context, hasCopiedContext, plainTextOnly };
 }
 
 export type PastedComposerClipboard = ReturnType<typeof readPastedComposerClipboard>;

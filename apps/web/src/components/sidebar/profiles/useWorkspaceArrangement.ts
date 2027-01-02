@@ -569,7 +569,7 @@ const todayStartMs = () =>
 const useTodayStartMs = () =>
   useSyncExternalStore(minuteTick.subscribe, todayStartMs, todayStartMs);
 
-export function settledGroup(
+function settledGroup(
   thread: EnvironmentThreadShell,
   record: CoordinatorThreadRecord | null,
   midnightMs: number,

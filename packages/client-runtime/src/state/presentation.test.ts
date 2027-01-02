@@ -75,15 +75,15 @@ describe("environment summary subscriptions", () => {
       h.registry.set(h.configs(FIRST), null);
       h.registry.set(h.configs(SECOND), secondConfig);
       expect(h.registry.get(h.identitiesAtom)).toEqual([
-        { environmentId: FIRST, label: "first" },
-        { environmentId: SECOND, label: "second" },
+        { environmentId: FIRST, label: "first", machineLabel: null },
+        { environmentId: SECOND, label: "second", machineLabel: "devbox" },
       ]);
 
       h.registry.set(h.configs(FIRST), firstConfig);
       const labeled = h.registry.get(h.identitiesAtom);
       expect(labeled).toEqual([
-        { environmentId: FIRST, label: "devbox · biruk" },
-        { environmentId: SECOND, label: "devbox · work" },
+        { environmentId: FIRST, label: "devbox · biruk", machineLabel: "devbox" },
+        { environmentId: SECOND, label: "devbox · work", machineLabel: "devbox" },
       ]);
       expect(
         h.registry.get(h.environmentsAtom).map(({ environmentLabel }) => environmentLabel),
@@ -97,14 +97,14 @@ describe("environment summary subscriptions", () => {
         environment: { ...firstConfig.environment, devServer: true },
       });
       expect(h.registry.get(h.identitiesAtom)).toEqual([
-        { environmentId: FIRST, label: "first" },
-        { environmentId: SECOND, label: "second" },
+        { environmentId: FIRST, label: "first", machineLabel: null },
+        { environmentId: SECOND, label: "second", machineLabel: "devbox" },
       ]);
 
       h.registry.set(h.configs(FIRST), firstConfig);
       h.registry.set(h.catalog, { isReady: true, entries: new Map([[SECOND, entry(SECOND)]]) });
       expect(h.registry.get(h.identitiesAtom)).toEqual([
-        { environmentId: SECOND, label: "second" },
+        { environmentId: SECOND, label: "second", machineLabel: "devbox" },
       ]);
       expect(
         h.registry.get(h.environmentsAtom).map(({ environmentLabel }) => environmentLabel),
@@ -131,7 +131,9 @@ describe("environment summary subscriptions", () => {
       h.registry.set(h.catalog, { isReady: true, entries: new Map([[FIRST, entry(FIRST)]]) });
       expect(h.registry.get(h.pullRequestsSupportedAtom)).toBe(false);
       expect(h.registry.get(h.environmentIdsAtom)).toEqual([FIRST]);
-      expect(h.registry.get(h.identitiesAtom)).toEqual([{ environmentId: FIRST, label: "first" }]);
+      expect(h.registry.get(h.identitiesAtom)).toEqual([
+        { environmentId: FIRST, label: "first", machineLabel: null },
+      ]);
       h.registry.set(h.catalog, {
         isReady: true,
         entries: new Map([

@@ -12,6 +12,13 @@ export interface MapNode {
   readonly column: MapColumn;
   /** The node whose card this one is drawn inside. */
   readonly parent: string | null;
+  /** The node this one stands next to, outside its card and joined to it by a line. */
+  readonly beside?: string;
+  readonly machine?: string;
+  /** Folded into the "N done" row of its list, unless a node under it is not done. */
+  readonly done?: boolean;
+  /** How many this node stands for, when that is not one. */
+  readonly count?: number;
   readonly needsYou: boolean;
   /** What search reads. */
   readonly words: string;
@@ -28,7 +35,7 @@ export interface MapLink {
 
 export interface LiveMap {
   readonly nodes: ReadonlyMap<string, MapNode>;
-  /** Keyed by a parent id or a column name. A key with no children is absent. */
+  /** Keyed by a parent id, a column name, `doneKey` or `besideKey`. A key with no children is absent. */
   readonly children: ReadonlyMap<string, ReadonlyArray<string>>;
   readonly links: ReadonlyArray<MapLink>;
 }
@@ -37,6 +44,9 @@ export type MapSource<S> = (state: S) => {
   readonly nodes: ReadonlyArray<Omit<MapNode, "kind">>;
   readonly links?: ReadonlyArray<Pick<MapLink, "from" | "to">>;
 };
+
+export const doneKey = (listKey: string) => `done:${listKey}`;
+export const besideKey = (id: string) => `beside:${id}`;
 
 const compareIds = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
 
@@ -71,19 +81,43 @@ export function buildMap<S>(state: S, sources: Record<string, MapSource<S>>): Li
     nodes.set(node.id, cut ? { ...node, parent: null } : node);
   }
 
+  const holding = new Set<string>();
+  for (const node of nodes.values()) {
+    if (node.done) continue;
+    let id = node.parent;
+    while (id !== null && !holding.has(id)) {
+      holding.add(id);
+      id = nodes.get(id)?.parent ?? null;
+    }
+  }
+  for (const [id, node] of nodes) {
+    if (node.done && holding.has(id)) nodes.set(id, { ...node, done: false });
+  }
+  const listKey = (node: MapNode): string => {
+    if (node.beside !== undefined) return besideKey(node.beside);
+    if (!node.done) return node.parent ?? node.column;
+    let list = node.parent;
+    while (list !== null && nodes.get(list)?.done) list = nodes.get(list)?.parent ?? null;
+    return doneKey(list ?? node.column);
+  };
+
   const children = new Map<string, Array<string>>();
   const ordered = [...nodes.values()].sort(
     (left, right) => left.order - right.order || compareIds(left.id, right.id),
   );
   for (const node of ordered) {
-    const key = node.parent ?? node.column;
+    const key = listKey(node);
     const siblings = children.get(key);
     if (siblings) siblings.push(node.id);
     else children.set(key, [node.id]);
   }
 
   const links = [...wanted.values()]
-    .filter((link) => nodes.has(link.from) && nodes.has(link.to))
+    .filter((link) => {
+      const to = nodes.get(link.to);
+      // A helper's line stays when it ends: it then leads to the row that counts it.
+      return nodes.has(link.from) && to && (to.beside !== undefined || !to.done);
+    })
     .sort((left, right) => compareIds(left.id, right.id));
 
   return { nodes, children, links };
@@ -120,24 +154,34 @@ export function reuseMap(previous: LiveMap | null, next: LiveMap): LiveMap {
     : { nodes, children, links };
 }
 
-export function visibleMap(map: LiveMap, filter: { needsYou: boolean; query: string }): LiveMap {
+const holderOf = (node: MapNode) => node.parent ?? node.beside ?? null;
+
+export function visibleMap(
+  map: LiveMap,
+  filter: { needsYou: boolean; query: string; machine?: string | null },
+): LiveMap {
   const query = filter.query.trim().toLowerCase();
-  if (!filter.needsYou && query === "") return map;
+  const machine = filter.machine ?? null;
+  if (!filter.needsYou && query === "" && machine === null) return map;
 
   // A match also shows what is under it.
   const found = (node: MapNode): boolean => {
     if (node.words.toLowerCase().includes(query)) return true;
-    const parent = node.parent === null ? undefined : map.nodes.get(node.parent);
+    const holder = holderOf(node);
+    const parent = holder === null ? undefined : map.nodes.get(holder);
     return parent !== undefined && found(parent);
   };
   const nodes = new Map<string, MapNode>();
   for (const match of map.nodes.values()) {
     if (filter.needsYou && !match.needsYou) continue;
+    // Chief stands above every machine.
+    if (machine !== null && match.machine !== machine && match.column !== "chief") continue;
     if (!found(match)) continue;
     let node: MapNode | undefined = match;
     while (node && !nodes.has(node.id)) {
       nodes.set(node.id, node);
-      node = node.parent === null ? undefined : map.nodes.get(node.parent);
+      const holder = holderOf(node);
+      node = holder === null ? undefined : map.nodes.get(holder);
     }
   }
 

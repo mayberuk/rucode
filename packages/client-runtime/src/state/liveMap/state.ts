@@ -1,7 +1,9 @@
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { RemoteThread } from "@t3tools/contracts/coordinator";
+import type { EnvironmentMachineKind } from "@t3tools/contracts/environment";
 
 import type { EnvironmentThreadShell } from "../models.ts";
+import type { LiveMapHelpers } from "./helper.ts";
 
 export interface LiveMapCoordinator {
   readonly environmentId: EnvironmentId;
@@ -21,6 +23,7 @@ export interface LiveMapChief {
 export interface LiveMapServer {
   readonly environmentId: EnvironmentId;
   readonly label: string;
+  readonly machine: EnvironmentMachineKind;
   readonly contact: "live" | "connecting" | "offline";
   /** Epoch milliseconds contact was lost, once that is a minute ago. */
   readonly since: number | null;
@@ -41,4 +44,8 @@ export interface LiveMapState {
   readonly workspaceNames: ReadonlyMap<EnvironmentId, string>;
   /** `scopedThreadKey` of each chat that waits for the person. */
   readonly asks: ReadonlySet<string>;
+  /** `scopedThreadKey` of each chat with nothing left to do. */
+  readonly done: ReadonlySet<string>;
+  /** By the `scopedThreadKey` of the chat that started them. A chat with none running is absent. */
+  readonly helpers: ReadonlyMap<string, LiveMapHelpers>;
 }

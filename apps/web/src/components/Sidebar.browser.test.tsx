@@ -342,8 +342,8 @@ it("hides and restores an environment's threads and drafts from the project pick
   const local = project("web");
   const remote = { ...project("api"), environmentId: EnvironmentId.make("remote") };
   vi.mocked(useEnvironmentIdentities).mockReturnValue([
-    { environmentId: local.environmentId, label: "Laptop" },
-    { environmentId: remote.environmentId, label: "Studio" },
+    { environmentId: local.environmentId, label: "Laptop", machineLabel: null },
+    { environmentId: remote.environmentId, label: "Studio", machineLabel: null },
   ]);
   vi.mocked(useProjects).mockReturnValue([local, remote]);
   vi.mocked(useQuietThreadShells).mockReturnValue([
@@ -390,8 +390,8 @@ it("offers a way back when the environment filter hides every thread", async () 
     sidebarExcludedEnvironmentIds: [local.environmentId],
   });
   vi.mocked(useEnvironmentIdentities).mockReturnValue([
-    { environmentId: local.environmentId, label: "Laptop" },
-    { environmentId: remote.environmentId, label: "Studio" },
+    { environmentId: local.environmentId, label: "Laptop", machineLabel: null },
+    { environmentId: remote.environmentId, label: "Studio", machineLabel: null },
   ]);
   vi.mocked(useProjects).mockReturnValue([local, remote]);
   vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(local.id, 0)]);
@@ -1644,8 +1644,10 @@ describe("sidebar thread card layout", () => {
     };
     const environmentId = shortProject.environmentId;
     vi.mocked(useEnvironmentIdentities).mockReturnValue([
-      { environmentId, label: "This Mac" },
-      ...(environments === 2 ? [{ environmentId: remoteId, label: remoteLabel }] : []),
+      { environmentId, label: "This Mac", machineLabel: null },
+      ...(environments === 2
+        ? [{ environmentId: remoteId, label: remoteLabel, machineLabel: null }]
+        : []),
     ]);
     stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
     const thread = (state: (typeof states)[number]) =>
@@ -3121,7 +3123,7 @@ describe("sidebar thread hover card", () => {
     vi.mocked(useProjects).mockReturnValue([activeProject]);
     vi.mocked(useQuietThreadShells).mockReturnValue([threadShell(activeProject.id, 0)]);
     vi.mocked(useEnvironmentIdentities).mockReturnValue([
-      { environmentId: activeProject.environmentId, label: machineName },
+      { environmentId: activeProject.environmentId, label: machineName, machineLabel: null },
     ]);
     stack.defer(() => vi.mocked(useEnvironmentIdentities).mockRestore());
     await using screen = await render(

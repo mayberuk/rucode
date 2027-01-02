@@ -10,6 +10,7 @@ import {
   type NoteRow,
   type NoteSetStatusInput,
   type NotesListInput,
+  type NotesSearchInput,
   type NoteStartInput,
   type NoteUndoInput,
 } from "@t3tools/contracts/note";
@@ -18,6 +19,7 @@ import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { isByAuthor, noteTab } from "@t3tools/shared/noteList";
+import { messageMatcher } from "@t3tools/shared/paletteSearch";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { createBrowserHistory } from "@tanstack/react-router";
@@ -114,6 +116,7 @@ const rowOf = (note: Note): NoteRow => ({
   blocks: note.blocks,
   built: note.built,
   checking: note.repeatOf?.state === "checking",
+  picked: note.picked,
   brokeAgain: note.brokeAgain !== null,
   heldTwice: note.repeatOf?.state === "held-twice",
   created: note.created,
@@ -205,7 +208,8 @@ async function openNotes(
       );
       const agents = inRepository.filter((row) => row.source?.by === "agent").length;
       return Effect.succeed({
-        rows: inRepository.filter((row) => isByAuthor(row, input.by)),
+        rows: input.metadataOnly ? [] : inRepository.filter((row) => isByAuthor(row, input.by)),
+        order: input.order,
         counts: { yours: inRepository.length - agents, agents },
         repositories: [...new Set(inTab.flatMap((row) => row.repository ?? []))],
         nextCursor: null,
@@ -215,6 +219,27 @@ async function openNotes(
       });
     },
     [WS_METHODS.notesGet]: ({ key }: NoteKeyInput) => onKey(key, (note) => note),
+    [WS_METHODS.notesSearch]: ({ query, page }: NotesSearchInput) =>
+      Effect.succeed({
+        matches: [...held.values()]
+          .filter(
+            (note) =>
+              note.joined === null &&
+              (page?.repository === undefined || note.repository === page.repository) &&
+              messageMatcher(query)([note.title, note.said, note.repository].join("\n")) !== null,
+          )
+          .map((note) => ({
+            row: rowOf(note),
+            key: note.key,
+            title: note.title,
+            status: note.status,
+            someday: note.someday,
+            created: note.created,
+            quality: 1,
+            snippet: note.title.includes(query) ? null : note.said,
+          })),
+        nextOffset: null,
+      }),
     [WS_METHODS.notesAdd]: (input: NoteAddInput) => {
       calls.add.push(input);
       const note = makeNote("added", {
@@ -401,13 +426,15 @@ const spokenText = (node: Element) => {
 };
 const rowTexts = () =>
   [...document.querySelectorAll("[data-note-row]")].map((node) => [
-    node.querySelector("[data-note-title]")!.textContent,
+    spokenText(node.querySelector("[data-note-title]")!).replace(/^From an agent/, ""),
     [...node.querySelectorAll("[data-note-part]")].map(spokenText).join(" · "),
   ]);
 const title = (key: string) => page.getByText(`Title of ${key}`, { exact: true });
 const ticket = () => page.getByRole("article");
 const ticketHeading = (name: string) => ticket().getByRole("heading", { level: 2, name });
 const addLine = () => page.getByRole("textbox", { name: "Add a note" });
+const moreNotes = () => page.getByRole("button", { name: "More note actions" });
+const reviewFive = () => page.getByRole("menuitem", { name: "Review five at a time" });
 const noteAddress = (key: string) =>
   `/notes?environmentId=${ENVIRONMENT_ID}&projectId=${PROJECT_ID}&key=${key}`;
 
@@ -432,29 +459,34 @@ describe("the list", () => {
           picked: { threadId: WORK },
           blocks: job,
         }),
+        makeNote("faulty", {
+          title: "A very long title about the notes page ".repeat(12).trim(),
+          writeUp: { kind: "problem", gist: "", where: "", want: "", done: [] },
+          repeatOf: { key: "fixed", state: "held-twice" },
+          blocks: job,
+        }),
       ],
       { width },
     );
 
-    await expect.element(page.getByText("Picked up", { exact: true })).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "Ready to check" })).toBeVisible();
+    const problem = [...row("faulty")!.querySelectorAll<HTMLElement>("[data-note-part]")].find(
+      (part) => spokenText(part) === "Problem",
+    )!;
+    expect(problem.scrollWidth).toBeLessThanOrEqual(problem.clientWidth);
     const parts = [...row("long")!.querySelectorAll<HTMLElement>("[data-note-part]")];
-    const status = parts.find((part) => part.textContent === "Picked up")!;
-    // A clamp hides what follows it without taking it out of the page.
-    const clamped = status.parentElement!.getBoundingClientRect();
-    if (clamped.height > 0)
-      expect(status.getBoundingClientRect().bottom).toBeLessThanOrEqual(clamped.bottom);
-    const blocks = parts.find((part) => part.textContent === `Blocks ${job}`)!;
+    const blocks = parts.find((part) => spokenText(part) === `Blocks ${job}`)!;
     expect(blocks.getBoundingClientRect().height).toBeLessThan(30);
-    if (width < 500) {
-      const date = parts.at(-1)!.getBoundingClientRect();
-      expect(blocks.getBoundingClientRect().top).toBe(date.top);
-    }
+    expect(blocks.getBoundingClientRect().right).toBeLessThanOrEqual(width);
 
-    await page.getByText("Picked up", { exact: true }).click();
+    await page
+      .getByRole("button", { name: /A very long title/ })
+      .first()
+      .click();
     await expect.element(ticket().getByText(job, { exact: true })).toBeVisible();
   });
 
-  it("lists your notes first, then agents' or everyone's, Picked up and blocking ahead", async () => {
+  it("puts picked-up notes first and groups the rest by recency or repository", async () => {
     await using _notes = await openNotes("/notes", [
       makeNote("older", { created: daysAgo(5), source: null }),
       makeNote("agent", {
@@ -483,29 +515,111 @@ describe("the list", () => {
     ]);
 
     await expect.element(title("newest")).toBeVisible();
-    const yours = [
-      ["Title of again", "Picked up · Started by itself · Dec 18"],
-      ["Title of working", "Picked up · Dec 17"],
-      ["Title of blocking", "Blocks Recap 2 · Dec 16"],
-      ["Title of newest", "Dec 25"],
-      ["Title of older", "Dec 20"],
-      ["Title of twice", "The fix didn't hold twice · Dec 19"],
-    ];
-    expect(rowTexts()).toEqual(yours);
-    await expect.element(page.getByText("From an agent")).not.toBeInTheDocument();
-
-    await page.getByRole("button", { name: /^Agents/ }).click();
-    await expect.poll(rowTexts).toEqual([["Title of agent", "Idea · Dec 24"]]);
-    await expect.element(page.getByText("From an agent")).not.toBeInTheDocument();
-
-    await page.getByRole("button", { name: /^All/ }).click();
+    const yours = ["again", "working", "newest", "older", "twice", "blocking"];
+    const listed = () => rowTexts().map(([title]) => title?.slice("Title of ".length));
+    expect(listed()).toEqual(yours);
+    await expect.element(page.getByRole("heading", { name: "Last 7 days" })).toBeVisible();
     await expect
-      .poll(rowTexts)
-      .toEqual([...yours.slice(0, 4), ["Title of agent", "Idea · Dec 24"], ...yours.slice(4)]);
-    await expect.element(page.getByText("From an agent")).toBeInTheDocument();
+      .element(page.getByRole("heading", { name: "December", exact: true }))
+      .toBeVisible();
+    expect(row("blocking")!.textContent).toContain("Blocks Recap 2");
+    expect(row("twice")!.textContent).toContain("The fix didn't hold twice");
+
+    await page.getByRole("tab", { name: /^From agents/ }).click();
+    await expect.poll(listed).toEqual(["agent"]);
+    await expect.element(page.getByRole("button", { name: "No repository 1" })).toBeVisible();
+
+    await moreNotes().click();
+    await page.getByRole("menuitemcheckbox", { name: "All open notes" }).click();
+    await expect.poll(listed).toEqual([...yours.slice(0, 3), "agent", ...yours.slice(3)]);
     expect(row("agent")!.textContent).toContain("From an agent");
-    expect(document.querySelectorAll('[data-page="notes"]')).toHaveLength(1);
-    await expect.element(page.getByRole("searchbox")).not.toBeInTheDocument();
+
+    await moreNotes().click();
+    await page.getByRole("menuitemcheckbox", { name: "Group by repository" }).click();
+    await expect.element(page.getByRole("heading", { name: /^No repository/ })).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { name: "Last 7 days" }))
+      .not.toBeInTheDocument();
+    await expect.element(page.getByRole("textbox", { name: "Search all notes" })).toBeVisible();
+  });
+
+  it("searches across all four lists and marks both titles and excerpts", async () => {
+    await using _notes = await openNotes("/notes", [
+      makeNote("own", { title: "Widget drawer" }),
+      makeNote("agent", {
+        said: "The widget keeps moving",
+        source: { ...sourceIn("Study")!, by: "agent" },
+      }),
+      makeNote("later", { title: "Save widget", someday: true }),
+      makeNote("done", { title: "Move widget", status: "closed", closedAt: daysAgo(1) }),
+      makeNote("other"),
+    ]);
+    await page.getByRole("textbox", { name: "Search all notes" }).fill("widget");
+    const results = page.getByRole("region", { name: "Search results" });
+    await expect.element(results.getByRole("heading", { name: "Closed 1" })).toBeVisible();
+    expect(
+      results
+        .getByRole("heading")
+        .elements()
+        .map((heading) => heading.textContent?.trim()),
+    ).toHaveLength(4);
+    expect(document.querySelectorAll("[data-note-row] mark")).toHaveLength(4);
+    await expect.element(title("other")).not.toBeInTheDocument();
+    await results.getByText("Title of agent", { exact: true }).click();
+    await expect.element(ticketHeading("Title of agent")).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(results.getByText("Title of agent", { exact: true })).toBeVisible();
+  });
+
+  it("shows the owner when a searched word finds only that", async () => {
+    await using _notes = await openNotes("/notes", [makeNote("own", { repository: "ui/widgets" })]);
+    const search = page.getByRole("textbox", { name: "Search all notes" });
+    await search.fill('"ui"');
+    await vi.waitFor(() => expect(row("own")!.textContent).toContain("ui/widgets"));
+    await search.fill("own");
+    await vi.waitFor(() => expect(row("own")!.textContent).not.toContain("ui/"));
+    await search.fill("ui own");
+    await vi.waitFor(() => expect(row("own")!.textContent).toContain("ui/widgets"));
+  });
+
+  it("selects a closed folder and keeps selections when switching lists on a phone", async () => {
+    const agent = { ...sourceIn("Study")!, by: "agent" as const };
+    await using _notes = await openNotes(
+      "/notes",
+      [
+        makeNote("own"),
+        makeNote("first-agent", { source: agent, repository: "harbor" }),
+        makeNote("second-agent", { source: agent, repository: "toolbelt" }),
+        makeNote("third-agent", { source: agent, repository: "toolbelt" }),
+      ],
+      { width: 390 },
+    );
+    await expect.element(title("own")).toBeVisible();
+    await page.getByRole("button", { name: "Select", exact: true }).click();
+    await title("own").click();
+    await page.getByRole("tab", { name: /^From agents/ }).click();
+    const folder = page.getByRole("button", { name: "toolbelt 2" });
+    await expect.element(folder).toHaveAttribute("aria-expanded", "false");
+    const checkbox = page.getByRole("checkbox", { name: "Select all in toolbelt" });
+    await act(() => checkbox.element().focus());
+    await userEvent.keyboard(" ");
+    await expect.element(checkbox).toBeChecked();
+    await expect.element(page.getByText("3 selected")).toBeVisible();
+    const copy = page.getByRole("button", { name: "Copy" });
+    await expect.element(copy).toBeVisible();
+    expect(copy.element().textContent).toBe("Copy");
+    const buttons = ["Copy", "Close 3", "To Someday", "Start a chat"].map((name) =>
+      page.getByRole("button", { name, exact: true }).element().getBoundingClientRect(),
+    );
+    expect(new Set(buttons.map(({ top }) => top)).size).toBe(1);
+    expect(buttons.every(({ left, right }) => left >= 0 && right <= 390)).toBe(true);
+    await folder.click();
+    await expect.element(title("second-agent")).toBeVisible();
+    expect(row("second-agent")!.getAttribute("aria-pressed")).toBe("true");
+    expect(row("third-agent")!.getAttribute("aria-pressed")).toBe("true");
+    await page.getByRole("tab", { name: /^Yours/ }).click();
+    await expect.element(title("own")).toBeVisible();
+    expect(row("own")!.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("moves between tabs with the arrow keys and orders Closed by when each closed", async () => {
@@ -522,20 +636,25 @@ describe("the list", () => {
     ]);
     await expect.element(title("waiting")).toBeVisible();
 
-    await act(() => page.getByRole("tab", { name: "Open", exact: true }).element().focus());
-    await userEvent.keyboard("{ArrowRight}");
+    await act(() =>
+      page
+        .getByRole("tab", { name: /^Yours/ })
+        .element()
+        .focus(),
+    );
+    await userEvent.keyboard("{End}");
     await expect.element(title("built")).toBeVisible();
     expect(rowTexts()).toEqual([
-      ["Title of just-now", "Dec 25"],
-      ["Title of built", "#95 · Dec 24"],
+      ["Title of just-now", "3h"],
+      ["Title of built", "#95 · Thu"],
       ["Title of long-ago", "Dec 5"],
     ]);
     expect(notes.router.state.location.search).toMatchObject({ tab: "closed" });
 
-    await userEvent.keyboard("{ArrowRight}");
+    await userEvent.keyboard("{ArrowLeft}");
     await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
     expect(document.activeElement).toBe(page.getByRole("tab", { name: "Someday" }).element());
-    await userEvent.keyboard("{ArrowRight}");
+    await userEvent.keyboard("{Home}");
     await expect.element(title("waiting")).toBeVisible();
   });
 
@@ -558,7 +677,8 @@ describe("the list", () => {
       });
     await using _notes = await openNotes("/notes", [], {
       beforeOpen: async () =>
-        answerRpc(WS_METHODS.notesList, ({ cursor }: NotesListInput) => {
+        answerRpc(WS_METHODS.notesList, ({ cursor, tab }: NotesListInput) => {
+          if (tab !== "open") return pageOf([], null);
           cursors.push(cursor);
           return cursor === undefined ? pageOf(["first"], "after-first") : pageOf(["second"], null);
         }),
@@ -609,15 +729,18 @@ describe("the list", () => {
             environmentId: LAPTOP_ID,
             label: "laptop",
             answers: {
-              [WS_METHODS.notesList]: ({ cursor }: NotesListInput) =>
-                cursor === undefined
-                  ? Effect.succeed({
-                      rows: [rowOf(makeNote("two-days", { created: daysAgo(2) }))],
-                      repositories: [],
-                      nextCursor: "after-two-days",
-                      pickedUp: [],
-                    })
-                  : Effect.never,
+              [WS_METHODS.notesList]: ({ cursor, tab }: NotesListInput) =>
+                tab !== "open"
+                  ? Effect.succeed({ rows: [], nextCursor: null, pickedUp: [] })
+                  : cursor === undefined
+                    ? Effect.succeed({
+                        rows: [rowOf(makeNote("two-days", { created: daysAgo(2) }))],
+                        repositories: [],
+                        order: "date",
+                        nextCursor: "after-two-days",
+                        pickedUp: [],
+                      })
+                    : Effect.never,
             },
           });
           dropLaptop = laptop.drop;
@@ -704,9 +827,8 @@ describe("the list", () => {
     expect(page.getByText("Open Environments").element().closest("a")?.pathname).toBe(
       "/settings/connections",
     );
-    await expect
-      .element(page.getByRole("button", { name: "Review five at a time" }))
-      .toBeDisabled();
+    await moreNotes().click();
+    await expect.element(reviewFive()).toHaveAttribute("aria-disabled", "true");
   });
 
   it("keeps its rows and a line being written when the connection is lost", async () => {
@@ -739,15 +861,18 @@ describe("the list", () => {
       built: { label: "#95", url: "https://example.org/95" },
     });
     notes.change("working", { status: "picked-up", picked: { threadId: WORK } });
-    const before = notes.calls.list.length;
-    await page.getByRole("button", { name: "Close 4 notes" }).click();
+    const before = notes.calls.list.filter(({ tab }) => tab === "open").length;
+    await page.getByRole("button", { name: "Close 4" }).click();
     await expect.element(page.getByText("Could not change 1 note.")).toBeVisible();
     await expect.element(title("waiting")).not.toBeInTheDocument();
     expect(row("refused")!.getAttribute("aria-pressed")).toBe("true");
-    expect(notes.calls.list.length).toBe(before + 1);
+    expect(notes.calls.list.filter(({ tab }) => tab === "open")).toHaveLength(before + 1);
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect.element(title("waiting")).toBeVisible();
-    expect(row("working")!.textContent).toContain("Picked up");
+    expect(
+      row("working")!.querySelector('[data-note-status="picked-up"]') ??
+        row("working")!.textContent.includes("Ready to check"),
+    ).toBeTruthy();
     expect(notes.calls.undo.toSorted()).toEqual(["waiting", "working"]);
   });
 
@@ -763,7 +888,7 @@ describe("the list", () => {
     await title("already").click();
     await title("started").click();
     notes.change("already", { status: "open", closedAt: null });
-    await page.getByRole("button", { name: "Reopen 3 notes" }).click();
+    await page.getByRole("button", { name: "Reopen 3" }).click();
     await expect.element(page.getByText("Reopened 2 notes")).toBeVisible();
     notes.change("started", { status: "picked-up", picked: { threadId: WORK } });
     await page.getByRole("button", { name: "Undo", exact: true }).click();
@@ -785,8 +910,8 @@ describe("the list", () => {
     await page.getByRole("button", { name: "Select", exact: true }).click();
     await title("working").click();
     await title("waiting").click();
-    await page.getByRole("button", { name: "Move to Someday" }).click();
-    await expect.element(page.getByRole("tab", { name: "Open", exact: true })).toHaveFocus();
+    await page.getByRole("button", { name: "To Someday" }).click();
+    await expect.element(page.getByRole("tab", { name: /^Yours/ })).toHaveFocus();
     await expect.element(page.getByText("1 picked-up note stayed open.")).toBeVisible();
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect.element(title("waiting")).toBeVisible();
@@ -846,28 +971,28 @@ describe("adding a line", () => {
     using _timers = stillTimers();
     await add("the sidebar  flickers");
     await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
-    expect(rowTexts()[0]).toEqual(["the sidebar  flickers", "Filling in · Dec 25"]);
+    expect(rowTexts()[0]).toEqual(["the sidebar  flickers", "Filling in · Now"]);
     expect(notes.calls.add).toEqual([{ said: "the sidebar  flickers", flag: false }]);
     await expect.element(addLine()).toHaveValue("");
 
     notes.change("added", { title: "Sidebar flickers", filling: false });
     await pass(2_000);
     await expect.element(page.getByText("Sidebar flickers", { exact: true })).toBeVisible();
-    expect(rowTexts()[0]).toEqual(["Sidebar flickers", "Dec 25"]);
+    expect(rowTexts()[0]).toEqual(["Sidebar flickers", "Now"]);
   });
 
   it("saves a line while there is no project", async () => {
     await using notes = await openNotes("/notes", [], {
       beforeOpen: async () => withoutProjects(),
     });
-    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("No open notes", { exact: true })).toBeVisible();
 
     await addLine().fill("first thought");
     await expect.element(page.getByRole("button", { name: "Add note" })).toBeEnabled();
     await userEvent.keyboard("{Enter}");
 
     await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
-    expect(rowTexts()).toEqual([["first thought", "Filling in · Dec 25"]]);
+    expect(rowTexts()).toEqual([["first thought", "Filling in · Now"]]);
     expect(notes.calls.add).toEqual([{ said: "first thought", flag: false }]);
     expect(readProjects()).toEqual([]);
   });
@@ -920,7 +1045,7 @@ describe("adding a line", () => {
 
     await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
     await expect
-      .element(page.getByRole("tab", { name: "Open", exact: true }))
+      .element(page.getByRole("tab", { name: /^Yours/ }))
       .toHaveAttribute("aria-selected", "true");
   });
 
@@ -983,7 +1108,7 @@ describe("adding a line", () => {
       await late.answer();
 
       await expect
-        .element(page.getByRole("tab", { name: "Open", exact: true }))
+        .element(page.getByRole("tab", { name: /^Yours/ }))
         .toHaveAttribute("aria-selected", "true");
       await expect.element(page.getByText("Filling in", { exact: true })).toBeVisible();
       await expect.element(ticketHeading("Title of kept")).toBeVisible();
@@ -1009,7 +1134,7 @@ describe("adding a line", () => {
 
   it("puts his words back with the reason when they could not be saved", async () => {
     await using _notes = await openNotes("/notes", []);
-    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("No open notes", { exact: true })).toBeVisible();
     using _refusal = answerRpc(WS_METHODS.notesAdd, () =>
       Effect.fail(new NoteError({ reason: "failed", detail: "The disk is full." })),
     );
@@ -1018,12 +1143,12 @@ describe("adding a line", () => {
 
     await expect.element(page.getByText("The disk is full.")).toBeVisible();
     await expect.element(addLine()).toHaveValue("do not lose me");
-    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("No open notes", { exact: true })).toBeVisible();
   });
 
   it("keeps what he typed since, and both when he left the page, when a save fails", async () => {
     await using notes = await openNotes("/notes", []);
-    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("No open notes", { exact: true })).toBeVisible();
     const asked = Promise.withResolvers<void>();
     const refused = Promise.withResolvers<void>();
     using _refusal = answerRpc(WS_METHODS.notesAdd, () => {
@@ -1077,7 +1202,7 @@ describe("adding a line", () => {
     async (via) => {
       using _uploads = takeUploads();
       await using notes = await openNotes("/notes", []);
-      await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+      await expect.element(page.getByText("No open notes", { exact: true })).toBeVisible();
 
       if (via === "picker") {
         await userEvent.upload(
@@ -1119,7 +1244,7 @@ describe("adding a line", () => {
   it("keeps the words and files with the reason when the note could not be saved", async () => {
     using _uploads = takeUploads();
     await using _notes = await openNotes("/notes", []);
-    await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
+    await expect.element(page.getByText("No open notes", { exact: true })).toBeVisible();
     using _refusal = answerRpc(WS_METHODS.notesAdd, () =>
       Effect.fail(new NoteError({ reason: "failed", detail: "The disk is full." })),
     );
@@ -1233,8 +1358,8 @@ describe("a ticket", () => {
     ]);
     await title("first").click();
     await ticket().getByRole("button", { name: "Problem" }).click();
-    await page.getByRole("menuitemradio", { name: "Idea" }).click();
-    await expect.element(ticket().getByRole("button", { name: "Idea" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Remove problem label" }).click();
+    await expect.element(ticket().getByRole("button", { name: "Mark as problem" })).toBeVisible();
     await page.getByRole("button", { name: "Edit", exact: true }).click();
     const words = page.getByRole("textbox", { name: "You said" });
     await words.fill("Revised words");
@@ -1313,7 +1438,7 @@ describe("a ticket", () => {
     await expect.element(ticket().getByText("Picked up", { exact: true })).toBeVisible();
     await expect.element(ticket().getByRole("button", { name: "Open the thread" })).toHaveFocus();
     expect(notes.calls.start).toEqual([{ key: "twice" }]);
-    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of twice", "Picked up · Dec 24"]]));
+    await expect.element(page.getByRole("heading", { name: "Ready to check" })).toBeVisible();
   });
 
   it("returns a note that started by itself to Open with Stop it", async () => {
@@ -1332,7 +1457,7 @@ describe("a ticket", () => {
     await expect.element(ticket().getByText("Open", { exact: true })).toBeVisible();
     await expect.element(ticket().getByRole("button", { name: "Start it" })).toBeVisible();
     expect(notes.calls.stop).toEqual([{ key: "again" }]);
-    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of again", "Dec 24"]]));
+    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of again", "Thu"]]));
   });
 
   it("opens the thread with Try it when settling that thread closed the note", async () => {
@@ -1396,7 +1521,7 @@ describe("a ticket", () => {
     await expect.element(page.getByText("Nothing here", { exact: true })).toBeVisible();
     await undo.click();
 
-    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of one-day", "Dec 24"]]));
+    await vi.waitFor(() => expect(rowTexts()).toEqual([["Title of one-day", "Thu"]]));
     expect(notes.calls.undo).toEqual(["one-day"]);
   });
 
@@ -1453,7 +1578,7 @@ describe("a ticket", () => {
     );
     await title("report").click();
     await expect.element(ticketHeading("Title of report")).toBeVisible();
-    expect(rowTexts()).toEqual([["Title of report", "Dec 24"]]);
+    expect(rowTexts()).toEqual([["Title of report", "Thu"]]);
 
     notes.change("fixed", {
       status: "picked-up",
@@ -1466,7 +1591,7 @@ describe("a ticket", () => {
 
     await expect.element(ticketHeading("Title of fixed")).toBeVisible();
     expect(row("fixed")!.dataset.arrival).toBe("joined-later");
-    expect(rowTexts()).toEqual([["Title of fixed", "Picked up · Started by itself · Dec 16"]]);
+    expect(rowTexts()).toEqual([["Title of fixed", "Started by itself"]]);
     expect(row("fixed")!.getAttribute("aria-current")).toBe("true");
   });
 });
@@ -1528,13 +1653,14 @@ describe("Five at a time", () => {
     using _five = answerRpc(WS_METHODS.notesFive, () => Effect.succeed([makeNote("waiting")]));
     await expect.element(title("waiting")).toBeVisible();
 
-    await page.getByRole("button", { name: "Review five at a time" }).click();
+    await moreNotes().click();
+    await reviewFive().click();
     await expect.element(page.getByText("1 of 1", { exact: true })).toBeVisible();
     expect(notes.router.state.location.search).toMatchObject({ five: true });
 
     await userEvent.keyboard("{Escape}");
     await expect.element(title("waiting")).toBeVisible();
-    await expect.element(page.getByRole("button", { name: "Review five at a time" })).toHaveFocus();
+    await expect.element(moreNotes()).toHaveFocus();
     expect(notes.router.state.location.pathname).toBe("/notes");
   });
 
@@ -1588,7 +1714,8 @@ describe("Five at a time", () => {
       Effect.succeed([makeNote("first"), makeNote("second")]),
     );
     await expect.element(title("waiting")).toBeVisible();
-    await page.getByRole("button", { name: "Review five at a time" }).click();
+    await moreNotes().click();
+    await reviewFive().click();
     await expect.element(page.getByText("1 of 2", { exact: true })).toBeVisible();
     const heading = () => ticket().getByRole("heading", { level: 2 }).element().textContent;
     const before = heading();
@@ -1638,6 +1765,6 @@ describe("a note sent into a chat", () => {
     await send("waiting");
 
     expect(notes.calls.setStatus).toEqual([]);
-    expect(rowTexts()).toEqual([["Title of waiting", "Dec 24"]]);
+    expect(rowTexts()).toEqual([["Title of waiting", "Thu"]]);
   });
 });

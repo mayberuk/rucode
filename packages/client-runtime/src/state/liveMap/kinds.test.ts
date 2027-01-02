@@ -1,11 +1,14 @@
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { RemoteThread } from "@t3tools/contracts/coordinator";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { recordServerClock } from "../../clock.ts";
 import { presentThreadShell } from "../models.ts";
 import { v2ThreadShell } from "../orchestrationV2TestFixtures.ts";
-import { MAP_SOURCES } from "./kinds.ts";
+import { liveHelpers } from "./helper.ts";
+import { countMap, MAP_SOURCES } from "./kinds.ts";
 import { buildMap, type MapSource, reuseMap, visibleMap } from "./model.ts";
 import type { LiveMapCoordinator, LiveMapState } from "./state.ts";
 import { isUnfinishedChat, waitsOnChats } from "./waiting.ts";
@@ -39,6 +42,7 @@ const coordinator = (overrides: Partial<LiveMapCoordinator> = {}): LiveMapCoordi
 const server = (environmentId: EnvironmentId): LiveMapState["servers"][number] => ({
   environmentId,
   label: environmentId,
+  machine: "server",
   contact: "live",
   since: null,
   sendsFollowers: true,
@@ -54,6 +58,8 @@ const stateOf = (overrides: Partial<LiveMapState> = {}): LiveMapState => ({
   projects: new Map(),
   workspaceNames: new Map(),
   asks: new Set(),
+  done: new Set(),
+  helpers: new Map(),
   ...overrides,
 });
 
@@ -443,6 +449,197 @@ describe("waitsOnChats", () => {
     expect(waits(state(asking, 200), "coordinator:desk")).toBe(true);
     expect(waits(state(listed, 200), "coordinator:desk")).toBe(true);
     expect(waits(state(listed, 1), "coordinator:desk")).toBe(false);
+  });
+});
+
+describe("done chats", () => {
+  const under = (id: string) => ({
+    launchedFrom: { environmentId: desk, threadId: ThreadId.make(id) },
+  });
+
+  it("folds a done chat unless a chat under it is unfinished", () => {
+    const map = build(
+      stateOf({
+        chats: [
+          chat("mcp:holder"),
+          chat("mcp:busy", under("mcp:holder")),
+          chat("mcp:ended", under("mcp:holder")),
+          chat("mcp:quiet"),
+        ],
+        done: new Set(["desk:mcp:holder", "desk:mcp:ended", "desk:mcp:quiet"]),
+      }),
+    );
+
+    expect(map.children.get("talk")).toEqual(["chat:desk:mcp:holder"]);
+    expect(map.children.get("chat:desk:mcp:holder")).toEqual(["chat:desk:mcp:busy"]);
+    expect(map.children.get("done:chat:desk:mcp:holder")).toEqual(["chat:desk:mcp:ended"]);
+    expect(map.children.get("done:talk")).toEqual(["chat:desk:mcp:quiet"]);
+  });
+});
+
+describe("helpers and machines", () => {
+  const helperShell = (id: string, overrides: Partial<OrchestrationV2ThreadShell> = {}) => ({
+    environmentId: desk,
+    shell: {
+      ...v2ThreadShell,
+      id: ThreadId.make(id),
+      title: id,
+      status: "running" as const,
+      lineage: {
+        rootThreadId: ThreadId.make("mcp:owner"),
+        parentThreadId: ThreadId.make("mcp:owner"),
+        relationshipToParent: "subagent" as const,
+      },
+      ...overrides,
+    },
+  });
+  const at = (iso: string) => DateTime.makeUnsafe(iso);
+
+  it("keeps helpers of the present work, and counts the ones it has no thread for", () => {
+    const owner = {
+      ...chat("mcp:owner", {
+        status: "running",
+        latestRunId: RunId.make("run"),
+        activityRunStartedAt: at("2026-06-20T10:00:00Z"),
+      }),
+      runningSubagentCount: 3,
+    };
+    const ended = (id: string, iso: string) =>
+      helperShell(id, { status: "completed", latestRunCompletedAt: at(iso) });
+
+    const helpers = liveHelpers(owner, [
+      helperShell("one"),
+      ended("today", "2026-06-20T10:05:00Z"),
+      ended("before", "2026-06-20T09:00:00Z"),
+    ]);
+
+    expect(helpers?.named.map(({ title, done }) => [title, done])).toEqual([
+      ["one", false],
+      ["today", true],
+    ]);
+    expect(helpers?.unnamed).toBe(2);
+    expect(
+      liveHelpers({ ...owner, runningSubagentCount: 0 }, [ended("today", "2026-06-20T10:05:00Z")]),
+    ).toBeNull();
+    const failed = helperShell("failed", {
+      status: "failed",
+      latestRunCompletedAt: at("2026-06-20T10:05:00Z"),
+    });
+    expect(
+      liveHelpers({ ...owner, runningSubagentCount: 0 }, [failed])?.named.map(({ title }) => title),
+    ).toEqual(["failed"]);
+  });
+
+  it("keeps a helper whose turn ended with its question open, also once its chat goes on", () => {
+    const owner = chat("mcp:owner", {
+      status: "running",
+      latestRunId: RunId.make("run"),
+      activityRunStartedAt: at("2026-06-20T11:00:00Z"),
+    });
+    const asks = helperShell("asks", {
+      status: "completed",
+      latestRunCompletedAt: at("2026-06-20T10:05:00Z"),
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("question"),
+        kind: "user_input",
+        blocking: false,
+        createdAt: at("2026-06-20T10:04:00Z"),
+      },
+    });
+    expect(liveHelpers(owner, [asks])?.named.map(({ title, done }) => [title, done])).toEqual([
+      ["asks", false],
+    ]);
+    const failed = { ...asks, shell: { ...asks.shell, status: "failed" as const } };
+    expect(liveHelpers(owner, [failed])?.named).toHaveLength(1);
+  });
+
+  it("keeps a failed helper whose machine's clock runs behind the chat's", () => {
+    const sample = (serverTimeMs: number | undefined) =>
+      recordServerClock(attic, { serverTimeMs, requestedAtMs: 100_000, receivedAtMs: 100_000 });
+    sample(70_000);
+    try {
+      const owner = {
+        ...chat("mcp:owner", {
+          status: "running",
+          latestRunId: RunId.make("run"),
+          activityRunStartedAt: at("2026-06-20T10:00:00Z"),
+        }),
+        runningSubagentCount: 0,
+      };
+      const failed = (iso: string) => ({
+        ...helperShell("failed", { status: "failed", latestRunCompletedAt: at(iso) }),
+        environmentId: attic,
+      });
+      expect(liveHelpers(owner, [failed("2026-06-20T09:59:40Z")])?.named).toHaveLength(1);
+      expect(liveHelpers(owner, [failed("2026-06-20T09:59:20Z")])).toBeNull();
+    } finally {
+      sample(undefined);
+    }
+  });
+
+  const crowd = () => {
+    const named = (id: string, done: boolean) => ({
+      environmentId: desk,
+      threadId: ThreadId.make(id),
+      title: id,
+      createdAt: 0,
+      done,
+    });
+    return build(
+      stateOf({
+        chats: [
+          chat("mcp:launch:chief"),
+          chat("mcp:launch:lead"),
+          chat("mcp:owner"),
+          chat("mcp:ended"),
+          chat("mcp:driver", { followedFrom: { environmentId: desk, runs: true } as never }, attic),
+        ],
+        chief,
+        coordinators: [coordinator({ remoteThreads: [report(away, "far"), report(away, "off")] })],
+        done: new Set(["desk:mcp:ended"]),
+        helpers: new Map([
+          ["desk:mcp:owner", { named: [named("one", false), named("two", true)], unnamed: 2 }],
+          ["desk:mcp:launch:chief", { named: [named("three", false)], unnamed: 0 }],
+        ]),
+      }),
+    );
+  };
+
+  it("stands helpers beside their chat and joins them to it", () => {
+    const map = crowd();
+    const owner = "chat:desk:mcp:owner";
+
+    expect(new Set(map.children.get(`beside:${owner}`))).toEqual(
+      new Set(["helper:desk:one", "helper:desk:two", `helper:more:${owner}`]),
+    );
+    expect(ends(map)).toContainEqual([owner, "helper:desk:one"]);
+    expect(map.children.get("talk")).toEqual([owner]);
+  });
+
+  it("counts for each machine the rows and helpers it has, reported ones too", () => {
+    const counts = countMap(crowd());
+
+    expect({ ...counts, machines: Object.fromEntries(counts.machines) }).toEqual({
+      chats: 5,
+      helpers: 4,
+      done: 1,
+      machines: {
+        desk: { chats: 1, helpers: 4 },
+        attic: { chats: 1, helpers: 0 },
+        away: { chats: 2, helpers: 0 },
+      },
+    });
+  });
+
+  it("lists one machine's rows with Chief and the cards that hold them", () => {
+    const seen = visibleMap(crowd(), { needsYou: false, query: "", machine: attic });
+
+    expect(
+      [...seen.nodes.values()]
+        .filter(({ kind }) => kind !== "helper")
+        .map(({ id }) => id)
+        .sort(),
+    ).toEqual(["chat:attic:mcp:driver", "chief:node", "coordinator:desk"]);
   });
 });
 

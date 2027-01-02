@@ -159,7 +159,7 @@ export function NoteAddLine(props: {
             size="lg"
             className="min-w-0 flex-1"
             aria-label={gt`Add a note`}
-            placeholder={gt`Drop a line`}
+            placeholder={gt`Add a note`}
             autoComplete="off"
             enterKeyHint="done"
             maxLength={NOTE_BODY_MAX}

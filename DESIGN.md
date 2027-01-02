@@ -260,7 +260,7 @@ Tokens are applied through Tailwind's semantic names (`apps/web/src/index.css` `
 - **Message Surface** (`--message-surface`; dark `oklch(0.273791 0.025541 309.079)`, light `oklch(0.926746 0.037898 332.6)`): the user's chat bubble; in T3 Chat light also inline code.
 - **Accent Wash** (`--accent`; dark `oklch(0.364912 0.050794 308.491)`, light `oklch(0.939552 0.024286 321.664)`): ghost-button hover, highlighted menu and command items, pressed header toggles.
 - **Text levels**: `--foreground` (titles, body; assistant markdown renders at 90% opacity), `--muted-foreground` / `--secondary-label` (meta, labels, "Worked for", timestamps; dark `oklch(0.880303 0.03077 342.696)`), `--placeholder` (empty inputs), `--icon-muted`.
-- **Lines**: `--border` (dark `oklch(0.266943 0.015262 302.425)`), `--input` (control borders), `--sidebar-border` (the sidebar's right edge; T3 Chat keeps it pink in dark on purpose, see `index.css` "T3 Chat's panel divider is deliberately pink").
+- **Lines**: `--border` (dark `oklch(0.266943 0.015262 302.425)`), `--control-outline` (edges of outlined buttons, selects and fields: foreground at 60% light, 42% dark, at least 3:1 on the page in every theme), `--input` (fainter lines and control fills), `--sidebar-border` (the sidebar's right edge; T3 Chat keeps it pink in dark on purpose, see `index.css` "T3 Chat's panel divider is deliberately pink").
 
 ### Status
 
@@ -272,7 +272,7 @@ Tokens are applied through Tailwind's semantic names (`apps/web/src/index.css` `
 
 **The One Accent Rule.** `--primary` marks the single next action (send, the default button). Status colours mark state. Nothing else is coloured.
 
-A note’s kind may use the warning and info badges, always with the word “Problem” or “Idea”.
+A note may use the warning badge with the word “Problem”.
 
 ## Typography
 
@@ -310,7 +310,7 @@ Flat by default, tonal layering for structure, glass for anything that floats. T
 - **dialog-backdrop**: canvas at 60% (light) / 64% (dark), `blur(4px)`.
 - **dropdown-glass** (menus, the thread details card, context menu): popover mixed to the glass opacity plus the same blur, `1px solid` foreground at 10%. Menu popups add `shadow-[0_16px_40px_-18px_rgb(0_0_0/55%)]`, dark `0_18px_44px_-18px_rgb(0_0_0/80%)`.
 - **Composer**: `--shadow-composer: 0 1px 2px rgb(0 0 0 / 5%)` in light, none in dark; a 1px outline in `--chat-composer-outline` (`--app-theme-toolbar-border` for themes, `#241e28` for T3 Chat dark) with a 1px inset top highlight in dark. Attached banners use `--shadow-composer-dark: 0 14px 32px -18px rgb(0 0 0 / 75%)` in dark.
-- **Controls**: default/destructive buttons `shadow-xs` plus `inset 0 1px rgb(255 255 255 / 16%)` highlight, `inset 0 1px rgb(0 0 0 / 8%)` when pressed; outline buttons and inputs `shadow-xs/5` with a 1px inner top/bottom line (black 4% light, white 6% dark).
+- **Controls**: default/destructive buttons `shadow-xs` plus `inset 0 1px rgb(255 255 255 / 16%)` highlight, `inset 0 1px rgb(0 0 0 / 8%)` when pressed; outline buttons `shadow-xs/5` with a 1px bottom line (black 16%) in light and a 1px top line (white 28%) in dark; inputs the same at 4% and 6%.
 - **Tooltip**: `--popover` fill, 1px border, `shadow-md/5`, 1px inner line like controls.
 
 ### Shape
@@ -344,7 +344,7 @@ Primitives live in `apps/web/src/components/ui/*.tsx`. Compose these, never rest
 
 - **Shape:** `rounded-[var(--control-radius)]` (8px), 1px border, 500 weight, 14px on `sm:` screens. Icons default to 16px (`sm:size-4`).
 - **Sizes (desktop / touch):** `default` 32 / 36px, `sm` 28 / 32px, `xs` 24 / 28px, `lg` 36 / 40px, `xl` 40 / 44px, `compact` 28px with 6px radius and 12px text, `micro` 20px with 11px text, `icon` 32 / 36px, `icon-sm` 28 / 32px, `icon-xs` 24 / 28px, `icon-lg` 36 / 40px, `icon-xl` 40 / 44px, `icon-micro` 20px, `icon-tiny` 16px, plus `sm-pill`, `icon-sm-pill`, `multiline`, `sm-multiline`. Coarse pointers get a 44px hit area via `::after`.
-- **Variants:** `default` (primary fill, 90% on hover), `secondary`, `outline` (popover fill, `border-input`, `dark:bg-input/32`), `ghost` (transparent, `bg-accent` on hover/pressed, icons in muted foreground), `ghost-muted`, `ghost-destructive`, `destructive`, `destructive-outline`, `warning-outline`, `glass` (rounded-full `surface-glass`), `link`, `overlay`, `media-close`, `media-navigation`.
+- **Variants:** `default` (primary fill, 90% on hover), `secondary`, `outline` (popover fill, `border-control-outline`, `dark:bg-input/32`), `ghost` (transparent, `bg-accent` on hover/pressed, icons in muted foreground), `ghost-muted`, `ghost-destructive`, `destructive`, `destructive-outline`, `warning-outline`, `glass` (rounded-full `surface-glass`), `link`, `overlay`, `media-close`, `media-navigation`.
 - **States:** `focus-visible:ring-2 ring-inset ring-ring ring-offset-1`; disabled at 64% opacity; active `scale-[0.97]`.
 - `InlineButton` (same file) for text-only actions inside prose (`tone`: `default | muted | destructive | picker`).
 
@@ -369,7 +369,7 @@ Primitives live in `apps/web/src/components/ui/*.tsx`. Compose these, never rest
 
 ### Inputs (`components/ui/input.tsx`, `textarea.tsx`, `select.tsx`, `input-group.tsx`)
 
-- Wrapper `rounded-lg border border-input bg-background` (`dark:bg-input/32`), `shadow-xs/5`, 1px inner line; field 34px (30px on `sm:`), 11px horizontal padding, placeholder in `text-placeholder`.
+- Wrapper `rounded-lg border border-control-outline bg-background` (`dark:bg-input/32`), `shadow-xs/5`, 1px inner line; field 34px (30px on `sm:`), 11px horizontal padding, placeholder in `text-placeholder`.
 - Focus: `border-ring` plus a 3px inset `ring-ring/24`. Invalid: `border-destructive/36`, focused `ring-destructive/16`. Disabled 64% opacity.
 
 ### Sidebar (`components/ui/sidebar.tsx`, `components/Sidebar.tsx`, `components/sidebar/SidebarThreadRow.tsx`, `SidebarThreadHeader.tsx`)

@@ -1,5 +1,7 @@
+import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
+import { coordinatorNodeId } from "@t3tools/client-runtime/state/live-map/coordinator";
 import { withoutCallCards } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
@@ -29,6 +31,7 @@ import {
   resolveSidebarThreadStatus,
   resolveThreadLastVisitedAt,
 } from "../Sidebar.logic";
+import { mapWaitsAtom, neverWaitsAtom } from "../liveMap/liveMapAtoms";
 import { Button } from "../ui/button";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -44,7 +47,11 @@ import {
   type RunMarkSummary,
 } from "./coordinatorSidebar.logic";
 import { SidebarCoordinatorCard } from "./SidebarCoordinatorCard";
-import { TopStatusIcon, useThreadRunStatus } from "./threadRunStatus";
+import {
+  resolveThreadStatusPresentation,
+  TopStatusIcon,
+  useThreadRunStatus,
+} from "./threadRunStatus";
 
 const RUN_MARK_CLASS: Record<RunMark, string> = {
   "needs-you": "bg-warning-foreground",
@@ -170,11 +177,10 @@ function PinnedRow({
     isUnread: visited !== null && hasUnseenCompletion(visited),
     goalActive: false,
   });
-  // The turning glyph already says it is working; the row flags only what needs a look.
-  const flag =
-    feed.kind !== "live" || runStatus?.icon === "working" || runStatus?.icon === "waiting"
-      ? null
-      : runStatus;
+  const ended = runStatus === null || runStatus.icon === "done";
+  const chatsUnfinished = useAtomValue(
+    feed.kind === "live" && ended ? mapWaitsAtom(coordinatorNodeId(environmentId)) : neverWaitsAtom,
+  );
 
   const lostAt = feed.kind === "lost" ? (feed.lostSince ?? feed.receivedAt).toISOString() : null;
   let state: CoordinatorRowState;
@@ -187,6 +193,23 @@ function PinnedRow({
   else if (overseenCount(feed) === 0) state = { kind: "empty" };
   else {
     state = { kind: "runs", summary: runMarkSummary(feed, now) };
+  }
+
+  let flag = feed.kind === "live" ? runStatus : null;
+  if (flag?.icon === "working") {
+    // The turning glyph already says so.
+    flag = null;
+  } else if (flag?.icon === "waiting" || chatsUnfinished) {
+    // A thread that needs the person outranks Waiting, and only the run marks show it.
+    flag =
+      state.kind === "runs" && state.summary.needsYou > 0
+        ? null
+        : resolveThreadStatusPresentation(gt, {
+            status: "waiting",
+            goal: false,
+            woke: false,
+            unread: false,
+          });
   }
 
   const openCoordinator = () =>

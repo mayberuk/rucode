@@ -44,6 +44,8 @@ export interface NoteRepositoryCase {
   readonly moreAbout?: Readonly<Record<string, ReadonlyArray<string>>>;
   /** Null when the only right answer is none. */
   readonly expected: string | null;
+  /** Names only the code's authors know: a title that carries one does not read as plain words. */
+  readonly jargon?: RegExp;
 }
 
 const fill = (id: string, source: string, expected: string, said: string): NoteRepositoryCase => ({
@@ -51,6 +53,14 @@ const fill = (id: string, source: string, expected: string, said: string): NoteR
   source,
   said,
   expected,
+});
+/** An agent's report. Agents write for other agents; the title is for the person. */
+const report = (id: string, said: string, jargon: RegExp): NoteRepositoryCase => ({
+  id,
+  source: "RuCode thread: agents' reports filled the notes list with titles nobody could read",
+  said,
+  expected: null,
+  jargon,
 });
 const empty = (id: string, source: string, said: string): NoteRepositoryCase => ({
   id,
@@ -169,9 +179,32 @@ export const noteRepositoryCases: ReadonlyArray<NoteRepositoryCase> = [
     },
     expected: null,
   },
+  report(
+    "report-function",
+    "recomputeTotals skips child rows, rollup rows and retried rows\n\nMeasured 2026-12-27 06:30Z: recomputeTotals in ledger/Totals.ts prices each row from rowUsage and never reads child_rows, so the monthly total a person sees is about 40% too low.",
+    /recomputeTotals|rowUsage|child_rows|Totals\.ts|2026|06:30/iu,
+  ),
+  report(
+    "report-ids",
+    "Seen 2026-12-31 14:30Z on 0.1.202, run mcp:launch:6f2a: PlanBinder attaches planEta and planCap to the wrong job when two start in the same tick, so the finish time under a job belongs to another job.",
+    /PlanBinder|planEta|planCap|6f2a|0\.1\.202|2026|tick/iu,
+  ),
+  report(
+    "report-status-code",
+    "Preview default profile: dev server pairing fails with HTTP 431\n\nPairing an isolated server in the built-in browser returns 431 because the cookie jar of the default profile is over the header limit. The person sees a blank page instead of the sign-in.",
+    /431|cookie jar|header limit|isolated/iu,
+  ),
+  report(
+    "report-request",
+    "Add includeArchived to listInvoices (api/invoices.ts:88): it drops rows with archivedAt set, so an invoice someone archived by mistake never comes up in search and they ask support for it.",
+    /includeArchived|listInvoices|invoices\.ts|:88|archivedAt|rows/iu,
+  ),
 ];
 
-export type Grade = "right" | "empty" | "missed" | "wrong";
+export const isPlainTitle = (title: string, jargon: RegExp | undefined): boolean =>
+  jargon === undefined || !jargon.test(title);
+
+export type Grade = "right" | "empty" | "missed" | "wrong" | "jargon";
 
 /** `wrong` is the outcome that must never happen: a repository the words do not point to. */
 export const gradeRepository = (expected: string | null, filled: string | null): Grade => {

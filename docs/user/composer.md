@@ -16,8 +16,12 @@ Open a file chip to preview. **Unlock** uses the password on your device. Save a
 - Quote reply or plan text to [comment on it](#comment-on-an-assistant-response). Change live formatting in **Settings → Chat → Rich text composer**.
 - Type `@` to see today's open notes in the current project, or type words from a title to find a note. See [Notes](./notes.md#attach-notes-to-a-message).
 - To give the agent a [Slack conversation](./slack.md), use **Mention in composer**. The agent reads it live from Slack when the turn runs.
-- Type `@` for a thread, project path or model. A mention leaves the workspace and model unchanged. Agents read referenced threads on demand. Dragging a thread from an unlinked environment attaches a transcript instead.
+- Type `@` for a thread, project path, model, computer, or Slack person or channel. A mention leaves the workspace and model unchanged. Agents read referenced threads on demand. Dragging a thread from an unlinked environment attaches a transcript instead.
 - On web and desktop, type `#` and a PR number or search term.
+
+### Labels for links and names
+
+On web and desktop, what you write or paste turns into a short label with its state: GitLab merge requests, commits and pipelines, connected computers, tickets from a tracker you are signed in to, and Slack people and channels. The agent still gets the full link. Press `Backspace` right after a label to turn it back into text. Text in code stays as it is.
 
 ## Comment on an assistant response
 

@@ -98,6 +98,7 @@ function glabAnswer(input: Run, mergeRequestOverride: object = {}): unknown {
     };
   }
   if (path === "projects/acme%2Fapp?license=false") return { merge_method: "merge" };
+  if (path.endsWith("/pipelines/31")) return { id: 31, status: "success" };
   if (/\/labels\/[^/]+\?/.test(path)) return { name: "backend" };
   if (/\/repository\/branches\//.test(path)) {
     return { name: "feat/search", default: false, commit: { id: "head" } };
@@ -226,6 +227,10 @@ const methods: {
   getMergeTrainEntry: {
     program: "glab",
     call: (t) => t.getMergeTrainEntry({ ...target, targetBranch: "main" }),
+  },
+  getPipelineStatus: {
+    program: "glab",
+    call: (t) => t.getPipelineStatus({ ...target, pipelineId: 31 }),
   },
   listReactions: { program: "glab", call: (t) => t.listReactions(target) },
   getProjectMergeCapabilities: {

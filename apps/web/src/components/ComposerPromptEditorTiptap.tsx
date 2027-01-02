@@ -23,6 +23,7 @@ import { Paragraph } from "@tiptap/extension-paragraph";
 import StarterKit from "@tiptap/starter-kit";
 import { useGT, msg, useMessages } from "gt-react";
 import { newlineInCode, splitBlockKeepMarks } from "@tiptap/pm/commands";
+import { ReplaceStep } from "@tiptap/pm/transform";
 import { closeHistory, isHistoryTransaction, redoDepth } from "@tiptap/pm/history";
 import {
   AllSelection,
@@ -138,10 +139,17 @@ import {
   COMPOSER_UNDO_GROUP_DELAY,
   type ComposerChangeKind,
   groupUndoByChangeKind,
+  isPasteTransaction,
   markAsClipboardEdit,
   markAsCompositionReplace,
 } from "@t3tools/client-runtime/composer-editor/undo-grouping";
 import { collectInlineContextIds } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import {
+  finishedText,
+  parseComposerLinkLabel,
+  type FinishedText,
+} from "@t3tools/client-runtime/composer-editor/link-labels";
+import { isInsideMarkdownCode } from "@t3tools/shared/composerContextReferences";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { isElementOfAnyWindow } from "~/lib/ownerWindow";
 import { isRichTextFormattingShortcut } from "~/keybindings";
@@ -170,6 +178,7 @@ import {
   type TimelineScrollKey,
 } from "./chat/pageScrollController";
 import { ContextChip } from "./ContextChip";
+import { LinkLabelChip } from "./chat/LinkLabelChip";
 import {
   ComposerContextActionsContext,
   ComposerContextReferenceChip,
@@ -207,7 +216,18 @@ import type { SpeechStreamText } from "@t3tools/contracts/speech";
 import { ComposerNoteHoverCard } from "./chat/notePicker/ComposerNoteHoverCard";
 import { NOTE_CONTEXT_KIND, type NoteChipRef } from "~/lib/noteContext";
 
+/** What a finished word stands for: the last `length` characters become `source`. */
+export interface RecognizedLabel {
+  readonly length: number;
+  /** A promise when whether it is a label has to be asked; the word stays text until then. */
+  readonly source: string | Promise<string | null>;
+  /** Called once the label is in the text, such as to store the record it refers to. */
+  readonly onInserted?: () => void;
+}
+
 export interface ComposerPromptEditorHandle {
+  /** Labels the word at the caret, which sending finishes as a space would. */
+  finishWord: () => void;
   focus: () => void;
   focusAt: (cursor: number) => void;
   focusAtEnd: () => void;
@@ -247,6 +267,8 @@ export interface ComposerPromptEditorProps {
   importContextFragment?:
     | ((fragment: ComposerContextClipboardFragment) => ReadonlyMap<string, string>)
     | undefined;
+  recognizeLabel?: ((finished: FinishedText) => RecognizedLabel | null) | undefined;
+  labelPastedText?: ((text: string) => string) | undefined;
   skills: ReadonlyArray<ServerProviderSkill>;
   disabled: boolean;
   workspaceUnavailable?: boolean;
@@ -901,6 +923,50 @@ function ComposerContextReferenceNodeView({ node, editor, getPos, deleteNode }: 
   );
 }
 
+const ComposerLinkLabelExtension = Node.create({
+  name: "composer-link-label",
+  group: "inline",
+  inline: true,
+  atom: true,
+  selectable: true,
+  addAttributes() {
+    return {
+      text: { default: "" },
+      url: { default: "" },
+      source: { default: "" },
+    };
+  },
+  parseHTML() {
+    return [{ tag: "span[data-composer-link-label]" }];
+  },
+  renderHTML({ HTMLAttributes }) {
+    return ["span", { "data-composer-link-label": "", ...HTMLAttributes }];
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(ComposerLinkLabelNodeView);
+  },
+});
+
+function ComposerLinkLabelNodeView({ node }: NodeViewProps) {
+  const { environmentId, projectId, openPullRequest } = use(ComposerContextActionsContext);
+  const { text, url } = node.attrs as { text: string; url: string };
+  const label = parseComposerLinkLabel(text, url);
+  return (
+    <NodeViewWrapper as="span" className={CHIP_NODE_SELECTION_CLASS_NAME}>
+      {label === null ? (
+        text
+      ) : (
+        <LinkLabelChip
+          label={label}
+          environmentId={environmentId}
+          projectId={projectId}
+          onOpen={label.kind === "change-request" ? openPullRequest : undefined}
+        />
+      )}
+    </NodeViewWrapper>
+  );
+}
+
 /** Wait for a character after '- ' so task markers reach their input rule before becoming bullets. */
 function listMarkerInputRule(find: RegExp, listType: "bulletList" | "orderedList"): InputRule {
   return new InputRule({
@@ -1320,6 +1386,22 @@ function installSteadyIdleCaret(editor: TiptapEditor) {
   };
 }
 
+const FINISHED_WORD_REACH = 200;
+
+/** Undo, pastes and chips placed by a command are not a word being finished. */
+function typedAtCaret(view: EditorView, transaction: Transaction): boolean {
+  const step = transaction.steps.at(-1);
+  return (
+    !view.composing &&
+    !isHistoryTransaction(transaction) &&
+    !isPasteTransaction(transaction) &&
+    step instanceof ReplaceStep &&
+    step.slice.content.childCount === 1 &&
+    step.slice.content.firstChild?.isText === true &&
+    step.from + step.slice.size === view.state.selection.from
+  );
+}
+
 const SILENT_SELECTION_META = "composerSilentSelection";
 
 const questionAnswerKey = (draftKey: string) => `${draftKey}\u0000answer`;
@@ -1432,6 +1514,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerModelExtension,
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
+    ComposerLinkLabelExtension,
     ComposerChipSelectionExtension,
     ComposerDictationPreviewExtension,
     ComposerImeSelectAll,
@@ -1536,6 +1619,8 @@ function ComposerPromptEditorTiptapInner(
     noteContexts = NO_NOTE_CONTEXTS,
     buildContextClipboardFragment,
     importContextFragment,
+    recognizeLabel,
+    labelPastedText,
     skills,
     disabled,
     workspaceUnavailable = false,
@@ -1578,6 +1663,8 @@ function ComposerPromptEditorTiptapInner(
     onPageScrollRelease,
     isPathQueryActive,
     importContextFragment,
+    recognizeLabel,
+    labelPastedText,
   }));
 
   const { environmentId } = use(ComposerContextActionsContext);
@@ -1648,6 +1735,113 @@ function ComposerPromptEditorTiptapInner(
     onSubmitAndSend: onCitationSubmitAndSend ?? (() => false),
   };
 
+  // Words whose label was taken back stay text until the draft is sent or cleared.
+  const keptPlainRef = useRef(new Set<string>());
+  const freshLabelRef = useRef<{
+    doc: ProseMirrorNode;
+    from: number;
+    caret: number;
+    plain: string;
+  } | null>(null);
+
+  const placeLabel = (view: EditorView, from: number, plain: string, source: string) => {
+    const [line] = buildTiptapContent(source, () => null) as JSONContent[];
+    const atom = line?.content?.[0];
+    if (!atom || atom.type === "text") return;
+    const { doc, schema, tr } = view.state;
+    const to = from + plain.length;
+    const node = schema.nodeFromJSON(atom).mark(doc.resolve(to).marks());
+    view.dispatch(tr.replaceWith(from, to, node));
+    const { doc: labelled, selection } = view.state;
+    const typedSince = selection.from - (from + node.nodeSize);
+    freshLabelRef.current =
+      typedSince === 0 || typedSince === 1
+        ? { doc: labelled, from, caret: selection.from, plain }
+        : null;
+  };
+
+  const isCodeRange = (doc: ProseMirrorNode, from: number, to: number) => {
+    const code = doc.type.schema.marks.code;
+    if (doc.resolve(from).parent.type.spec.code || (code && doc.rangeHasMark(from, to, code)))
+      return true;
+    const map = serializeEditorDoc(doc);
+    return isInsideMarkdownCode(map.value, flatToMarkdown(map, pmToFlat(map, to)));
+  };
+
+  /** An answer can come after more typing, so the word is found again where it still stands. */
+  const labelWordLater = async (
+    view: EditorView,
+    plain: string,
+    answer: Promise<string | null>,
+  ) => {
+    const draft = appliedDraftKeyRef.current;
+    const source = await answer;
+    if (
+      source === null ||
+      view.isDestroyed ||
+      appliedDraftKeyRef.current !== draft ||
+      keptPlainRef.current.has(plain)
+    )
+      return;
+    const { doc } = view.state;
+    let found: number | null = null;
+    doc.descendants((node, pos) => {
+      if (!node.isText || !node.text) return;
+      for (
+        let at = node.text.indexOf(plain);
+        at !== -1;
+        at = node.text.indexOf(plain, at + plain.length)
+      ) {
+        const around = `${node.text[at - 1] ?? " "}${node.text[at + plain.length] ?? " "}`;
+        if (!/[\p{L}\p{N}_/-]/u.test(around)) found = pos + at;
+      }
+    });
+    if (found !== null && !isCodeRange(doc, found, found + plain.length))
+      placeLabel(view, found, plain, source);
+  };
+
+  /** Reads only the line's last characters, so its cost does not grow with the message. */
+  const finishWord = (view: EditorView, atEnd = false) => {
+    const { recognizeLabel } = readCallbacks();
+    const { $from, empty } = view.state.selection;
+    if (literalText || !recognizeLabel || !empty || $from.parent.type.spec.code) return;
+    if (atEnd && /^[\p{L}\p{N}_-]/u.test($from.nodeAfter?.text ?? "")) return;
+    const line = $from.parent.textBetween(
+      Math.max(0, $from.parentOffset - FINISHED_WORD_REACH),
+      $from.parentOffset,
+      undefined,
+      "\uFFFC",
+    );
+    const finished = finishedText(atEnd ? `${line} ` : line);
+    const label = finished === null ? null : recognizeLabel(finished);
+    if (finished === null || label === null) return;
+    const to = $from.pos - (line.length - finished.before.length);
+    const from = to - label.length;
+    const plain = finished.before.slice(-label.length);
+    if (keptPlainRef.current.has(plain) || isCodeRange(view.state.doc, from, to)) return;
+    if (typeof label.source === "string") {
+      placeLabel(view, from, plain, label.source);
+      label.onInserted?.();
+      return;
+    }
+    void labelWordLater(view, plain, label.source);
+  };
+
+  /** Backspace right after a label, or after the character that finished it, gives the text back. */
+  const takeLabelBack = (view: EditorView): boolean => {
+    const fresh = freshLabelRef.current;
+    const { doc, schema, selection, tr } = view.state;
+    if (!fresh || fresh.doc !== doc || !selection.empty || selection.from !== fresh.caret)
+      return false;
+    const node = doc.nodeAt(fresh.from);
+    if (!node) return false;
+    keptPlainRef.current.add(fresh.plain);
+    view.dispatch(
+      tr.replaceWith(fresh.from, fresh.from + node.nodeSize, schema.text(fresh.plain, node.marks)),
+    );
+    return true;
+  };
+
   const handleEditorChange = (updated: TiptapEditor, transaction: Transaction) => {
     const map = serializeEditorDoc(updated.state.doc);
     const contextIds = literalText ? [] : [...map.contextIds];
@@ -1666,6 +1860,7 @@ function ComposerPromptEditorTiptapInner(
     const previousSelectionRange = selectionRangeRef.current;
     selectionRangeRef.current = nextSelectionRange;
     setIsEmpty(nextValue.length === 0);
+    if (nextValue.length === 0) keptPlainRef.current.clear();
     const previousSnapshot = snapshotRef.current;
     if (previousSnapshot.value.length === 0 && nextValue.length > 0) setReplacedOfferId(offerId);
     const snapshotChanged = !(
@@ -1748,6 +1943,30 @@ function ComposerPromptEditorTiptapInner(
 
   const capturedPastes = useRef(new WeakMap<ClipboardEvent, PastedComposerClipboard>());
 
+  const labelPaste = (
+    text: string,
+  ): {
+    text: string;
+    /** Set when the paste is one label and nothing else, which Backspace can take back. */
+    plain?: string;
+    later?: { word: string; source: Promise<string | null> };
+    onInserted?: (() => void) | undefined;
+  } => {
+    const { recognizeLabel, labelPastedText } = readCallbacks();
+    const word = text.trim();
+    const isOneWord = word !== "" && !/\s/.test(word);
+    const label = isOneWord ? recognizeLabel?.({ before: word, mayContinue: false }) : null;
+    if (label?.length === word.length) {
+      return typeof label.source === "string"
+        ? { text: label.source, plain: word, onInserted: label.onInserted }
+        : { text, later: { word, source: label.source } };
+    }
+    const labelled = labelPastedText?.(text) ?? text;
+    return labelled !== text && isOneWord
+      ? { text: labelled.trim(), plain: word }
+      : { text: labelled };
+  };
+
   /** `newLineAt` inserts on a fresh line created at that block boundary, in the same undo step. */
   const insertClipboardText = (
     view: EditorView,
@@ -1795,10 +2014,18 @@ function ComposerPromptEditorTiptapInner(
       return true;
     }
     let text = importPastedComposerText(paste, readCallbacks().importContextFragment);
+    // After an open quote the paste is an argument, which must stay as it is.
+    const quoted =
+      !onNewLine &&
+      /["'`]$/.test($pasteFrom.parent.textBetween(0, $pasteFrom.parentOffset, undefined, "\uFFFC"));
+    const label = literalText || paste.plainTextOnly || quoted ? null : labelPaste(text);
+    if (label !== null) text = label.text;
     const tokens = literalText ? [] : collectComposerPromptInlineTokens(`${text}\n`);
     const isChip = (token: (typeof tokens)[number] | undefined) =>
       token?.type === "secret" ||
       token?.type === "mention" ||
+      token?.type === "link-label" ||
+      (token?.type === "context-reference" && label?.plain !== undefined) ||
       (token?.type === "skill" && skillLabelFor(token.value) !== null) ||
       (token?.type === "model" && isKnownModel(token.instanceId, token.model));
     const lastToken = tokens.at(-1);
@@ -1908,6 +2135,14 @@ function ComposerPromptEditorTiptapInner(
         },
       );
       scrollTiptapCaretIntoView(editorInstance);
+      label?.onInserted?.();
+      if (label?.later) void labelWordLater(view, label.later.word, label.later.source);
+      if (label?.plain !== undefined) {
+        const { doc, selection } = view.state;
+        const from = selection.from - 2;
+        if (from > 0 && doc.nodeAt(from)?.isAtom && !doc.nodeAt(from)?.isText)
+          freshLabelRef.current = { doc, from, caret: selection.from, plain: label.plain };
+      }
     }
     return true;
   };
@@ -1955,6 +2190,13 @@ function ComposerPromptEditorTiptapInner(
             }
             return false;
           },
+          // Phone keyboards commit a word and its space as one composition.
+          compositionend: (view) => {
+            queueMicrotask(() => {
+              if (!view.isDestroyed && !view.composing) finishWord(view);
+            });
+            return false;
+          },
           // Composer commands keep precedence; otherwise true skips the editor's keymaps without
           // preventDefault, so a bound app command still runs.
           keydown: (view, event) => {
@@ -1991,6 +2233,15 @@ function ComposerPromptEditorTiptapInner(
           },
         },
         handleKeyDown: (view, event) => {
+          if (
+            event.key === "Backspace" &&
+            !event.metaKey &&
+            !event.ctrlKey &&
+            !event.altKey &&
+            takeLabelBack(view)
+          ) {
+            return true;
+          }
           if (isTimelineScrollKey(event.key)) {
             const { onPageScrollKeyDown, onPageScrollRelease } = readCallbacks();
             const key = getTimelinePageScrollKey({
@@ -2223,6 +2474,7 @@ function ComposerPromptEditorTiptapInner(
               return true;
             }
             event.preventDefault();
+            finishWord(view, true);
             if (
               (isTaskItem || isListItem) &&
               instance &&
@@ -2377,6 +2629,8 @@ function ComposerPromptEditorTiptapInner(
           }
         }
         handleEditorChange(updated, transaction);
+        if (!isApplyingControlledUpdateRef.current && typedAtCaret(updated.view, transaction))
+          finishWord(updated.view);
       },
       onSelectionUpdate: ({ editor: updated, transaction }) => {
         handleEditorChange(updated, transaction);
@@ -2809,6 +3063,9 @@ function ComposerPromptEditorTiptapInner(
   useImperativeHandle(
     editorRef,
     () => ({
+      finishWord: () => {
+        if (editor?.isEditable) finishWord(editor.view, true);
+      },
       focus: () => {
         // The collapsed cursor cannot say where inside `$name` text a caret
         // sits, so restoring the caret passes along its exact offset.

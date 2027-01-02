@@ -37,6 +37,25 @@ export function groupEnvironmentsByMachine<Entry extends MachineIdentityEntry>(
   }));
 }
 
+/**
+ * The bare machine names a person can write. A machine with several logins means the chat's own
+ * one; from another machine it could be any of them, so it is left out.
+ */
+export function writtenMachineNames(
+  entries: ReadonlyArray<Pick<MachineIdentityEntry, "environmentId" | "machineLabel">>,
+  ownEnvironmentId: EnvironmentId,
+): ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }> {
+  return entries.flatMap(({ environmentId, machineLabel }) =>
+    machineLabel !== null &&
+    (environmentId === ownEnvironmentId ||
+      entries.every(
+        (other) => other.environmentId === environmentId || other.machineLabel !== machineLabel,
+      ))
+      ? [{ environmentId, label: machineLabel }]
+      : [],
+  );
+}
+
 export function environmentDisplayLabel(
   entry: MachineIdentityEntry,
   all: ReadonlyArray<MachineIdentityEntry>,

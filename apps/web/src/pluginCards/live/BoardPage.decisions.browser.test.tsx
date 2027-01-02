@@ -223,7 +223,7 @@ it.each([
     .toHaveClass("border-primary");
   await expect
     .element(group.getByRole("button", { name: "Skip checkout" }))
-    .toHaveClass("border-input");
+    .toHaveClass("border-control-outline");
 });
 
 it.each([
@@ -270,7 +270,7 @@ it("undoes only the picked decision and never sends it", async () => {
   expect(env.answer).not.toHaveBeenCalled();
 
   const undo = toast.getByRole("button", { name: "Undo" });
-  await expect.element(undo).toHaveClass("border-input");
+  await expect.element(undo).toHaveClass("border-control-outline");
   await undo.click();
   await expect.element(question).toBeVisible();
   await expect.element(group.getByText("2", { exact: true })).toBeVisible();

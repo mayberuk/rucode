@@ -199,6 +199,7 @@ const toRow = (note: Note): NoteRow => ({
   blocks: note.blocks,
   built: note.built,
   checking: note.repeatOf?.state === "checking",
+  ...(note.status === "picked-up" ? { picked: note.picked } : {}),
   brokeAgain: note.brokeAgain !== null,
   heldTwice: note.repeatOf?.state === "held-twice",
   created: note.created,
@@ -372,23 +373,36 @@ const make = Effect.gen(function* () {
           );
     const all = yield* notes.list;
     const compare =
-      input.by === undefined
+      input.by === undefined && input.order === undefined
         ? compareNotes(input.tab, input.today)
-        : compareNotesIgnoringAuthor(input.tab, input.today);
+        : compareNotesIgnoringAuthor(input.tab, input.today, input.order);
     const inTab = all.filter((note) => noteTab(note) === input.tab);
     const inRepository =
       input.repository === undefined
         ? inTab
         : inTab.filter((note) => note.repository === input.repository);
+    const metadata =
+      after === null || input.metadataOnly
+        ? {
+            counts: {
+              yours: inRepository.filter((note) => !isAgentNote(note)).length,
+              agents: inRepository.filter(isAgentNote).length,
+            },
+            repositories: [...new Set(inTab.flatMap(({ repository }) => repository ?? []))],
+          }
+        : {};
+    if (input.metadataOnly) {
+      return { ...metadata, rows: [], nextCursor: null, pickedUp: [] };
+    }
     const rest = inRepository
       .filter((note) => isByAuthor(note, input.by))
       .filter((note) => after === null || compare(note, after) > 0)
       .toSorted(compare);
     const page = rest.slice(0, PAGE_SIZE);
     const last = page.at(-1);
-    const agents = inRepository.filter(isAgentNote).length;
     return {
       rows: page.map(toRow),
+      ...(input.order === undefined ? {} : { order: input.order }),
       nextCursor:
         last === undefined || rest.length === page.length
           ? null
@@ -406,16 +420,7 @@ const make = Effect.gen(function* () {
         .filter((note) => note.status === "picked-up")
         .toSorted(compareNotesIgnoringAuthor("open", input.today))
         .map(({ key, title }) => ({ key, title })),
-      ...(after === null
-        ? {
-            counts: { yours: inRepository.length - agents, agents },
-            repositories: [
-              ...new Set(
-                inTab.flatMap(({ repository }) => (repository === null ? [] : [repository])),
-              ),
-            ],
-          }
-        : {}),
+      ...metadata,
     };
   });
 
@@ -438,19 +443,22 @@ const make = Effect.gen(function* () {
 
   const search: NoteActions["Service"]["search"] = Effect.fn("NoteActions.search")(function* ({
     query,
+    page,
   }) {
     const all = yield* notes.list;
     // Quotes around nothing hold no word, and the matcher takes no words as matching everything.
     if (messageSearchTokens(query).words.length === 0) return { matches: [] };
     const match = messageMatcher(query);
     const matches = all.flatMap((note): ReadonlyArray<NoteMatch> => {
+      if (page?.repository !== undefined && note.repository !== page.repository) return [];
       const { writeUp } = note;
+      const heading = page && note.repository ? `${note.title}\n${note.repository}` : note.title;
       const text = [
         note.said,
         ...note.also.map((repeat) => repeat.text),
         ...(writeUp === null ? [] : [writeUp.gist, writeUp.want, writeUp.where, ...writeUp.done]),
         // Lets one searched word be in the title and another in the text.
-        note.title,
+        heading,
       ].join("\n");
       const found = match(text);
       if (found === null) return [];
@@ -460,12 +468,15 @@ const make = Effect.gen(function* () {
           title: note.title,
           status: note.status,
           someday: note.someday,
-          snippet: match(note.title) === null ? searchSnippet(text, found.offset) : null,
+          snippet: match(heading) === null ? searchSnippet(text, found.offset) : null,
+          ...(page === undefined ? {} : { row: toRow(note) }),
           quality: found.quality,
           created: note.created,
         },
       ];
     });
+    const offset = page?.offset ?? 0;
+    const end = offset + (page === undefined ? SEARCH_LIMIT : PAGE_SIZE);
     return {
       matches: matches
         .toSorted(
@@ -474,7 +485,8 @@ const make = Effect.gen(function* () {
             Number(b.snippet === null) - Number(a.snippet === null) ||
             Date.parse(b.created) - Date.parse(a.created),
         )
-        .slice(0, SEARCH_LIMIT),
+        .slice(offset, end),
+      ...(page === undefined ? {} : { nextOffset: end < matches.length ? end : null }),
     };
   });
 

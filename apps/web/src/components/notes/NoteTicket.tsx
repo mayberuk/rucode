@@ -119,7 +119,7 @@ export function NoteTicket(props: {
     ? [
         {
           line: "gist" as const,
-          label: writeUp.kind === "idea" ? gt`The idea` : gt`What happens`,
+          label: writeUp.kind === "idea" ? gt`Summary` : gt`What happens`,
         },
         { line: "want" as const, label: gt`What you want` },
         { line: "where" as const, label: gt`Where` },

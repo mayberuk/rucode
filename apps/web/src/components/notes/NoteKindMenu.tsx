@@ -2,15 +2,12 @@ import type { NoteKind } from "@t3tools/contracts/note";
 import { useGT } from "gt-react";
 import { ChevronDownIcon } from "lucide-react";
 import { Badge } from "~/components/ui/badge";
-import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
+import { Button } from "~/components/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
 
 export function NoteKindBadge({ kind }: { kind: NoteKind }) {
   const gt = useGT();
-  return (
-    <Badge variant={kind === "problem" ? "warning" : "info"}>
-      {kind === "problem" ? gt`Problem` : gt`Idea`}
-    </Badge>
-  );
+  return kind === "problem" ? <Badge variant="warning">{gt`Problem`}</Badge> : null;
 }
 
 export function NoteKindMenu(props: {
@@ -19,31 +16,28 @@ export function NoteKindMenu(props: {
   onChange: (kind: NoteKind) => void;
 }) {
   const gt = useGT();
-  const { kind } = props;
+  if (props.kind !== "problem") {
+    return (
+      <Button
+        size="xs"
+        variant="ghost-muted"
+        disabled={props.disabled}
+        onClick={() => props.onChange("problem")}
+      >
+        {gt`Mark as problem`}
+      </Button>
+    );
+  }
   return (
     <Menu>
       <MenuTrigger
         disabled={props.disabled}
-        render={
-          <Badge
-            render={<button type="button" />}
-            variant={kind === "problem" ? "warning" : "info"}
-            size="control"
-          />
-        }
+        render={<Badge render={<button type="button" />} variant="warning" size="control" />}
       >
-        {kind === "problem" ? gt`Problem` : gt`Idea`} <ChevronDownIcon aria-hidden />
+        {gt`Problem`} <ChevronDownIcon aria-hidden />
       </MenuTrigger>
       <MenuPopup align="start">
-        <MenuRadioGroup
-          value={kind}
-          onValueChange={(value) => {
-            if ((value === "idea" || value === "problem") && value !== kind) props.onChange(value);
-          }}
-        >
-          <MenuRadioItem closeOnClick value="problem">{gt`Problem`}</MenuRadioItem>
-          <MenuRadioItem closeOnClick value="idea">{gt`Idea`}</MenuRadioItem>
-        </MenuRadioGroup>
+        <MenuItem onClick={() => props.onChange("idea")}>{gt`Remove problem label`}</MenuItem>
       </MenuPopup>
     </Menu>
   );

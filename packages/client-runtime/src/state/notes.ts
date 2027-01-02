@@ -1,6 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { Note, NotesListResult } from "@t3tools/contracts/note";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -8,11 +9,32 @@ import * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import type { EnvironmentThreadShell } from "./models.ts";
+import { resolveThreadListStatus } from "./threadStatus.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
 } from "./runtime.ts";
+
+export function noteWorkState(chat: EnvironmentThreadShell | null) {
+  if (chat === null) return "picked-up";
+  const status = resolveThreadListStatus(chat);
+  const background =
+    (chat.runningSubagentCount ?? 0) > 0 ||
+    backgroundWorkHoldsCompletion(chat.pendingBackgroundTasks);
+  if (status === "working" || status === "preparing" || (status === "ready" && background)) {
+    return "working";
+  }
+  const finished =
+    chat.goal === null ? chat.latestRun?.status === "completed" : chat.goal.status === "complete";
+  return status === "ready" &&
+    !chat.hasActionableProposedPlan &&
+    !chat.source.latestRunQuiet &&
+    finished
+    ? "ready"
+    : "picked-up";
+}
 
 const BUSY_REFRESH_INTERVAL_MS = 2_000;
 const STALE_TIME_MS = 30_000;

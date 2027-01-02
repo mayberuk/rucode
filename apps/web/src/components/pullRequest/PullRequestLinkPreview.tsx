@@ -1,4 +1,8 @@
 import type { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card";
+import {
+  changeRequestSigil,
+  sourceControlClients,
+} from "@t3tools/client-runtime/source-control-clients";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import { T, useMessages, Var } from "gt-react";
 import { parsePullRequestAnchor, pullRequestLinkCommit } from "@t3tools/shared/pullRequestAnchor";
@@ -156,7 +160,12 @@ export function PullRequestLinkPreview({
               <div className="min-w-0">
                 <div className="flex min-w-0 items-center gap-1.5 text-2xs text-muted-foreground">
                   <span className="min-w-0 truncate">{card.repository}</span>
-                  <span className="shrink-0">#{card.number}</span>
+                  <span className="shrink-0">
+                    {changeRequestSigil(
+                      sourceControlClients.findByChangeRequestUrl(card.url)?.kind,
+                    )}
+                    {card.number}
+                  </span>
                   <span aria-hidden>·</span>
                   {state === null ? null : (
                     <span className="inline-flex shrink-0 items-center gap-1">

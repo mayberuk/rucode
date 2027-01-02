@@ -43,7 +43,11 @@ vi.mock(import("../../state/environments"), async (importOriginal) => ({
   ...(await importOriginal()),
   useConnectedEnvironmentIds: () => knownEnvironments.connected.map((id) => EnvironmentId.make(id)),
   useEnvironmentIdentities: () =>
-    knownEnvironments.listed.map((id) => ({ environmentId: EnvironmentId.make(id), label: id })),
+    knownEnvironments.listed.map((id) => ({
+      environmentId: EnvironmentId.make(id),
+      label: id,
+      machineLabel: null,
+    })),
   useIssuesSupported: () => knownEnvironments.issuesSupported,
 }));
 

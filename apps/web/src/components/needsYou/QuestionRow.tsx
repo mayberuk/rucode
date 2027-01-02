@@ -15,7 +15,7 @@ import { useNowMinute } from "~/hooks/useNowMinute";
 import { textDirection } from "~/textDirection";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
-import { useQuestionText } from "../accountAsk/AccountAskCard";
+import { AccountAskLine, useQuestionText } from "../accountAsk/AccountAskCard";
 import { InboxItem, Receipt, RowMeta } from "./InboxItem";
 import { QuestionDetail } from "./QuestionDetail";
 import { type AnswerListener, useQuestionAnswer } from "./useQuestionAnswer";
@@ -56,6 +56,7 @@ function Answered(props: {
   return (
     <Receipt
       title={props.headline}
+      note={<AccountAskLine accountAsk={question.accountAsk} />}
       saving={pending === null}
       problem={answer.problem}
       action={
@@ -95,6 +96,7 @@ export function AnsweredEarlier(props: { question: InboxQuestion; optionKey: str
   return (
     <Receipt
       title={splitQuestion(questionText(question)).headline}
+      note={<AccountAskLine accountAsk={question.accountAsk} />}
       dropped={optionKey === null}
       action={
         thread ? (
@@ -152,6 +154,7 @@ export function QuestionRow(props: {
   return (
     <InboxItem
       title={headline}
+      note={props.open ? null : <AccountAskLine accountAsk={question.accountAsk} />}
       open={props.open}
       onOpenChange={props.onOpenChange}
       meta={

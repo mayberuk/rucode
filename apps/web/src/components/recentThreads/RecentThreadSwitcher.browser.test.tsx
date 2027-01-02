@@ -198,7 +198,7 @@ function createTestRegistry() {
       seed(environmentProjects.projectsAtom, [PROJECT]),
       seed(sidebarProviderEntriesAtom, new Map()),
       seed(environmentSummaries.identitiesAtom, [
-        { environmentId: ENVIRONMENT_ID, label: "Render scenarios" },
+        { environmentId: ENVIRONMENT_ID, label: "Render scenarios", machineLabel: null },
       ]),
       seed(
         environmentSummaries.machineByIdAtom,

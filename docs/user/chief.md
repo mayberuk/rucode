@@ -105,6 +105,10 @@ Unless the list is Off, a chat called **List of promises: live view** gets a pos
 
 The map shows Chief, your coordinators and your chats as linked cards, so you can see how the work fits together. Open it from the button beside **Chief** in the sidebar, from the same button in Chief's chat header, or with **Open map** in the command palette.
 
+Chief is at the top. Solid lines lead to what it runs, dotted lines to what it only follows. Each helper has its own card with its model's icon and its state. A phone draws no lines and lists the helpers at the bottom.
+
+With several machines, each has a button along the bottom. Point at one to see what runs there, or choose it to keep the rest faded. On a phone, choosing one shows only its cards.
+
 Search finds cards by name, project and machine. **Needs you** narrows the map to cards with a question waiting for you. A machine that drops out keeps its cards, which show **Reconnecting** in place of a status and, after a minute, **Offline** with how long it has been gone.
 
 ## Time and cost

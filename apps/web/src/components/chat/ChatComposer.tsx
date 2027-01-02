@@ -24,7 +24,20 @@ import {
   runtimeModeDenial,
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
-import { usePrimaryEnvironmentId } from "../../state/environments";
+import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../../state/environments";
+import { writtenMachineNames } from "@t3tools/client-runtime/machine-identity";
+import { issueTrackerEnvironment } from "../../state/issueTrackers";
+import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
+import {
+  endingName,
+  formatComposerLinkLabel,
+  isTicketShaped,
+  labelPastedLinks,
+  lastWord,
+  typedChangeRequestSource,
+  typedTicketSource,
+  type FinishedText,
+} from "@t3tools/client-runtime/composer-editor/link-labels";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
   importPastedComposerText,
@@ -252,6 +265,7 @@ import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection
 import {
   type ComposerCitationCommentRequest,
   type ComposerPromptEditorHandle,
+  type RecognizedLabel,
   ComposerPromptEditorTiptap as ComposerPromptEditor,
 } from "../ComposerPromptEditorTiptap";
 import {
@@ -286,8 +300,13 @@ import {
 import { rememberCopiedComposerAttachments } from "~/lib/copiedComposerAttachments";
 import { useThreadContextDrop, threadContextDropTargetProps } from "./threadContextDrag";
 import { droppedThreadContextRecord } from "./threadContextDrop.logic";
-import { readThreadShell, useQuietThreadProjection, useServerConfigs } from "~/state/entities";
-import { useLinkedEnvironments } from "~/state/peerLinks";
+import {
+  readProject,
+  readThreadShell,
+  useQuietThreadProjection,
+  useServerConfigs,
+} from "~/state/entities";
+import { offersLinkedEnvironmentsAtom, useLinkedEnvironments } from "~/state/peerLinks";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import { threadContextAttachment } from "~/lib/threadContextAttachment";
 import {
@@ -2861,6 +2880,50 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   };
 
   const { onUsageLimitsCommand } = props;
+  const identities = useEnvironmentIdentities();
+  const namesComputers = useAtomValue(offersLinkedEnvironmentsAtom(environmentId));
+  const readTrackerConnections = useAtomQueryRunner(issueTrackerEnvironment.connections, {
+    reportFailure: false,
+  });
+  const readRepositoryIdentity = () =>
+    activeProjectId === null
+      ? null
+      : readProject({ environmentId, projectId: activeProjectId })?.repositoryIdentity;
+  const recognizeLabel = useStableCallback(
+    ({ before, mayContinue }: FinishedText): RecognizedLabel | null => {
+      const word = lastWord(before);
+      const changeRequest = typedChangeRequestSource(word, readRepositoryIdentity());
+      if (changeRequest !== null) return { length: word.length, source: changeRequest };
+      if (isTicketShaped(word)) {
+        return {
+          length: word.length,
+          source: readTrackerConnections({ environmentId, input: {} }).then((result) =>
+            result._tag === "Success" ? typedTicketSource(word, result.value) : null,
+          ),
+        };
+      }
+      // Answers to a question hold text only, so a computer's record would have nowhere to go.
+      if (mayContinue || !namesComputers || questionAttachmentTarget !== null) return null;
+      const computer = endingName(before, [
+        ...identities,
+        ...Array.from(linkedEnvironments, ([id, label]) => ({ environmentId: id, label })),
+        ...writtenMachineNames(identities, environmentId),
+      ]);
+      if (computer === null) return null;
+      const record = environmentContextRecord(computer.environmentId, computer.label);
+      return {
+        length: computer.label.length,
+        source: formatInlineContextReference(environmentContextReference(record)),
+        onInserted: () =>
+          addComposerDraftEnvironmentContexts(composerDraftTarget, [record], {
+            appendReference: false,
+          }),
+      };
+    },
+  );
+  const labelPastedText = useStableCallback((text: string) =>
+    labelPastedLinks(text, readRepositoryIdentity()),
+  );
   const insertSkillText = useStableCallback(
     (input: {
       sessionKey: string;
@@ -3173,6 +3236,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       }
       return;
     }
+    if (item.type === "slack") {
+      const replacement = `${formatComposerLinkLabel(item.label, item.mentionable.url)} `;
+      const replacementRangeEnd = extendReplacementRangeForTrailingSpace(
+        snapshot.value,
+        trigger.rangeEnd,
+        replacement,
+      );
+      const applied = applyPromptReplacement(trigger.rangeStart, replacementRangeEnd, replacement, {
+        expectedText: snapshot.value.slice(trigger.rangeStart, replacementRangeEnd),
+      });
+      if (applied) setComposerHighlightedItemId(null);
+      return;
+    }
     if (item.type === "environment") {
       if (trigger.kind !== "path") return;
       const record = environmentContextRecord(item.environmentId, item.label);
@@ -3288,6 +3364,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
   ) => {
     const sendIntent = options?.staysInThread ? "foreground" : submissionIntent;
+    composerEditorRef.current?.finishWord();
     if (voiceInputActive && !options?.afterDictation) {
       event?.preventDefault();
       if (speechInput.freezesEditor) return false;
@@ -5298,7 +5375,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         previewAnnotations: composerPreviewAnnotations,
         reviewComments: composerReviewComments,
         threadContexts: composerThreadContexts,
-        environmentContexts: composerEnvironmentContexts,
+        // Sending can label the last word, whose record this render has not seen.
+        environmentContexts:
+          getComposerDraft(composerDraftTarget)?.environmentContexts ?? composerEnvironmentContexts,
         slackContexts: composerSlackContexts,
         selectedPromptEffort,
         selectedModelSelection,
@@ -5901,6 +5980,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                     noteContexts={composerNoteContextsById}
                     buildContextClipboardFragment={buildContextClipboardFragmentStable}
                     importContextFragment={importContextFragmentStable}
+                    recognizeLabel={recognizeLabel}
+                    labelPastedText={labelPastedText}
                     skills={selectedProviderSkills}
                     className={cn(showMobilePendingAnswerActions && "max-sm:pb-12")}
                     onChange={onEditorChange}

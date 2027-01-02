@@ -77,9 +77,15 @@ export function compareNotes(
 export function compareNotesIgnoringAuthor(
   tab: NoteTab,
   today: string,
+  order?: "date",
 ): (a: OrderFields, b: OrderFields) => number {
   return (a, b) => {
-    const rank = tab === "open" ? openRank(a, today) - openRank(b, today) : 0;
+    const rank =
+      tab !== "open"
+        ? 0
+        : order === "date"
+          ? Number(b.status === "picked-up") - Number(a.status === "picked-up")
+          : openRank(a, today) - openRank(b, today);
     const newest =
       tab === "closed"
         ? ascending(b.closedAt ?? "", a.closedAt ?? "")

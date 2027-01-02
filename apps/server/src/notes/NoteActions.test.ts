@@ -1441,7 +1441,11 @@ it.layer(layer)("NoteActions", (it) => {
         }));
         const page = yield* app.actions.list({ tab: "open", today: TODAY });
         expect(page.rows).toHaveLength(200);
-        expect(page.rows[0]).toMatchObject({ key: picked.key, kind: "idea" });
+        expect(page.rows[0]).toMatchObject({
+          key: picked.key,
+          kind: "idea",
+          picked: { threadId: talk },
+        });
         expect(page.rows[1]?.kind).toBeNull();
         expect(page.pickedUp).toEqual([{ key: picked.key, title: "Widget 200" }]);
 
@@ -1457,6 +1461,20 @@ it.layer(layer)("NoteActions", (it) => {
         const exactly = yield* app.actions.list({ tab: "open", today: TODAY });
         expect(exactly.rows).toHaveLength(200);
         expect(exactly.nextCursor).toBeNull();
+
+        yield* app.actions.setComesBack({
+          key: "note-00199",
+          comesBack: { type: "date", day: TODAY },
+          someday: false,
+        });
+        const byDate = yield* app.actions.list({ tab: "open", today: TODAY, order: "date" });
+        expect(byDate.order).toBe("date");
+        expect(byDate.rows.slice(0, 3).map(({ key }) => key)).toEqual([
+          picked.key,
+          "note-00000",
+          "note-00001",
+        ]);
+        expect(byDate.rows.at(-1)?.key).toBe("note-00199");
       }),
     );
 
@@ -1526,6 +1544,13 @@ it.layer(layer)("NoteActions", (it) => {
         const yours = yield* list({ by: "yours" });
         expect(yours.rows.map(({ key }) => key).toSorted()).toEqual(["note-00000", "note-00002"]);
         expect((yield* list({ by: "all" })).rows).toHaveLength(5);
+        expect(yield* list({ repository: "acme/storefront", metadataOnly: true })).toEqual({
+          rows: [],
+          counts: { yours: 1, agents: 2 },
+          repositories: ["acme/storefront", "acme/toolbelt"],
+          nextCursor: null,
+          pickedUp: [],
+        });
       }),
     );
 
@@ -1600,6 +1625,40 @@ it.layer(layer)("NoteActions", (it) => {
         expect(matches.map(({ key }) => key)).toEqual(
           Array.from({ length: 20 }, (_, index) => `note-${String(index).padStart(5, "0")}`),
         );
+      }),
+    );
+
+    it.effect("pages repository matches with their note details for the Notes page", () =>
+      Effect.gen(function* () {
+        const app = yield* setup();
+        const repository = "demo/toolbelt";
+        yield* write(
+          app.folder,
+          201,
+          () => "Widget",
+          "open",
+          () => `repository: ${repository}\n`,
+        );
+        yield* app.close(yield* app.add("Other toolbelt"));
+        const first = yield* app.actions.search({
+          query: "toolbelt",
+          page: { offset: 0, repository },
+        });
+        expect(first.matches).toHaveLength(200);
+        expect(first.nextOffset).toBe(200);
+        expect(first.matches[0]?.row).toMatchObject({
+          key: "note-00000",
+          repository,
+          status: "open",
+        });
+        const second = yield* app.actions.search({
+          query: "toolbelt",
+          page: { offset: first.nextOffset!, repository },
+        });
+        expect(second.matches.map(({ key, snippet }) => ({ key, snippet }))).toEqual([
+          { key: "note-00200", snippet: null },
+        ]);
+        expect(second.nextOffset).toBeNull();
       }),
     );
 

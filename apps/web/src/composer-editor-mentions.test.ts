@@ -9,6 +9,16 @@ import {
   selectionTouchesMentionBoundary,
   splitPromptIntoComposerSegments,
 } from "@t3tools/client-runtime/composer-editor/mentions";
+import {
+  endingName,
+  finishedText,
+  labelPastedLinks,
+  typedChangeRequestSource,
+  typedTicketSource,
+} from "@t3tools/client-runtime/composer-editor/link-labels";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
+import type { IssueTrackerConnectionList } from "@t3tools/contracts/issue";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { formatTerminalContextReference } from "./lib/terminalContext";
 import { markdownMathRanges } from "./markdown/wordsHast";
 
@@ -130,6 +140,111 @@ describe("splitPromptIntoComposerSegments", () => {
         .map((segment) => segment.type)
         .filter((type) => type !== "text"),
     ).toEqual(chips);
+  });
+});
+
+const repository = (host: string, provider: "gitlab" | "github"): RepositoryIdentity => ({
+  canonicalKey: `${host}/acme/shop`,
+  locator: {
+    source: "git-remote",
+    remoteName: "origin",
+    remoteUrl: `https://${host}/acme/shop.git`,
+  },
+  provider: SourceControlProviderKind.make(provider),
+  owner: "acme",
+  name: "shop",
+  displayName: "acme/shop",
+});
+const gitlab = repository("gitlab.com", "gitlab");
+const github = repository("github.com", "github");
+const sha = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678";
+
+describe("link labels", () => {
+  it.each([
+    ["https://gitlab.com/acme/shop/-/merge_requests/546", "!546"],
+    ["https://gitlab.com/acme/docs/-/merge_requests/546", "docs!546"],
+    [`https://gitlab.com/acme/shop/-/commit/${sha}`, "a1b2c3d"],
+    [`https://github.com/acme/shop/commit/${sha}`, "a1b2c3d"],
+    ["https://gitlab.com/acme/shop/-/pipelines/31", "Pipeline 31"],
+    ["https://acme.slack.com/archives/C0000000001", "#C0000000001"],
+  ])("labels a pasted %s and keeps its address in the message", (url, label) => {
+    const labelled = `[${label}](${url})`;
+    expect(labelPastedLinks(`See ${url}, then reply`, gitlab)).toBe(`See ${labelled}, then reply`);
+    expect(splitPromptIntoComposerSegments(`See ${labelled}, then reply`)).toEqual([
+      { type: "text", text: "See " },
+      expect.objectContaining({ type: "link-label", source: labelled }),
+      { type: "text", text: ", then reply" },
+    ]);
+  });
+
+  it.each([
+    "https://github.com/acme/shop/pull/546",
+    "`https://gitlab.com/acme/shop/-/merge_requests/546`",
+    "[the fix](https://gitlab.com/acme/shop/-/merge_requests/546)",
+    "curl 'https://gitlab.com/acme/shop/-/merge_requests/546'",
+    "https://example.com/docs",
+  ])("leaves a pasted %s alone", (text) => {
+    expect(labelPastedLinks(text, gitlab)).toBe(text);
+  });
+
+  it("reads a typed merge request number only where the repository is on GitLab", () => {
+    expect(typedChangeRequestSource("!546", gitlab)).toBe(
+      "[!546](https://gitlab.com/acme/shop/-/merge_requests/546)",
+    );
+    expect(typedChangeRequestSource("!546", github)).toBeNull();
+    expect(typedChangeRequestSource("!546", null)).toBeNull();
+    expect(typedChangeRequestSource("x!546", gitlab)).toBeNull();
+  });
+
+  it("reads a ticket only when a connected tracker has its project", () => {
+    const tracker = {
+      provider: "jira",
+      host: "atlassian.net",
+      workspace: "acme.atlassian.net",
+      account: "Ada Park",
+      scopes: [{ key: "SHOP", name: "Shop" }],
+    };
+    const connected = {
+      trackers: [tracker],
+      bindings: [],
+    } as unknown as IssueTrackerConnectionList;
+    expect(typedTicketSource("SHOP-1234", connected)).toBe(
+      "[SHOP-1234](https://acme.atlassian.net/browse/SHOP-1234)",
+    );
+    for (const word of ["UTF-8", "SHA-256", "GPT-5"])
+      expect(typedTicketSource(word, connected)).toBeNull();
+    const signedOut = {
+      ...connected,
+      trackers: [{ ...tracker, account: null }],
+    } as unknown as IssueTrackerConnectionList;
+    expect(typedTicketSource("SHOP-1234", signedOut)).toBeNull();
+    const sites = (...trackers: ReadonlyArray<unknown>) =>
+      ({ ...connected, trackers }) as unknown as IssueTrackerConnectionList;
+    expect(typedTicketSource("SHOP-1234", sites(tracker, tracker))).not.toBeNull();
+    const second = { ...tracker, workspace: "other.atlassian.net" };
+    expect(typedTicketSource("SHOP-1234", sites(tracker, second))).toBeNull();
+  });
+
+  it.each([
+    ["on devbox", null],
+    ["on devbox ", { before: "on devbox", mayContinue: false }],
+    ["on devbox, ", { before: "on devbox", mayContinue: false }],
+    ["on devbox.", { before: "on devbox", mayContinue: true }],
+    ["run `devbox ", null],
+  ])("finishes the word in %j", (line, finished) => {
+    expect(finishedText(line)).toEqual(finished);
+  });
+
+  it("keeps a label written inside code as text", () => {
+    const code = "`[!546](https://gitlab.com/acme/shop/-/merge_requests/546)` x";
+    expect(splitPromptIntoComposerSegments(code)).toEqual([{ type: "text", text: code }]);
+  });
+
+  it("matches the longest computer name spelled exactly as a whole word", () => {
+    const names = [{ label: "devbox" }, { label: "old devbox" }];
+    expect(endingName("use the old devbox", names)).toEqual({ label: "old devbox" });
+    expect(endingName("use mydevbox", names)).toBeNull();
+    expect(endingName("use Devbox", names)).toBeNull();
   });
 });
 

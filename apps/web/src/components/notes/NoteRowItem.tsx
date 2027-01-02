@@ -1,189 +1,154 @@
 import { isAgentNote } from "@t3tools/shared/noteList";
+import { findSearchTokenRanges, splitSearchText } from "@t3tools/shared/paletteSearch";
 import { useGT } from "gt-react";
-import { BotIcon } from "lucide-react";
+import { BotIcon, MessageSquareIcon } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { encodeNoteDragPayload } from "~/components/chat/composerMentionDrag";
-import { ActivityShimmerOverlay } from "~/components/chat/TimelineRowParts";
-import { NoteTitleText } from "~/components/issue/NoteTitleText";
+import { NoteTitleText, useNoteTitleText } from "~/components/issue/NoteTitleText";
+import { TopStatusIcon } from "~/components/sidebar/threadRunStatus";
+import { Button } from "~/components/ui/button";
 import { CheckboxMark } from "~/components/ui/checkbox";
 import { useLongPress } from "~/hooks/useLongPress";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { textDirection } from "~/textDirection";
 import { NOTE_DRAG_MIME } from "~/lib/noteContext";
 import { cn } from "~/lib/utils";
-import { observeVisibleAnimation } from "~/lib/visibleAnimation";
 import { useProjects } from "~/state/entities";
+import { textDirection } from "~/textDirection";
 
+import { noteDate, noteDateWithYear, noteRecency } from "./noteGrouping.logic";
 import { NoteStatusMark, useNoteStatusLabel } from "./NoteStatusMark";
-import { toNoteDay } from "./noteTicket.logic";
 import { noteChip } from "./startChatWithNotes";
 import { noteId, type ListedNote } from "./useNotes";
+import type { NoteWork } from "./useNoteSections";
 
 const HIGHLIGHT_MS = 1_500;
-
-/** Why a row is pointed out: it was just added, or it took the place of one that joined it. */
 export type RowArrival = "added" | "joined" | "joined-later";
 
-function useRowDate(today: string) {
+export const NOTE_ROW_CLASS =
+  "grid w-full select-none grid-cols-[1rem_minmax(0,1fr)] gap-x-3 px-4 py-2.75 text-start transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 motion-reduce:transition-none @lg/notes:min-h-9 @lg/notes:rounded-md @lg/notes:px-3 @lg/notes:py-2";
+
+function Mark({ text, query }: { text: string; query: string }) {
+  return splitSearchText(text, findSearchTokenRanges(text, query)).map((part) =>
+    part.highlighted ? (
+      <mark key={part.start} className="rounded-sm bg-warning/25 text-foreground">
+        {part.text}
+      </mark>
+    ) : (
+      part.text
+    ),
+  );
+}
+
+function NoteTime({ at, now, firstDay }: { at: string; now: Date; firstDay: string }) {
+  const gt = useGT();
   const locale = useFormattingLocale();
-  return (at: string) => {
-    const date = new Date(at);
-    return date.toLocaleDateString(locale, {
-      calendar: "gregory",
-      month: "short",
-      day: "numeric",
-      ...(toNoteDay(date).slice(0, 4) === today.slice(0, 4) ? {} : { year: "numeric" }),
-    });
-  };
+  const date = new Date(at);
+  const mode = noteRecency(at, now, firstDay);
+  const hours = Math.floor((now.getTime() - date.getTime()) / 3_600_000);
+  const full = date.toLocaleString(locale);
+  const label =
+    mode === "hours"
+      ? hours < 1
+        ? gt`Now`
+        : new Intl.NumberFormat(locale, {
+            style: "unit",
+            unit: "hour",
+            unitDisplay: "narrow",
+          }).format(hours)
+      : date.toLocaleDateString(locale, {
+          calendar: "gregory",
+          ...(mode === "weekday"
+            ? { weekday: "short" }
+            : {
+                month: "short",
+                day: "numeric",
+                ...(noteDateWithYear(date, now) ? { year: "numeric" } : {}),
+              }),
+        });
+  return (
+    <time
+      dateTime={at}
+      aria-label={full}
+      className="shrink-0 whitespace-nowrap tabular-nums @lg/notes:inline-block @lg/notes:min-w-12 @lg/notes:text-end"
+    >
+      {label}
+    </time>
+  );
 }
 
-interface Tag {
-  readonly id: string;
-  readonly text: ReactNode;
-  readonly tone?: string | undefined;
-}
-
-// A row cuts long values, so hovering one names it in full.
 function titleWhenCut(element: HTMLElement, full: string) {
-  const cut =
-    element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight;
-  element.title = cut ? full : "";
+  element.title =
+    element.scrollWidth > element.clientWidth || element.scrollHeight > element.clientHeight
+      ? full
+      : "";
 }
 
 export function NoteRowItem(props: {
   note: ListedNote;
-  today: string;
-  /** The repository's name as the list shows it. */
+  now: Date;
+  firstDay: string;
   repository: string | null;
-  /** The list mixes authors, so agents' notes are marked. */
+  showRepository: boolean;
+  /** The same for every row, so the columns line up. */
+  readonly wideRepository?: boolean;
   showAuthor: boolean;
+  work: NoteWork | undefined;
+  query: string;
   selected: boolean;
   checked: boolean | null;
   onSelect: (range: boolean) => void;
   arrival: RowArrival | null;
   onArrivalShown: () => void;
   onOpen: () => void;
+  onOpenChat: (() => void) | null;
 }) {
-  const { note, arrival, onArrivalShown } = props;
+  const { note, arrival, onArrivalShown, query, work } = props;
   const { row } = note;
   const gt = useGT();
   const selecting = props.checked !== null;
   const hold = useLongPress(() => props.onSelect(false));
   const statusLabel = useNoteStatusLabel();
-  const rowDate = useRowDate(props.today);
+  const title = useNoteTitleText()(row.title, row.key);
   const ref = useRef<HTMLButtonElement>(null);
   const chip = noteChip(note, useProjects());
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls the row into view and ends its highlight on a timer
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- scrolls to a new or joined note and clears its highlight
   useEffect(() => {
     if (arrival === null) return;
-    // One that arrives minutes later must not move the list under him.
     if (arrival !== "joined-later") ref.current?.scrollIntoView({ block: "nearest" });
     const timer = setTimeout(onArrivalShown, HIGHLIGHT_MS);
     return () => clearTimeout(timer);
   }, [arrival, onArrivalShown]);
 
+  const ready = work?.state === "ready";
+  const showChat = !query && work?.title != null && !ready;
+  const openChat = !query && ready && !selecting ? props.onOpenChat : null;
   const agent = props.showAuthor && isAgentNote(row);
-  const origin = (): Tag | null => {
-    if (row.filling) {
-      return {
-        id: "filling",
-        text: (
-          <span ref={observeVisibleAnimation} className="live-tool-shine relative">
-            {gt`Filling in`}
-            <ActivityShimmerOverlay>{gt`Filling in`}</ActivityShimmerOverlay>
-          </span>
-        ),
-      };
-    }
-    if (row.status === "picked-up" && row.brokeAgain) {
-      return { id: "origin", text: gt`Started by itself` };
-    }
-    if (row.status === "open" && row.heldTwice) {
-      return { id: "origin", text: gt`The fix didn't hold twice` };
-    }
-    if (row.status === "closed" && row.built !== null && /^#\d+$/.test(row.built.label)) {
-      return { id: "origin", text: row.built.label };
-    }
-    return null;
-  };
-  const tags = [
-    row.status === "picked-up"
-      ? { id: "status", text: statusLabel(row), tone: "text-info-foreground" }
+  const problem = row.kind === "problem" && (!work || query !== "");
+  const repository = props.showRepository ? props.repository : null;
+  const tags: ReactNode[] = [
+    row.filling ? gt`Filling in` : null,
+    row.status === "picked-up" && row.brokeAgain ? gt`Started by itself` : null,
+    row.status === "open" && row.heldTwice ? gt`The fix didn't hold twice` : null,
+    row.status === "closed" && row.built !== null && /^#\d+$/.test(row.built.label)
+      ? row.built.label
       : null,
-    origin(),
-    row.blocks !== null && row.blocks !== "" && row.status !== "closed"
-      ? { id: "blocks", text: gt`Blocks ${{ job: row.blocks }}` }
-      : null,
-  ].filter((tag): tag is Tag => tag !== null);
-  const kind =
-    row.kind === "problem"
-      ? { id: "kind", text: gt`Problem`, tone: "text-warning-foreground" }
-      : row.kind === "idea"
-        ? { id: "kind", text: gt`Idea` }
-        : null;
-  const date = rowDate(
-    row.status === "closed" && row.closedAt !== null ? row.closedAt : row.created,
-  );
-  // A narrow row reads kind, tags, repository, date; a wide one moves the tags after the title.
-  const kindPart = {
-    id: "kind",
-    text: kind?.text,
-    tone: kind?.tone,
-    place: "order-2 @lg/notes:order-4 @lg/notes:w-16 @lg/notes:shrink-0 @lg/notes:truncate",
-  };
-  const tagParts = tags.map((tag) => ({
-    ...tag,
-    place: cn(
-      "order-3 @lg/notes:max-w-48 @lg/notes:truncate @lg/notes:text-xs",
-      // A job name can run to paragraphs; the opened note has all of it.
-      tag.id === "blocks" && "max-w-fit flex-[1_1_6rem] truncate @lg/notes:flex-none",
-    ),
-  }));
-  const endParts = [
-    {
-      id: "repository",
-      text: props.repository,
-      tone: undefined,
-      place: "order-4 @lg/notes:order-5 @lg/notes:w-22 @lg/notes:shrink-0 @lg/notes:truncate",
-    },
-    {
-      id: "date",
-      text: date,
-      tone: undefined,
-      place:
-        "order-5 whitespace-nowrap tabular-nums @lg/notes:order-6 @lg/notes:min-w-12 @lg/notes:shrink-0 @lg/notes:text-end",
-    },
-  ];
-  const first = [kindPart, ...tagParts, ...endParts].find((part) => part.text);
-  const renderPart = (part: Tag & { readonly place: string }) =>
-    part.text ? (
-      <span
-        key={part.id}
-        data-note-part
-        onPointerEnter={
-          part.id === "repository" || part.id === "blocks"
-            ? (event) => titleWhenCut(event.currentTarget, event.currentTarget.textContent ?? "")
-            : undefined
-        }
-        className={cn(
-          "min-w-0 wrap-anywhere",
-          part.id !== first?.id &&
-            "before:me-1.5 before:text-muted-foreground before:content-['·'] @lg/notes:before:content-none",
-          part.place,
-          part.tone,
-        )}
-      >
-        {part.text}
-      </span>
-    ) : (
-      // Holds its column open on a wide row.
-      <span key={part.id} className={cn("hidden @lg/notes:block", part.place)} />
+    row.blocks && row.status !== "closed" ? gt`Blocks ${{ job: row.blocks }}` : null,
+  ].filter(Boolean);
+  const hasMetadata = showChat || Boolean(repository) || problem || tags.length > 0;
+  const time =
+    ready && !query ? null : (
+      <NoteTime at={noteDate(row)} now={props.now} firstDay={props.firstDay} />
     );
 
   return (
-    <li className="group relative [contain-intrinsic-size:auto_4.5rem] [content-visibility:auto] @lg/notes:[contain-intrinsic-size:auto_2.25rem]">
+    <li
+      className={cn(
+        "group/note-row relative @lg/notes:[contain-intrinsic-size:auto_2.25rem] @lg/notes:[content-visibility:auto]",
+        openChat && "@lg/notes:flex @lg/notes:items-center",
+      )}
+    >
       <button
         ref={ref}
         type="button"
@@ -201,18 +166,15 @@ export function NoteRowItem(props: {
         onDragStart={(event) => {
           if (chip === null || selecting || !event.currentTarget.draggable)
             return event.preventDefault();
-          // A message box drops with "move", and the browser cancels a drop the row did not allow.
           event.dataTransfer.effectAllowed = "copyMove";
           event.dataTransfer.setData(NOTE_DRAG_MIME, encodeNoteDragPayload(chip));
         }}
         onClick={(event) => (selecting ? props.onSelect(event.shiftKey) : props.onOpen())}
         className={cn(
-          "grid w-full select-none grid-cols-[1rem_minmax(0,1fr)] [-webkit-touch-callout:none] gap-x-3 px-4 py-2.75 text-start transition-colors duration-200 focus-visible:outline-2 focus-visible:outline-ring focus-visible:-outline-offset-2 motion-reduce:transition-none @lg/notes:min-h-9 @lg/notes:rounded-md @lg/notes:px-3 @lg/notes:py-2",
-          props.checked
-            ? "bg-accent/50"
-            : props.selected
-              ? "bg-accent"
-              : "group-hover:bg-accent/50 active:bg-accent",
+          NOTE_ROW_CLASS,
+          "min-w-0 flex-1 [-webkit-touch-callout:none]",
+          openChat && "max-sm:pb-1",
+          props.selected ? "bg-accent" : "hover:bg-accent/50 active:bg-accent",
           (arrival === "joined" || arrival === "joined-later") && "bg-info/20",
         )}
       >
@@ -220,51 +182,137 @@ export function NoteRowItem(props: {
           {selecting ? (
             <CheckboxMark checked={props.checked === true} variant="contrast" />
           ) : (
-            <span className="group-has-focus-visible:invisible pointer-fine:group-hover:invisible">
-              <NoteStatusMark status={row.status} />
+            <span className="group-has-focus-visible/note-row:invisible pointer-fine:group-hover/note-row:invisible">
+              {ready ? (
+                <TopStatusIcon icon="done" className="size-4 text-success-foreground" />
+              ) : (
+                <NoteStatusMark status={row.status} />
+              )}
+            </span>
+          )}
+          <span className="sr-only">
+            {ready
+              ? gt`Ready to check`
+              : work?.state === "working"
+                ? gt`Being worked on`
+                : statusLabel(row)}
+          </span>
+        </span>
+        <span
+          className={cn(
+            "flex min-w-0 items-baseline text-muted-foreground text-sm @lg/notes:flex-nowrap @lg/notes:gap-x-4 @lg/notes:text-xs",
+            hasMetadata ? "flex-wrap gap-x-1.5" : "gap-x-3",
+          )}
+        >
+          <span
+            className={cn(
+              "min-w-0 @lg/notes:flex-1 @lg/notes:basis-auto",
+              hasMetadata ? "basis-full" : "flex-1",
+            )}
+          >
+            <span
+              data-note-title
+              dir={textDirection(title)}
+              onPointerEnter={(event) => titleWhenCut(event.currentTarget, title)}
+              className="line-clamp-2 text-pretty text-base text-foreground wrap-anywhere @lg/notes:text-sm"
+            >
+              {agent && (
+                <>
+                  <BotIcon aria-hidden className="me-1 inline size-3.5 align-text-bottom" />
+                  <span className="sr-only">{gt`From an agent`}</span>
+                </>
+              )}
+              {query ? (
+                <Mark text={title} query={query} />
+              ) : (
+                <NoteTitleText title={row.title} noteKey={row.key} />
+              )}
+            </span>
+            {query && note.snippet && (
+              <span dir="auto" className="block truncate">
+                <Mark text={note.snippet} query={query} />
+              </span>
+            )}
+          </span>
+          <span className="contents @lg/notes:flex @lg/notes:max-w-1/2 @lg/notes:shrink-0 @lg/notes:items-baseline @lg/notes:gap-x-4">
+            {[...tags, problem ? gt`Problem` : null].map((tag, i) =>
+              tag !== null ? (
+                <span
+                  key={String(tag)}
+                  data-note-part
+                  className={cn(
+                    "min-w-0 max-w-3/4 truncate @lg/notes:max-w-44",
+                    i === tags.length && "shrink-0 text-warning-foreground",
+                  )}
+                  onPointerEnter={(event) => titleWhenCut(event.currentTarget, String(tag))}
+                >
+                  <span>{tag}</span>
+                  {i < tags.length - 1 ||
+                  (i < tags.length && problem) ||
+                  repository ||
+                  showChat ||
+                  time ? (
+                    <span aria-hidden className="ms-1.5 @lg/notes:hidden">
+                      ·
+                    </span>
+                  ) : null}
+                </span>
+              ) : null,
+            )}
+          </span>
+          {showChat && (
+            <>
+              <span
+                data-note-part
+                className="flex min-w-0 max-w-[75%] items-baseline gap-1.5 @lg/notes:w-50 @lg/notes:max-w-[42%] @lg/notes:shrink-0"
+              >
+                <MessageSquareIcon aria-hidden className="size-3.5 shrink-0 self-center" />
+                <bdi className="truncate">{work.title}</bdi>
+              </span>
+              <span aria-hidden className="@lg/notes:hidden">
+                ·
+              </span>
+            </>
+          )}
+          {props.showRepository && (
+            <span
+              className={cn(
+                "contents @lg/notes:block @lg/notes:shrink-0",
+                props.wideRepository ? "@lg/notes:w-36" : "@lg/notes:w-20",
+              )}
+            >
+              {repository && (
+                <>
+                  <bdi
+                    data-note-part
+                    className="max-w-[70%] truncate @lg/notes:block @lg/notes:max-w-none"
+                  >
+                    {query ? <Mark text={repository} query={query} /> : repository}
+                  </bdi>
+                  <span aria-hidden className="@lg/notes:hidden">
+                    ·
+                  </span>
+                </>
+              )}
+            </span>
+          )}
+          {time && (
+            <span data-note-part className="shrink-0">
+              {time}
             </span>
           )}
         </span>
-        <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-muted-foreground text-sm @lg/notes:flex-nowrap @lg/notes:items-baseline @lg/notes:gap-x-0 @lg/notes:text-xs">
-          {/* The title clamps by itself, so a long one cannot push the labels out of sight. */}
-          <span className="contents @lg/notes:order-1 @lg/notes:flex @lg/notes:min-w-0 @lg/notes:flex-wrap @lg/notes:items-baseline @lg/notes:gap-x-2">
-            <span
-              data-note-title
-              onPointerEnter={(event) => titleWhenCut(event.currentTarget, row.title)}
-              dir={textDirection(row.title)}
-              className={cn(
-                "line-clamp-2 min-w-0 basis-full text-pretty text-base wrap-anywhere @lg/notes:basis-auto @lg/notes:text-sm",
-                agent ? "text-muted-foreground" : "text-foreground",
-              )}
-            >
-              <NoteTitleText title={row.title} noteKey={row.key} />
-            </span>
-            {tagParts.map(renderPart)}
-          </span>
-          {props.showAuthor ? (
-            <span
-              className={cn(
-                "order-1 shrink-0 @lg/notes:order-0 @lg/notes:me-2 @lg/notes:h-5 @lg/notes:w-4 @lg/notes:items-center @lg/notes:self-start",
-                agent ? "flex" : "hidden @lg/notes:flex",
-              )}
-            >
-              {agent ? (
-                <>
-                  <BotIcon aria-hidden className="size-4" />
-                  <span className="sr-only">{gt`From an agent`}</span>
-                </>
-              ) : null}
-            </span>
-          ) : null}
-          {[kindPart, ...endParts].map(renderPart)}
-          <span aria-hidden className="hidden min-w-4 flex-1 @lg/notes:order-3 @lg/notes:block" />
-        </span>
       </button>
+      {openChat && (
+        <div className="flex shrink-0 ps-11 pb-2.75 @lg/notes:ps-0 @lg/notes:pe-3 @lg/notes:pb-0">
+          <Button size="xs" variant="secondary" onClick={openChat}>{gt`Open chat`}</Button>
+        </div>
+      )}
       {!selecting && (
         <button
           type="button"
-          className="pointer-events-none absolute start-0 top-0 flex size-11 items-center justify-center rounded-md opacity-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-has-focus-visible:pointer-events-auto group-has-focus-visible:opacity-100 pointer-fine:group-hover:pointer-events-auto pointer-fine:group-hover:opacity-100 @lg/notes:h-9 @lg/notes:w-10"
-          aria-label={gt`Select ${{ title: row.title }}`}
+          className="pointer-events-none absolute start-0 top-0 flex size-11 items-center justify-center rounded-md opacity-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring group-has-focus-visible/note-row:pointer-events-auto group-has-focus-visible/note-row:opacity-100 pointer-fine:group-hover/note-row:pointer-events-auto pointer-fine:group-hover/note-row:opacity-100 @lg/notes:h-9 @lg/notes:w-10"
+          aria-label={gt`Select ${{ title }}`}
           onClick={() => {
             ref.current?.focus({ preventScroll: true });
             props.onSelect(false);

@@ -1,5 +1,5 @@
 import { nextFleetNode, type FleetDirection } from "@t3tools/client-runtime/environments-map";
-import type { MapLink, MapNode } from "@t3tools/client-runtime/state/live-map";
+import { besideKey, type MapLink, type MapNode } from "@t3tools/client-runtime/state/live-map";
 
 import { canvasCurve } from "~/components/settings/accountsCanvas.logic";
 import { observeResize } from "~/lib/observeResize";
@@ -8,7 +8,9 @@ const MIN_SCALE = 0.3;
 const MAX_SCALE = 2;
 const FIT_MAX_SCALE = 1.15;
 const ZOOM_STEP = 1.2;
-const CLEARANCE = 16;
+/** The height of a helper column's title, and the least space between two chats' helpers. */
+const HELPERS_TITLE = 28;
+const HELPERS_GAP = 14;
 /** The scene's padding inside the scrolling box, matching its `p-6`. */
 const MARGIN = 24;
 
@@ -19,13 +21,15 @@ export interface MapLine {
   readonly y1: number;
   readonly x2: number;
   readonly y2: number;
-  readonly tone: string;
+  /** Only follows, where the other lines give work. */
+  readonly follows: boolean;
+  readonly machines: readonly [string | undefined, string | undefined];
   /** The frames the two ends sit in, which light up with the line. */
   readonly from: string;
   readonly to: string;
 }
 
-type MapLookup = (id: string) => Pick<MapNode, "parent" | "column"> | null;
+type MapLookup = (id: string) => Pick<MapNode, "parent" | "column" | "beside" | "machine"> | null;
 
 const NO_LINES: ReadonlyArray<MapLine> = [];
 const DIRECTIONS: Partial<Record<string, FleetDirection>> = {
@@ -45,44 +49,54 @@ interface Box {
   readonly bottom: number;
 }
 
-/** The height of `canvasCurve` at `x`, for ends at least 80 apart: nearer ones double back. */
-function curveHeight(x1: number, y1: number, x2: number, y2: number, x: number): number {
-  let low = 0;
-  let high = 1;
-  for (let step = 0; step < 16; step++) {
-    const t = (low + high) / 2;
-    const at = (1 - t) ** 3 * x1 + 3 * t * (1 - t) * ((x1 + x2) / 2) + t ** 3 * x2;
-    if (at < x === x1 < x2) low = t;
-    else high = t;
+/**
+ * Each group as near its owner's row as the others allow, in the owners' order, so that no two
+ * lines cross.
+ */
+function settle(groups: ReadonlyArray<{ readonly want: number; readonly height: number }>) {
+  const blocks: Array<{ sum: number; count: number }> = [];
+  const offsets: Array<number> = [];
+  let before = 0;
+  for (const { want, height } of groups) {
+    offsets.push(before);
+    let block = { sum: want - before, count: 1 };
+    before += height + HELPERS_GAP;
+    for (;;) {
+      const above = blocks.at(-1);
+      if (above === undefined || above.sum / above.count <= block.sum / block.count) break;
+      blocks.pop();
+      block = { sum: above.sum + block.sum, count: above.count + block.count };
+    }
+    blocks.push(block);
   }
-  return y1 + (y2 - y1) * low * low * (3 - 2 * low);
+  return blocks
+    .flatMap(({ sum, count }) => Array.from({ length: count }, () => sum / count))
+    .map((top, index) => Math.round(Math.max(HELPERS_TITLE, top) + offsets[index]!));
 }
 
-function routeAcross(
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  frames: Iterable<Box>,
-): string {
-  const between = Array.from(frames).filter(
-    (box) => box.left > Math.min(x1, x2) && box.right < Math.max(x1, x2),
-  );
-  const meets = between.some((box) => {
-    const a = curveHeight(x1, y1, x2, y2, box.left);
-    const b = curveHeight(x1, y1, x2, y2, box.right);
-    return Math.max(a, b) > box.top && Math.min(a, b) < box.bottom;
-  });
-  if (!meets) return canvasCurve(x1, y1, x2, y2);
-  const above = round(Math.min(...between.map((box) => box.top)) - CLEARANCE);
-  const below = round(Math.max(...between.map((box) => box.bottom)) + CLEARANCE);
-  const detour = (height: number) => Math.abs(y1 - height) + Math.abs(y2 - height);
-  const height = detour(above) <= detour(below) ? above : below;
-  const left = Math.min(...between.map((box) => box.left));
-  const right = Math.max(...between.map((box) => box.right));
-  const [near, far] = x1 < x2 ? [left, right] : [right, left];
-  const onward = canvasCurve(far, height, x2, y2);
-  return `${canvasCurve(x1, y1, near, height)}H${far}${onward.slice(onward.indexOf("C"))}`;
+function settleHelpers(scene: HTMLElement, scale: number) {
+  for (const column of scene.querySelectorAll("[data-map-helpers]")) {
+    const origin = column.getBoundingClientRect().top;
+    const groups = Array.from(
+      column.querySelectorAll<HTMLElement>("[data-map-beside]"),
+      (element) => {
+        const owner = element.getAttribute("data-map-beside")!;
+        const row = scene
+          .querySelector(`[data-map-anchor="in:${CSS.escape(owner)}"]`)
+          ?.getBoundingClientRect();
+        const height = element.offsetHeight;
+        const middle = row === undefined ? 0 : (row.top + row.height / 2 - origin) / scale;
+        return { element, height, want: middle - height / 2 };
+      },
+    );
+    let end = HELPERS_TITLE;
+    settle(groups).forEach((top, index) => {
+      const { element, height } = groups[index]!;
+      const margin = `${top - end}px`;
+      if (element.style.marginTop !== margin) element.style.marginTop = margin;
+      end = top + height;
+    });
+  }
 }
 
 function measureLines(
@@ -107,6 +121,7 @@ function measureLines(
     if (drawn) return drawn;
     const node = lookup(id);
     if (!node) return null;
+    if (node.beside !== undefined) return folds.get(besideKey(node.beside)) ?? null;
     return (
       folds.get(node.parent ?? node.column) ?? (node.parent === null ? null : standIn(node.parent))
     );
@@ -121,45 +136,56 @@ function measureLines(
       bottom: round((box.bottom - origin.top) / scale),
     };
   };
-  const frames = new Map(
-    Array.from(scene.querySelectorAll("[data-map-frame]"), (element) => [element, boxOf(element)]),
-  );
   const place = (anchor: HTMLElement | undefined, id: string) => {
     const element = anchor ?? standIn(id);
     if (!element) return null;
     const frame = element.closest<HTMLElement>("[data-map-frame]") ?? element;
-    const box = frames.get(frame) ?? boxOf(frame);
+    const box = boxOf(frame);
     const row = element.getBoundingClientRect();
     return {
       element,
       frame: frame.getAttribute("data-map-frame") ?? "",
-      tone: anchor?.getAttribute("data-map-line") ?? null,
       left: box.left,
       right: box.right,
+      bottom: box.bottom,
       y: round((row.top + row.height / 2 - origin.top) / scale),
     };
   };
+  const drawn = new Set<string>();
   return links.flatMap((link) => {
-    const from = place(anchors.get(`out:${link.id}`) ?? anchors.get(`out:${link.from}`), link.from);
+    const from = place(
+      anchors.get(`out:${link.id}`) ??
+        anchors.get(`out:${link.from}`) ??
+        anchors.get(`in:${link.from}`),
+      link.from,
+    );
     const to = place(anchors.get(`in:${link.to}`), link.to);
     if (!from || !to || from.element === to.element) return [];
     const shift = to.left + to.right - from.left - from.right;
-    const x1 = shift < -1 ? from.left : from.right;
-    const x2 = shift > 1 ? to.left : to.right;
-    const d =
-      Math.abs(shift) > 1
-        ? routeAcross(x1, from.y, x2, to.y, frames.values())
+    // Chief stands on top: its lines leave as one, drop through the gap and split off sideways.
+    const top = lookup(link.from)?.column === "chief";
+    const x1 = top ? round((from.left + from.right) / 2) : shift < -1 ? from.left : from.right;
+    const y1 = top ? from.bottom : from.y;
+    const x2 = top ? (shift < 0 ? to.right : to.left) : shift > 1 ? to.left : to.right;
+    const d = top
+      ? `M${x1} ${y1}C${x1} ${round(y1 + (to.y - y1) * 0.6)} ${x1} ${to.y} ${x2} ${to.y}`
+      : Math.abs(shift) > 1
+        ? canvasCurve(x1, y1, x2, to.y)
         : // Both ends are in one column: bow out beside it rather than cross the cards.
-          `M${x1} ${from.y}C${x1 + 40} ${from.y} ${x2 + 40} ${to.y} ${x2} ${to.y}`;
+          `M${x1} ${y1}C${x1 + 40} ${y1} ${x2 + 40} ${to.y} ${x2} ${to.y}`;
+    // Every helper behind one fold row would draw the same line again.
+    if (drawn.has(d)) return [];
+    drawn.add(d);
     return [
       {
         id: link.id,
         d,
         x1,
-        y1: from.y,
+        y1,
         x2,
         y2: to.y,
-        tone: from.tone ?? to.tone ?? "text-muted-foreground",
+        follows: link.to.startsWith("chat:"),
+        machines: [lookup(link.from)?.machine, lookup(link.to)?.machine] as const,
         from: from.frame,
         to: to.frame,
       },
@@ -174,7 +200,8 @@ const sameLines = (left: ReadonlyArray<MapLine>, right: ReadonlyArray<MapLine>) 
     return (
       line.id === other.id &&
       line.d === other.d &&
-      line.tone === other.tone &&
+      line.follows === other.follows &&
+      line.machines.every((machine, end) => machine === other.machines[end]) &&
       line.from === other.from &&
       line.to === other.to
     );
@@ -240,15 +267,14 @@ export function createMapController() {
     for (const entry of frames) {
       entry.element.toggleAttribute("data-lit", on !== null && litFrames.has(entry.id));
     }
-    for (const element of scene.querySelectorAll("[data-map-line-id], [data-map-dot-id]")) {
-      const id =
-        element.getAttribute("data-map-line-id") ?? element.getAttribute("data-map-dot-id");
-      element.toggleAttribute("data-lit", litLines.has(id!));
+    for (const element of scene.querySelectorAll("[data-map-line-id]")) {
+      element.toggleAttribute("data-lit", litLines.has(element.getAttribute("data-map-line-id")!));
     }
   };
   const measure = () => {
     frame = 0;
     if (!scroll) return;
+    if (scene) settleHelpers(scene, scale);
     refit();
     const next = scene ? measureLines(scene, scale, links, lookup) : NO_LINES;
     if (!sameLines(lines, next)) {

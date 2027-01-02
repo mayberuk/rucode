@@ -1802,6 +1802,14 @@ export function decodeBranchJson(raw: string): Result.Result<
   }));
 }
 
+const decodePipeline = decodeJsonResult(Schema.Struct({ status: Schema.String }));
+
+export function decodePipelineStatusJson(
+  raw: string,
+): Result.Result<PullRequestCheckStatus, DecodeFailure> {
+  return Result.map(decodePipeline(raw), ({ status }) => toPipelineStatus(status));
+}
+
 export const MERGE_MESSAGES_GRAPHQL_QUERY = `query($fullPath: ID!, $iid: String!) {
   project(fullPath: $fullPath) {
     mergeRequest(iid: $iid) { title squashOnMerge defaultMergeCommitMessage defaultSquashCommitMessage }
