@@ -44,8 +44,11 @@ box. Drop the file on the panel or use **Attach file** there.
   and the thread has no other pull request open, or when you settle the thread. Automatic
   settlement doesn't close it. You can also choose **Close it** yourself, or **Reopen** later.
 
-The page opens on **Yours**, the notes you wrote. **Agents** lists the notes agents saved, and
-**All** lists both, with a robot marking an agent's note. Choose a repository to see only its notes.
+The page opens on **Yours**, the open notes you wrote, newest first. **From agents** lists the ones
+agents saved, by repository. **Someday** and **Closed** hold the rest. Notes whose work is ready to
+check, or is being done, come first. Choose a repository to see only its notes. The **⋯** menu can
+group your own notes by repository and show **All open notes** in one list, with a robot marking an
+agent's note.
 
 Open a note and choose **Edit** to change the title or words. Choose **Save** or press `Cmd+Enter` or `Ctrl+Enter`. When you change
 the words, the agent writes the rest again. Choose **Problem** or **Idea** on the note to change
@@ -59,7 +62,7 @@ again, and the note says so. A report also waits for you to choose **Start it** 
 or by an outside agent wait too, and a merged pull request counts by the access of the thread that
 fixed it, not by who merged.
 
-Choose **Review five at a time** to go through open notes one by one: **Start it**, **Later** or
+Choose **⋯** > **Review five at a time** to go through open notes one by one: **Start it**, **Later** or
 **Close it**.
 
 ## Work with several notes
@@ -70,6 +73,7 @@ to select a range. **Cancel** or `Esc` returns to the list and keeps your unfini
 - **Copy**, or `Ctrl+C` (`⌘C` on macOS), puts a link to each selected note on the clipboard. Pasted
   into a chat, they attach the notes. Elsewhere, and on a device that can't open a note's machine,
   they read as titled links. Copying a sent message or a draft keeps its note links the same way.
+- The selection stays when you switch lists.
 - Close or reopen the selection, or move it between **Open** and **Someday**. **Undo** reverses
   the changes together. Notes a thread is working on stay open when you move others to Someday.
 - **Start a chat** opens a draft with the notes attached. You decide what to write and when to
@@ -83,7 +87,7 @@ pick, or after another note. Choose **Back to Open** to return it from Someday.
 
 ## Find a note
 
-Use Search to find a note by its words. You can drag a note from the list onto a message box.
+Search looks through every list, closed notes too, by words and repository. You can drag a note from the list onto a message box.
 
 ## Notes on other machines
 
