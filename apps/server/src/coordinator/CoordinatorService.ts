@@ -1503,19 +1503,21 @@ const make = Effect.gen(function* () {
     const asks = (thread: (typeof unfinished)[number]) =>
       thread.group === "needs-you" ||
       thread.waitingOn.value?.kind === "coordinator" ||
+      thread.waitingOn.value?.kind === "dispatch-decision" ||
       thread.waitingOn.value?.kind === "person";
     const chats = unfinished.map((thread) => {
+      const label = asks(thread) ? thread.waitingOn.value?.label : undefined;
+      const waits = label === undefined ? "" : `; waits: ${label}`;
       // A helper of this chat that stopped is not on track, whatever its record last said.
       if (thread.helper?.parentThreadId === coordinator && !thread.helper.running) {
         const needsYou = thread.group === "needs-you" ? "needs-you, " : "";
-        return `- ${thread.title} (${thread.threadId}): ${needsYou}your helper, not running`;
+        return `- ${thread.title} (${thread.threadId}): ${needsYou}your helper, not running${waits}`;
       }
       const stage = thread.stage.value?.stage;
       // An open run with a done stage has only merged a part, so neither word may say "done".
       const group = thread.group === "done" ? "" : `${thread.group}, `;
       const shown = stage === "done" ? "part merged" : (stage ?? "stage unknown");
-      const waits = asks(thread) ? thread.waitingOn.value?.label : undefined;
-      return `- ${thread.title} (${thread.threadId}): ${group}${shown}${waits === undefined ? "" : `; waits: ${waits}`}`;
+      return `- ${thread.title} (${thread.threadId}): ${group}${shown}${waits}`;
     });
     const orders = snapshot.standingOrders.length;
     const rest = [
@@ -1524,6 +1526,11 @@ const make = Effect.gen(function* () {
       ...snapshot.calls.open
         .filter((call) => call.status === "waits-for-you")
         .map((call) => `- ${call.question} (${call.status})`),
+      ...(snapshot.remoteThreads ?? []).flatMap(({ threadId, title, environmentLabel, question }) =>
+        question === null
+          ? []
+          : [`- ${environmentLabel} · ${title} (${threadId}): asks ${question}`],
+      ),
       // The coordinator's instructions list them, so a second copy only costs.
       ...(orders > 0
         ? [
@@ -1701,22 +1708,22 @@ const make = Effect.gen(function* () {
     if (caller.kind === "thread" && caller.threadId !== threadId) {
       return yield* refuse("A thread reports only its own status.");
     }
-    const { spendCeilingFor: limitOf, ...own } = report;
-    const limit = own.spendCeilingUsd;
-    if (limit !== undefined && !(Number.isFinite(limit) && limit > 0)) {
-      return yield* refuse("A spend limit must be above zero.");
-    }
+    const { spendCeilingFor: limitOf, spendCeilingUsd, ...rest } = report;
+    const valid = Number.isFinite(spendCeilingUsd) && spendCeilingUsd! > 0;
+    // A client that fills every field with zero still gets its report through.
+    const own = valid ? { ...rest, spendCeilingUsd: spendCeilingUsd! } : rest;
     // A coordinator has no status to report here, only limits to set.
     if (
-      own.spendCeilingUsd !== undefined &&
+      spendCeilingUsd !== undefined &&
       caller.kind === "thread" &&
       caller.threadId === (yield* registry.coordinatorThreadId)
     ) {
+      if (!valid) return yield* refuse("A spend limit must be above zero.");
       const target = limitOf ?? threadId;
       if (target !== threadId && (yield* overseerOf(target))?.threadId !== threadId) {
         return yield* refuse("You set limits only on yourself and the threads you oversee.");
       }
-      yield* mutating(registry.setSpendCeiling(target, own.spendCeilingUsd));
+      yield* mutating(registry.setSpendCeiling(target, spendCeilingUsd!));
       return { recorded: true, overseer: null, stageIgnored: null, woke: false };
     }
     if (limitOf !== undefined && limitOf !== threadId) {

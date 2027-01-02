@@ -763,6 +763,14 @@ describe("the snapshot a person sees", () => {
       const { text } = yield* service.handoverContext(person);
       assert.include(text.split("\n"), "Overseen threads: 100.");
       assert.include(text, "(live:asking): on-track, building; waits: Which tag do we publish?");
+      // A stopped helper of the coordinator's keeps its question too.
+      yield* Ref.set(rig.records, [
+        { ...asking, helper: { parentThreadId: coordinator, running: false } },
+      ]);
+      assert.include(
+        (yield* service.handoverContext(person)).text,
+        "your helper, not running; waits: Which tag do we publish?",
+      );
       assert.match(text, /- \d+ more chats/);
     }).pipe(Effect.provide(testLayer)),
   );
@@ -803,6 +811,7 @@ describe("the snapshot a person sees", () => {
         );
         const followUp = { ...mergedReport, reportedAt: at(2), question: "Again?" };
         assert.deepStrictEqual(yield* service.peerReport(followUp), { woke: false });
+        assert.include((yield* service.handoverContext(person)).text, "asks Again?");
         assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [followUp]);
       }).pipe(Effect.provide(receivingLayer)),
   );
@@ -1854,6 +1863,17 @@ describe("who may call which tool", () => {
         `ceiling:${coordinator}:187`,
         `ceiling:${worker}:187`,
       ]);
+      const zero = { ...limit, spendCeilingUsd: 0 };
+      assert.strictEqual(
+        yield* refusalOf(service.reportStatus(asCoordinator, coordinator, zero)),
+        "grant_refused",
+      );
+      // A driver that fills the field with zero still gets its report through, with no limit set.
+      yield* service.reportStatus(helper, worker, zero);
+      assert.lengthOf(
+        (yield* Ref.get(rig.reached)).filter((call) => call.startsWith("ceiling:")),
+        2,
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
