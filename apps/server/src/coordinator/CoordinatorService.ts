@@ -119,6 +119,7 @@ import { dayTime, writtenForm } from "./questionBlock.ts";
 import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
 import { UsageLedgerStore } from "../usage/ledger/UsageLedgerStore.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
+import { unassignedDispatch } from "./usualCost.ts";
 import {
   findFlagsFile,
   flagOverlayKey,
@@ -2564,6 +2565,7 @@ export const inputsLayer = Layer.effect(
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const usage = yield* UsageService;
     const ledger = yield* UsageLedgerStore;
+    const jobStore = yield* CoordinatorStore.CoordinatorStore;
     const runner = yield* ProcessRunner;
     const resources = yield* HostResources;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -2891,8 +2893,20 @@ export const inputsLayer = Layer.effect(
             usd += own.usd;
             unpricedTurns += own.unpriced;
           }
+          const notAssignedUsd = yield* unassignedDispatch(startOfDay).pipe(
+            Effect.provideService(CoordinatorStore.CoordinatorStore, jobStore),
+            Effect.provideService(UsageLedgerStore, ledger),
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(HostProcess.HomeDirectory, home),
+            Effect.catch((error) =>
+              Effect.logWarning("Could not read today's unassigned dispatch spend", { error }).pipe(
+                Effect.as(undefined),
+              ),
+            ),
+          );
           return {
             value: {
+              ...(notAssignedUsd === undefined ? {} : { notAssignedUsd }),
               day: DateTime.formatIsoDate(local),
               usd,
               dailyBudgetUsd,

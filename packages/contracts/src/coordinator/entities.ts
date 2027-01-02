@@ -855,6 +855,8 @@ export const CoordinatorSpend = Schema.Struct({
   chats: Schema.optionalKey(
     Schema.Array(Schema.Struct({ threadId: ThreadId, usd: Schema.Number })),
   ),
+  /** Dispatch spend today that no job's figure holds. Older servers send none. */
+  notAssignedUsd: Schema.optionalKey(Schema.Number),
 });
 export type CoordinatorSpend = typeof CoordinatorSpend.Type;
 

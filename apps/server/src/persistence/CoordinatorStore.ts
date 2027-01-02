@@ -525,6 +525,16 @@ export class CoordinatorStore extends Context.Service<
       readonly state?: DispatchRunView["state"];
       readonly part?: string;
     }) => Effect.Effect<ReadonlyArray<StoredDispatchRun>, CoordinatorStoreError>;
+    /** Where and when each dispatch run with a recorded driver chat ran. */
+    readonly listDrivenRuns: Effect.Effect<
+      ReadonlyArray<{
+        readonly dir: string;
+        readonly threadId: string;
+        readonly openedAt: string;
+        readonly lastRowAt: string;
+      }>,
+      CoordinatorStoreError
+    >;
     readonly appendPhaseDuration: (
       duration: PhaseDuration,
     ) => Effect.Effect<void, CoordinatorStoreError>;
@@ -1058,6 +1068,18 @@ const make = Effect.gen(function* () {
       },
       Effect.mapError(sqlOrDecodeError("listCoordinatorDispatchRuns")),
     ),
+
+    listDrivenRuns: sql<{
+      readonly dir: string;
+      readonly threadId: string;
+      readonly openedAt: string;
+      readonly lastRowAt: string;
+    }>`
+      SELECT dir, json_extract(view_json, '$.threadId') AS "threadId",
+        opened_at AS "openedAt", last_row_at AS "lastRowAt"
+      FROM coordinator_dispatch_runs
+      WHERE json_extract(view_json, '$.threadId') IS NOT NULL
+    `.pipe(Effect.mapError(sqlOnly("listCoordinatorDrivenRuns"))),
 
     appendPhaseDuration: Effect.fn("CoordinatorStore.appendPhaseDuration")(
       function* (duration) {

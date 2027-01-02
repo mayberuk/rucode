@@ -1412,6 +1412,7 @@ const make = Effect.gen(function* () {
       );
     },
     Effect.provideService(UsageLedgerStore, ledger),
+    Effect.provideService(CoordinatorStore.CoordinatorStore, store),
     Effect.provide(Path.layer),
     Effect.catchCause((cause) =>
       Effect.logWarning("Reading spend from the usage ledger failed", { cause }).pipe(

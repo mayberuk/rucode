@@ -1505,6 +1505,7 @@ describe("model mix", () => {
               Layer.mock(ProcessRunner)({}),
               Layer.mock(AgentScope.AgentScope)({}),
               Layer.mock(UsageLedgerStore.UsageLedgerStore)({}),
+              Layer.mock(CoordinatorStore.CoordinatorStore)({}),
               Layer.succeed(HostProcess.HomeDirectory, "/"),
               NodeServices.layer,
               SqlitePersistence.layerMemory,
@@ -1577,7 +1578,8 @@ describe("the flags file path", () => {
     );
     return serviceLayer.pipe(
       Layer.provideMerge(readsLayer),
-      Layer.provideMerge(Layer.mergeAll(doubles, realFlags, CoordinatorStore.layer)),
+      Layer.provideMerge(Layer.mergeAll(doubles, realFlags)),
+      Layer.provideMerge(CoordinatorStore.layer),
       Layer.provideMerge(rigLayer),
       Layer.provideMerge(SqlitePersistence.layerMemory),
     );

@@ -75,6 +75,15 @@ export class UsageLedgerUnavailableError extends Schema.TaggedError<UsageLedgerU
   }
 }
 
+/** One folder and time span of records that name no thread. */
+export interface LooseSpan {
+  readonly key: string;
+  readonly folder: string;
+  readonly since: number;
+  readonly until?: number;
+  readonly dispatchOnly?: boolean;
+}
+
 export class UsageLedgerStoreError extends Schema.TaggedError<UsageLedgerStoreError>()(
   "UsageLedgerStoreError",
   { operation: Schema.String, cause: Schema.Defect() },
@@ -224,15 +233,15 @@ export class UsageLedgerStore extends Context.Service<
     >;
     /** The folders of records with no thread, from `since` on. */
     readonly looseFolders: (since: number) => Effect.Effect<ReadonlyArray<string>, Failure>;
-    /** What the records with no thread in each folder cost from its `since` on, summed by key. */
-    readonly looseCosts: (
-      wanted: ReadonlyArray<{
+    /** What the records with no thread in each folder and time span cost, summed by key. */
+    readonly looseCosts: (wanted: ReadonlyArray<LooseSpan>) => Effect.Effect<
+      ReadonlyArray<{
         readonly key: string;
-        readonly folder: string;
-        readonly since: number;
+        readonly usd: number;
+        readonly unpriced: number;
+        /** The part of `usd` that dispatch's own records make. */
+        readonly dispatchUsd: number;
       }>,
-    ) => Effect.Effect<
-      ReadonlyArray<{ readonly key: string; readonly usd: number; readonly unpriced: number }>,
       Failure
     >;
     readonly expiredAllowance: (
@@ -1269,28 +1278,34 @@ const make = Effect.gen(function* () {
   });
 
   const looseCosts = Effect.fn("UsageLedgerStore.looseCosts")(function* (
-    wanted: ReadonlyArray<{
-      readonly key: string;
-      readonly folder: string;
-      readonly since: number;
-    }>,
+    wanted: ReadonlyArray<LooseSpan>,
   ) {
     return yield* withSql(
       "looseCosts",
-      (sql) => sql<{ readonly key: string; readonly usd: number; readonly unpriced: number }>`
+      (sql) => sql<{
+        readonly key: string;
+        readonly usd: number;
+        readonly unpriced: number;
+        readonly dispatchUsd: number;
+      }>`
         WITH wanted AS MATERIALIZED (
           -- The cast gives the column text affinity, without which SQLite cannot index the join
           -- and compares every record with every folder.
           SELECT json_extract(value, '$.key') AS key,
             CAST(json_extract(value, '$.folder') AS TEXT) AS folder,
-            json_extract(value, '$.since') AS since
+            json_extract(value, '$.since') AS since,
+            json_extract(value, '$.until') AS until,
+            json_extract(value, '$.dispatchOnly') AS dispatch_only
           FROM json_each(${JSON.stringify(wanted)})
         )
         SELECT wanted.key AS "key", sum(u.cost_usd) AS "usd",
-          sum(u.cost_source = 'unpriced') AS "unpriced"
+          sum(u.cost_source = 'unpriced') AS "unpriced",
+          sum(iif(u.source = 'dispatch', u.cost_usd, 0)) AS "dispatchUsd"
         FROM usage_records u
         CROSS JOIN wanted ON wanted.folder = u.folder
         WHERE u.thread_id IS NULL AND u.at >= wanted.since
+          AND (wanted.until IS NULL OR u.at <= wanted.until)
+          AND (wanted.dispatch_only IS NOT 1 OR u.source = 'dispatch')
           -- A bound the index on time can use; the one above is per row.
           AND u.at >= (SELECT min(since) FROM wanted)
         GROUP BY wanted.key
