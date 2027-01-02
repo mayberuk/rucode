@@ -47,7 +47,7 @@ function MachineNote({ server }: { readonly server: MapFooterServer }) {
   const words = useNoteWords()(server.note);
   const icon = noteIcon(server.note);
   return (
-    <span className="flex items-center gap-1 whitespace-nowrap">
+    <span className="flex items-center gap-1.5 whitespace-nowrap">
       {icon}
       {/* A phone keeps the icon, and the word where there is no icon to say it. */}
       <span className={icon === null ? undefined : "max-sm:sr-only"}>{words}</span>

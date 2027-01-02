@@ -480,7 +480,12 @@ function ListHeader(props: {
         </h1>
         <div className="flex min-w-0 items-center gap-2 [-webkit-app-region:no-drag]">
           {props.count !== null ? (
-            <Button size="sm" variant="ghost-muted" onClick={props.onCancel}>{gt`Cancel`}</Button>
+            <Button
+              size="sm"
+              variant="ghost-muted"
+              className="sm:-me-2.5"
+              onClick={props.onCancel}
+            >{gt`Cancel`}</Button>
           ) : (
             props.onSelect && (
               <Button size="sm" variant="ghost-muted" onClick={props.onSelect}>{gt`Select`}</Button>
