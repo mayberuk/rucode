@@ -1753,7 +1753,11 @@ function ComposerPromptEditorTiptapInner(
     const node = schema.nodeFromJSON(atom).mark(doc.resolve(to).marks());
     view.dispatch(tr.replaceWith(from, to, node));
     const { doc: labelled, selection } = view.state;
-    freshLabelRef.current = { doc: labelled, from, caret: selection.from, plain };
+    const typedSince = selection.from - (from + node.nodeSize);
+    freshLabelRef.current =
+      typedSince === 0 || typedSince === 1
+        ? { doc: labelled, from, caret: selection.from, plain }
+        : null;
   };
 
   const isCodeRange = (doc: ProseMirrorNode, from: number, to: number) => {
@@ -1823,7 +1827,7 @@ function ComposerPromptEditorTiptapInner(
     void labelWordLater(view, plain, label.source);
   };
 
-  /** Backspace right after a label was made gives the typed text back. */
+  /** Backspace right after a label, or after the character that finished it, gives the text back. */
   const takeLabelBack = (view: EditorView): boolean => {
     const fresh = freshLabelRef.current;
     const { doc, schema, selection, tr } = view.state;

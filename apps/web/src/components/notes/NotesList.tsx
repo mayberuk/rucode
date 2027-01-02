@@ -163,6 +163,12 @@ export function NotesList(props: {
     props.onList(TAB_FILTERS[next]);
   };
 
+  const finds = (text: string) => text.toLowerCase().includes(props.query.trim().toLowerCase());
+  // A search can match the owner, which the short name leaves out.
+  const repositoryShown = (repository: string) => {
+    const label = labelsOfRepositories.get(repository) ?? repository;
+    return searching && finds(repository) && !finds(label) ? repository : label;
+  };
   const renderRows = (notes: ReadonlyArray<ListedNote>, showRepository: boolean) =>
     notes.map((note) => {
       const id = idOf(note);
@@ -174,11 +180,7 @@ export function NotesList(props: {
           note={note}
           now={props.now}
           firstDay={firstDay}
-          repository={
-            repository === null || searching
-              ? repository
-              : (labelsOfRepositories.get(repository) ?? repository)
-          }
+          repository={repository === null ? null : repositoryShown(repository)}
           showRepository={showRepository}
           showAuthor={list === "all"}
           work={chat}

@@ -181,6 +181,7 @@ describe("link labels", () => {
     "https://github.com/acme/shop/pull/546",
     "`https://gitlab.com/acme/shop/-/merge_requests/546`",
     "[the fix](https://gitlab.com/acme/shop/-/merge_requests/546)",
+    "curl 'https://gitlab.com/acme/shop/-/merge_requests/546'",
     "https://example.com/docs",
   ])("leaves a pasted %s alone", (text) => {
     expect(labelPastedLinks(text, gitlab)).toBe(text);
@@ -217,6 +218,11 @@ describe("link labels", () => {
       trackers: [{ ...tracker, account: null }],
     } as unknown as IssueTrackerConnectionList;
     expect(typedTicketSource("SHOP-1234", signedOut)).toBeNull();
+    const sites = (...trackers: ReadonlyArray<unknown>) =>
+      ({ ...connected, trackers }) as unknown as IssueTrackerConnectionList;
+    expect(typedTicketSource("SHOP-1234", sites(tracker, tracker))).not.toBeNull();
+    const second = { ...tracker, workspace: "other.atlassian.net" };
+    expect(typedTicketSource("SHOP-1234", sites(tracker, second))).toBeNull();
   });
 
   it.each([

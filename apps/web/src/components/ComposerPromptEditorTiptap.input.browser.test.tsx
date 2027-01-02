@@ -1719,8 +1719,8 @@ describe("labels", () => {
     expect(screen.text()).toBe("SHOP-1234 and more");
     await act(() => screen.ticket.resolve(TICKET));
     await vi.waitFor(() => expect(screen.text()).toBe(`${TICKET} and more`));
-    await userEvent.keyboard("!");
-    expect(screen.text()).toBe(`${TICKET} and more!`);
+    await userEvent.keyboard("{Backspace}!");
+    expect(screen.text()).toBe(`${TICKET} and mor!`);
   });
 
   it("labels a pasted link, which Backspace right after turns back into the link", async () => {

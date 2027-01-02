@@ -31,7 +31,10 @@ export interface LiveMapHelpers {
 export const HELPER_STATES = ["failed", "stopped", "running", "waiting", "queued", "done"] as const;
 export type HelperState = (typeof HELPER_STATES)[number];
 
-type HelperShell = Pick<OrchestrationV2ThreadShell, "activityRunStatus" | "status">;
+type HelperShell = Pick<
+  OrchestrationV2ThreadShell,
+  "activityRunStatus" | "status" | "pendingRuntimeRequest"
+>;
 
 export function helperState(shell: HelperShell): HelperState {
   switch (normalizeSubagentStatus(shell.activityRunStatus ?? shell.status)) {
@@ -41,7 +44,7 @@ export function helperState(shell: HelperShell): HelperState {
     case "interrupted":
       return "stopped";
     case "running":
-      return "running";
+      return shell.pendingRuntimeRequest === null ? "running" : "waiting";
     case "waiting":
       return "waiting";
     case "pending":
@@ -59,7 +62,10 @@ export function helperSince(shell: OrchestrationV2ThreadShell): number {
   return DateTime.toEpochMillis(at ?? shell.createdAt);
 }
 
-/** A chat's helpers while any of them runs, without those that ended before its present work. */
+/**
+ * A chat's helpers while any of them runs or the chat still works after one went wrong, without
+ * those that ended before its present work.
+ */
 export function liveHelpers(
   chat: EnvironmentThreadShell,
   shells: ReadonlyArray<{
@@ -73,10 +79,14 @@ export function liveHelpers(
     ({ shell }) => shell.lineage.parentThreadId === chat.id || shell.delegatedFrom != null,
   );
   const unnamed = Math.max(0, (chat.runningSubagentCount ?? 0) - own.length);
-  if (running.length + unnamed === 0) return null;
-  const began = Date.parse(
-    resolveThreadWorkingStartedAt(chat) ?? chat.latestRun?.startedAt ?? chat.createdAt,
-  );
+  const workingSince = resolveThreadWorkingStartedAt(chat);
+  const began = Date.parse(workingSince ?? chat.latestRun?.startedAt ?? chat.createdAt);
+  const wentWrong = ({ shell }: (typeof shells)[number]) => {
+    const state = helperState(shell);
+    return (state === "failed" || state === "stopped") && helperSince(shell) >= began;
+  };
+  if (running.length + unnamed === 0 && (workingSince === null || !shells.some(wentWrong)))
+    return null;
   return {
     named: shells
       .filter(({ shell }) => isSubagentShellActive(shell) || helperSince(shell) >= began)

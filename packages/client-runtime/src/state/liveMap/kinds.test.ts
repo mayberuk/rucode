@@ -520,6 +520,13 @@ describe("helpers and machines", () => {
     expect(
       liveHelpers({ ...owner, runningSubagentCount: 0 }, [ended("today", "2026-06-20T10:05:00Z")]),
     ).toBeNull();
+    const failed = helperShell("failed", {
+      status: "failed",
+      latestRunCompletedAt: at("2026-06-20T10:05:00Z"),
+    });
+    expect(
+      liveHelpers({ ...owner, runningSubagentCount: 0 }, [failed])?.named.map(({ title }) => title),
+    ).toEqual(["failed"]);
   });
 
   const crowd = () => {

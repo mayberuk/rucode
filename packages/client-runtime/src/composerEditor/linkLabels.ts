@@ -29,7 +29,8 @@ export type ComposerLinkLabel = {
 );
 
 const LABEL_LINK = /\[([^[\]\\\r\n]{1,120})\]\((https?:\/\/[^\s()<>]+)\)/g;
-const BARE_LINK = /(?<![^\s([{"'“‘])https?:\/\/[^\s<>"'`\uFFFC]+/g;
+// A link right after a quote is an argument or a string in code, which must paste unchanged.
+const BARE_LINK = /(?<![^\s([{])https?:\/\/[^\s<>"'`\uFFFC]+/g;
 const TRAILING_PUNCTUATION = /[.,;:!?)\]}"'”’…]+$/u;
 const OPENS_WORD = /[\s([{"'“‘]/u;
 const PIPELINE_PATH = /^\/(?!groups\/)([^/]+(?:\/[^/]+)+)\/-\/pipelines\/(\d+)(?:\/|$)/u;
@@ -228,18 +229,23 @@ function ticketUrl(connection: IssueTrackerConnection, key: string): string | nu
     : `https://${connection.host}/${connection.workspace}/issue/${key}`;
 }
 
-/** A ticket is one only when a tracker this login is connected to has its project, unlike `UTF-8`. */
+/**
+ * A ticket is one only when a tracker this login is connected to has its project, unlike `UTF-8`.
+ * Two sites with the same project leave it text, since either could be meant.
+ */
 export function typedTicketSource(
   word: string,
   connections: IssueTrackerConnectionList | null,
 ): string | null {
   const scope = TICKET.exec(word)?.[1];
   if (scope === undefined || connections === null) return null;
+  const urls = new Set<string>();
   for (const connection of [...connections.trackers, ...(connections.accounts ?? [])]) {
     if (connection.account === null || !connection.scopes.some(({ key }) => key === scope))
       continue;
     const url = ticketUrl(connection, word);
-    if (url !== null) return formatComposerLinkLabel(word, url);
+    if (url !== null) urls.add(url);
   }
-  return null;
+  const [url] = urls;
+  return url !== undefined && urls.size === 1 ? formatComposerLinkLabel(word, url) : null;
 }

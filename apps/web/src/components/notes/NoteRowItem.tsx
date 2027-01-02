@@ -232,7 +232,7 @@ export function NoteRowItem(props: {
               </span>
             )}
           </span>
-          <span className="contents @lg/notes:flex @lg/notes:min-w-0 @lg/notes:items-baseline @lg/notes:gap-x-4">
+          <span className="contents @lg/notes:flex @lg/notes:max-w-1/2 @lg/notes:shrink-0 @lg/notes:items-baseline @lg/notes:gap-x-4">
             {[...tags, problem ? gt`Problem` : null].map((tag, i) =>
               tag !== null ? (
                 <span

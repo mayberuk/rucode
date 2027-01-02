@@ -1897,6 +1897,8 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     label: "environment-data:pull-requests:pipeline-status",
     tag: WS_METHODS.pullRequestsPipelineStatus,
     staleTimeMs: 60_000,
+    refreshIntervalMs: 60_000,
+    isFinal: ({ status }) => status !== "pending",
   });
   const checksLabel = "environment-data:pull-requests:checks";
   const checksPersistence = persistQuery(Schema.NullOr(PullRequestChecks));
