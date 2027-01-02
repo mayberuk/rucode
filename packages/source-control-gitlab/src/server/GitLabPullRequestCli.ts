@@ -35,6 +35,7 @@ import {
   type PullRequestConversationThread,
   type PullRequestReviewVerdict,
   type PullRequestReviewerCandidateList,
+  type PullRequestCheckStatus,
 } from "@t3tools/contracts/pullRequest";
 import { VcsProcessExitError } from "@t3tools/contracts/vcs";
 import { quoteGitPatchPath } from "@t3tools/shared/gitPatchPath";
@@ -45,6 +46,7 @@ import {
   PIPELINE_STAGES_GRAPHQL_QUERY,
   decodeAwardEmojiJson,
   decodeBranchJson,
+  decodePipelineStatusJson,
   decodeCommitDiffRefsJson,
   decodeCommitsJson,
   decodeDiffRefsJson,
@@ -430,6 +432,10 @@ export class GitLabPullRequestCli extends Context.Service<
     readonly getMergeRequestPreview: (
       input: ProviderRepositoryRef & { readonly number: number },
     ) => Effect.Effect<GitLabMergeRequestListItem, GitLabPullRequestCliError>;
+
+    readonly getPipelineStatus: (
+      input: ProviderRepositoryRef & { readonly pipelineId: number },
+    ) => Effect.Effect<PullRequestCheckStatus, GitLabPullRequestCliError>;
 
     readonly getMergeRequestDetail: (input: {
       readonly cwd: string;
@@ -2299,6 +2305,28 @@ export const make = Effect.gen(function* () {
     getViewerUsername: viewerUsername,
     getMergeRequestPreview: Effect.fn("GitLabPullRequestCli.getMergeRequestPreview")(
       mergeRequestDetail,
+    ),
+
+    getPipelineStatus: Effect.fn("GitLabPullRequestCli.getPipelineStatus")((input) =>
+      api({
+        cwd: input.cwd,
+        host: input.host,
+        path: `projects/${projectPath(input.repository)}/pipelines/${input.pipelineId}`,
+      }).pipe(
+        Effect.flatMap((result) => {
+          const decoded = decodePipelineStatusJson(result.stdout.trim());
+          return Result.isSuccess(decoded)
+            ? Effect.succeed(decoded.success)
+            : Effect.fail(
+                new GitLabMergeRequestReadError({
+                  command: "glab",
+                  cwd: input.cwd,
+                  operation: "getPipelineStatus",
+                  cause: decoded.failure,
+                }),
+              );
+        }),
+      ),
     ),
 
     readCheckLogs: Effect.fn("GitLabPullRequestCli.readCheckLogs")(function* (input) {

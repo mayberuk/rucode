@@ -228,6 +228,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.reviewAskUndismiss]: AuthOrchestrationOperateScope,
   [WS_METHODS.reviewAskStop]: AuthOrchestrationOperateScope,
   [WS_METHODS.pullRequestsPreview]: AuthOrchestrationReadScope,
+  [WS_METHODS.pullRequestsPipelineStatus]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsChecks]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsActivity]: AuthOrchestrationReadScope,
   [WS_METHODS.pullRequestsArtifacts]: AuthOrchestrationReadScope,

@@ -34,6 +34,8 @@ import {
   type PullRequestCommentInput,
   type PullRequestCommentUpdateInput,
   type PullRequestDetail,
+  type PipelineRef,
+  type PipelineStatusResult,
   type PullRequestPreview,
   type PullRequestChecks,
   type PullRequestDiffFileContentsInput,
@@ -289,6 +291,9 @@ export class PullRequestService extends Context.Service<
     readonly preview: (
       input: PullRequestRef,
     ) => Effect.Effect<PullRequestPreview, PullRequestError>;
+    readonly pipelineStatus: (
+      input: PipelineRef,
+    ) => Effect.Effect<PipelineStatusResult, PullRequestError>;
     readonly checks: (
       input: PullRequestRef,
     ) => Effect.Effect<PullRequestChecks | null, PullRequestError>;
@@ -744,6 +749,9 @@ function withRateLimitBackoff(
     ...(api.getChangeRequestPreview === undefined
       ? {}
       : { getChangeRequestPreview: wrap("getChangeRequestPreview", api.getChangeRequestPreview) }),
+    ...(api.getPipelineStatus === undefined
+      ? {}
+      : { getPipelineStatus: wrap("getPipelineStatus", api.getPipelineStatus) }),
     ...(api.getChangeRequestChecks === undefined
       ? {}
       : { getChangeRequestChecks: wrap("getChangeRequestChecks", api.getChangeRequestChecks) }),
@@ -2614,8 +2622,32 @@ const make = Effect.gen(function* () {
     author: value.author,
     state: value.state,
     isDraft: value.isDraft,
+    ...(value.headBranch === undefined ? {} : { headBranch: value.headBranch }),
+    ...(value.baseBranch === undefined ? {} : { baseBranch: value.baseBranch }),
     createdAt: value.createdAt,
   });
+  const pipelineStatus: PullRequestService["Service"]["pipelineStatus"] = (input) =>
+    // No change request names the run, so the number only completes the repository's reference.
+    requireProject({
+      projectId: input.projectId,
+      host: input.host,
+      repository: input.repository,
+      number: 1,
+    }).pipe(
+      Effect.flatMap(({ api, host, project, repository }) =>
+        api.getPipelineStatus === undefined
+          ? Effect.succeed(null)
+          : api
+              .getPipelineStatus({
+                cwd: project.workspaceRoot,
+                repository,
+                host,
+                pipelineId: input.pipelineId,
+              })
+              .pipe(Effect.mapError(toPullRequestError("pipelineStatus"))),
+      ),
+      Effect.map((status) => ({ status })),
+    );
   const previewUncached: PullRequestService["Service"]["preview"] = (input) =>
     requireProject(input).pipe(
       Effect.flatMap((project) =>
@@ -5410,6 +5442,7 @@ const make = Effect.gen(function* () {
     servesProject,
     addressedProject,
     preview: credentialCached(preview),
+    pipelineStatus,
     threadComments,
     diff: credentialCached(diff),
     diffFileContents,

@@ -5058,6 +5058,7 @@ export const layerWsRpc = (
             withPullRequestViewer(input, openedPullRequestRead(pullRequests.detail(input))),
           [WS_METHODS.pullRequestsPreview]: (input) =>
             withPullRequestViewer(input, pullRequests.preview(input)),
+          [WS_METHODS.pullRequestsPipelineStatus]: (input) => pullRequests.pipelineStatus(input),
           [WS_METHODS.pullRequestsChecks]: (input) =>
             withPullRequestViewer(input, pullRequests.checks(input)),
           [WS_METHODS.pullRequestsActivity]: (input) =>
