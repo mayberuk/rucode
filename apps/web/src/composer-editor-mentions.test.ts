@@ -163,6 +163,7 @@ describe("link labels", () => {
   it.each([
     ["https://gitlab.com/acme/shop/-/merge_requests/546", "!546"],
     ["https://gitlab.com/acme/docs/-/merge_requests/546", "docs!546"],
+    ["https://github.com/acme/shop/pull/546", "shop#546"],
     [`https://gitlab.com/acme/shop/-/commit/${sha}`, "a1b2c3d"],
     [`https://github.com/acme/shop/commit/${sha}`, "a1b2c3d"],
     ["https://gitlab.com/acme/shop/-/pipelines/31", "Pipeline 31"],
@@ -178,13 +179,20 @@ describe("link labels", () => {
   });
 
   it.each([
-    "https://github.com/acme/shop/pull/546",
+    "https://github.com/acme/shop/issues/546",
+    "https://github.com/acme/shop/pulls",
     "`https://gitlab.com/acme/shop/-/merge_requests/546`",
     "[the fix](https://gitlab.com/acme/shop/-/merge_requests/546)",
     "curl 'https://gitlab.com/acme/shop/-/merge_requests/546'",
     "https://example.com/docs",
   ])("leaves a pasted %s alone", (text) => {
     expect(labelPastedLinks(text, gitlab)).toBe(text);
+  });
+
+  it("names the repository of a pasted GitHub pull request only when it is another one", () => {
+    const own = "https://github.com/acme/shop/pull/546";
+    const other = "https://github.com/acme/docs/pull/12";
+    expect(labelPastedLinks(`${own} ${other}`, github)).toBe(`[#546](${own}) [docs#12](${other})`);
   });
 
   it("reads a typed merge request number only where the repository is on GitLab", () => {

@@ -1723,12 +1723,14 @@ describe("labels", () => {
     expect(screen.text()).toBe(`${TICKET} and mor!`);
   });
 
-  it("labels a pasted link, which Backspace right after turns back into the link", async () => {
-    const url = "https://gitlab.com/acme/docs/-/merge_requests/12";
+  it.each([
+    ["https://gitlab.com/acme/docs/-/merge_requests/12", "docs!12"],
+    ["https://github.com/acme/docs/pull/12", "docs#12"],
+  ])("labels a pasted %s, which Backspace right after turns back", async (url, label) => {
     await using screen = await mountLabelEditor("See ");
     await screen.paste(url);
-    expect(screen.text()).toBe(`See [docs!12](${url}) `);
-    await vi.waitFor(() => expect(screen.chips()).toEqual(["docs!12"]));
+    expect(screen.text()).toBe(`See [${label}](${url}) `);
+    await vi.waitFor(() => expect(screen.chips()).toEqual([label]));
     await userEvent.keyboard("{Backspace}");
     expect(screen.text()).toBe(`See ${url} `);
   });

@@ -123,7 +123,7 @@ function linkLabelSource(
   if (changeRequest !== null) {
     const { definition, link } = changeRequest;
     const sigil = changeRequestSigil(definition.kind);
-    if (sigil !== "!") return null;
+    if (sigil !== "!" && definition.kind !== "github") return null;
     const own =
       identity?.provider !== undefined &&
       sourceControlClients.get(identity.provider).isChangeRequestInRepository(identity, link);

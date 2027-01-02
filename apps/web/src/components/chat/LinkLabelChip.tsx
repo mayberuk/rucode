@@ -1,4 +1,5 @@
 import type { ComposerLinkLabel } from "@t3tools/client-runtime/composer-editor/link-labels";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { PullRequestCheckStatus } from "@t3tools/contracts/pullRequest";
 import { msg, useGT, useMessages } from "gt-react";
@@ -13,7 +14,7 @@ import {
   Slack,
   TicketIcon,
 } from "lucide-react";
-import type { MouseEvent, ReactNode } from "react";
+import type { ComponentProps, MouseEvent, ReactNode } from "react";
 
 import { usePullRequestPreviewTarget } from "~/lib/openPullRequestLink";
 import { pullRequestEnvironment } from "~/state/pullRequests";
@@ -23,6 +24,7 @@ import { ContextChip, ContextChipLabel, type ContextChipKind } from "../ContextC
 import { PULL_REQUEST_CHIP_KINDS } from "../contextChipParts";
 import { PullRequestContextDetails } from "../PullRequestContextDetails";
 import { PULL_REQUEST_STATE_PRESENTATION, PullRequestGlyph } from "../pullRequest/pullRequestIcons";
+import { PullRequestLinkPreview } from "../pullRequest/PullRequestLinkPreview";
 import { SlackContextChip } from "../slack/mention/SlackContextChip";
 import { useSlackChannelName } from "../slack/mention/useSlackMentionables";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -105,34 +107,34 @@ function LinkChip({
   text,
   name,
   tooltip,
+  hoverTarget = null,
 }: Pick<LinkLabelChipProps, "label" | "copyMarkdown" | "onOpen"> & {
   readonly kind: ContextChipKind;
   readonly Icon: PullRequestChipIcon;
   readonly text: string;
   readonly name?: string;
   readonly tooltip?: ReactNode;
+  readonly hoverTarget?: ComponentProps<typeof PullRequestLinkPreview>["target"] | null;
 }) {
   const open = onOpen && ((event: MouseEvent<HTMLElement>) => onOpen(event, label.url));
-  return (
-    <SharedTooltipTrigger
-      render={
-        <ContextChip
-          kind={kind}
-          render={
-            <a href={label.url} target="_blank" rel="noopener noreferrer" draggable={false} />
-          }
-          aria-label={name}
-          className="no-underline"
-          data-markdown-copy={copyMarkdown}
-          onClick={open}
-          onAuxClick={open}
-        >
-          <Icon aria-hidden="true" />
-          <ContextChipLabel>{text}</ContextChipLabel>
-        </ContextChip>
-      }
-      label={tooltip ?? label.url}
-    />
+  const chip = (
+    <ContextChip
+      kind={kind}
+      render={<a href={label.url} target="_blank" rel="noopener noreferrer" draggable={false} />}
+      aria-label={name}
+      className="no-underline"
+      data-markdown-copy={copyMarkdown}
+      onClick={open}
+      onAuxClick={open}
+    >
+      <Icon aria-hidden="true" />
+      <ContextChipLabel>{text}</ContextChipLabel>
+    </ContextChip>
+  );
+  return hoverTarget === null ? (
+    <SharedTooltipTrigger render={chip} label={tooltip ?? label.url} />
+  ) : (
+    <PullRequestLinkPreview link={chip} originalUrl={label.url} target={hoverTarget} />
   );
 }
 
@@ -141,11 +143,20 @@ function ChangeRequestLabel(props: LabelOfKind<"change-request">) {
   const m = useMessages();
   const { label } = props;
   const target = usePullRequestPreviewTarget(props.environmentId, label.url, props.projectId, true);
+  // GitHub counts every read against a quota, so its label reads nothing until it is pointed at.
+  const readsOnHover = sourceControlClients.findByChangeRequestUrl(label.url)?.kind === "github";
   const preview = useEnvironmentQuery(
-    target === null ? null : pullRequestEnvironment.previewCard(target),
+    target === null || readsOnHover ? null : pullRequestEnvironment.previewCard(target),
   ).data;
   if (preview === null) {
-    return <LinkChip {...props} {...RESTING_LABELS["change-request"]} text={label.text} />;
+    return (
+      <LinkChip
+        {...props}
+        {...RESTING_LABELS["change-request"]}
+        text={label.text}
+        hoverTarget={readsOnHover ? target : null}
+      />
+    );
   }
   const state = preview.state === "open" && preview.isDraft ? "draft" : preview.state;
   const presentation = PULL_REQUEST_STATE_PRESENTATION[state];
