@@ -6,9 +6,10 @@ import { coordinatorCard } from "./CoordinatorMapCard";
 import type { MapCard } from "./mapCard";
 import { reportCard } from "./ReportMapCard";
 
+/** Helpers have no card of their own: `HelperNodes` draws them beside their chat. */
 export const MAP_CARDS = {
   chief: chiefCard,
   coordinator: coordinatorCard,
   chat: chatCard,
   report: reportCard,
-} satisfies Record<MapKind, MapCard>;
+} satisfies Record<Exclude<MapKind, "helper">, MapCard>;
