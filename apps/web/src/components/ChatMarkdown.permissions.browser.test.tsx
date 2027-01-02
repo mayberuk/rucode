@@ -313,6 +313,7 @@ it.each([
     expect(plainActions).toEqual(expect.arrayContaining(["link-to-thread", "copy-link"]));
 
     await using sent = await renderMarkdown(markdown, { userMessage: true });
+    expect(sent.anchor().querySelector("[data-slot=context-chip-label]")).not.toBeNull();
     state.choose.mockClear();
     await sent.openContextMenu();
     expect(offeredActions()).toEqual(plainActions);

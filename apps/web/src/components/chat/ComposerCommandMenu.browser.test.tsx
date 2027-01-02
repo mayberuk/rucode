@@ -37,6 +37,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
+import { useRightPanelStore } from "../../rightPanelStore";
 import { openApp } from "../../../test/openApp";
 import { act, fakeTimers, render } from "../../../test/render";
 import { ComposerCommandMenu, type ComposerCommandItem } from "./ComposerCommandMenu";
@@ -1051,4 +1052,8 @@ it("labels a pasted GitHub pull request and asks GitHub about it only when it is
   await sent.hover();
   await expect.element(page.getByText("Explain the new cart")).toBeVisible();
   expect(previews).toHaveBeenCalledOnce();
+
+  await sent.click({ button: "right" });
+  await expect.element(page.getByText("Link to thread", { exact: true })).toBeVisible();
+  expect(useRightPanelStore.getState().byThreadKey).toEqual({});
 });

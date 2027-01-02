@@ -119,7 +119,12 @@ function LinkChip({
   readonly tooltip?: ReactNode;
   readonly hoverTarget?: ComponentProps<typeof PullRequestLinkPreview>["target"] | null;
 }) {
-  const open = onOpen && ((event: MouseEvent<HTMLElement>) => onOpen(event, label.url));
+  const open =
+    onOpen &&
+    ((event: MouseEvent<HTMLElement>) => {
+      // A right-click also raises auxclick.
+      if (event.button !== 2) onOpen(event, label.url);
+    });
   const chip = (
     <ContextChip
       kind={kind}

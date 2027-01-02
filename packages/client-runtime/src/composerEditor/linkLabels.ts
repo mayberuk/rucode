@@ -148,8 +148,13 @@ function linkLabelSource(
 
 /** Closing parentheses stay when the address opened them, as in `?path=cart(old)`. */
 function withoutTrailingPunctuation(address: string): string {
-  let url = address.replace(TRAILING_PUNCTUATION, "");
-  while (address[url.length] === ")" && url.split("(").length > url.split(")").length) url += ")";
+  let url = address;
+  while (
+    TRAILING_PUNCTUATION.test(url) &&
+    !(url.endsWith(")") && url.split("(").length >= url.split(")").length)
+  ) {
+    url = url.slice(0, -1);
+  }
   return url;
 }
 
