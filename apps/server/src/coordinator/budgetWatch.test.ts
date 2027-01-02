@@ -212,13 +212,17 @@ describe("driver budget changes", () => {
     expect(
       changes({ ...ready, pullRequests: fact([merged, { ...merged, number: 2, state: "open" }]) }),
     ).toHaveLength(1);
-    // The report came at -1800: a request linked later is other work, one linked before is not.
+    // The report came at -1800: once its request merged, one linked later is other work.
+    const landed = { ...merged, mergedAt: at(-600) };
     const later = { ...merged, number: 2, state: "open" as const, linkedAt: at(-300) };
-    expect(changes({ ...ready, pullRequests: fact([merged, later]) })).toEqual([]);
+    expect(changes({ ...ready, pullRequests: fact([landed, later]) })).toEqual([]);
     expect(
-      changes({ ...ready, pullRequests: fact([merged, { ...later, linkedAt: at(-1900) }]) }),
+      changes({ ...ready, pullRequests: fact([landed, { ...later, linkedAt: at(-1900) }]) }),
     ).toHaveLength(1);
     expect(changes({ ...ready, pullRequests: fact([later]) })).toHaveLength(1);
+    // An earlier part merged before the report, so the late request may be the reported one.
+    const earlier = { ...merged, mergedAt: at(-3600) };
+    expect(changes({ ...ready, pullRequests: fact([earlier, later]) })).toHaveLength(1);
   });
 
   it("needs two different gates failing the same check on the same part", () => {
