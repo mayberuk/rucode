@@ -470,6 +470,16 @@ const readWork = Effect.gen(function* () {
   );
 });
 
+/** Every problem the overview would show, uncut, for a fresh session's first message. */
+export const readProblems = Effect.fn("CoordinatorOverview.problems")(function* (
+  snapshot: CoordinatorSnapshot,
+) {
+  const rules = yield* Effect.serviceOption(WakeRules);
+  const notStarted = Option.isSome(rules) ? yield* rules.value.unstartedParts : [];
+  const reader = yield* Effect.serviceOption(WorkReading.WorkReading);
+  return problems(snapshot, notStarted, Option.isSome(reader) ? yield* readWork : emptyWork);
+});
+
 export const overviewResult = Effect.fn("CoordinatorOverview.read")(function* (
   snapshot: CoordinatorSnapshot,
   input: OverviewParameters,

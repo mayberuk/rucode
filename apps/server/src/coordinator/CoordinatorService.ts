@@ -1493,10 +1493,12 @@ const make = Effect.gen(function* () {
     const { snapshot, openThreadCount, closedThreadCount } = yield* build();
     const unfinished = snapshot.threads.filter((thread) => !isRunFinished(thread));
     const coordinator = yield* registry.coordinatorThreadId;
-    const lines = [
+    const head = [
       yield* delegateLine,
       `Overseen threads: ${openThreadCount}.`,
       ...(closedThreadCount > 0 ? [`Closed threads not listed: ${closedThreadCount}.`] : []),
+    ];
+    const chats = [
       ...unfinished.map((thread) => {
         // A helper of this chat that stopped is not on track, whatever its record last said.
         if (thread.helper?.parentThreadId === coordinator && !thread.helper.running) {
@@ -1509,20 +1511,34 @@ const make = Effect.gen(function* () {
         const shown = stage === "done" ? "part merged" : (stage ?? "stage unknown");
         return `- ${thread.title} (${thread.threadId}): ${group}${shown}`;
       }),
+    ];
+    const orders = snapshot.standingOrders.length;
+    const rest = [
       // A call to review is already decided, so it is counted and not listed.
       `Calls: ${snapshot.calls.counts.waitsForYou} wait for the person, ${snapshot.calls.counts.toReview} to review.`,
       ...snapshot.calls.open
         .filter((call) => call.status === "waits-for-you")
         .map((call) => `- ${call.question} (${call.status})`),
-      ...snapshot.standingOrders.map((order) => `Standing order: ${order.text}`),
+      // The coordinator's instructions list them, so a second copy only costs.
+      ...(orders > 0
+        ? [
+            `Standing orders: ${orders}, in your instructions; full wording in coordinator_overview part orders.`,
+          ]
+        : []),
     ];
+    // Calls waiting for the person are never cut; chat lines give up the room.
     const encoder = new TextEncoder();
-    let text = "";
-    for (const line of lines) {
-      const next = text === "" ? line : `${text}\n${line}`;
-      if (encoder.encode(next).length > HANDOVER_MAX_BYTES) break;
-      text = next;
-    }
+    const bytes = (lines: ReadonlyArray<string>) => encoder.encode(lines.join("\n")).length;
+    const room = HANDOVER_MAX_BYTES - bytes([...head, ...rest]) - 100;
+    let shownChats = 0;
+    while (shownChats < chats.length && bytes(chats.slice(0, shownChats + 1)) <= room) shownChats++;
+    const leftOut = chats.length - shownChats;
+    const text = [
+      ...head,
+      ...chats.slice(0, shownChats),
+      ...(leftOut > 0 ? [`- ${leftOut} more chats: coordinator_overview part chats.`] : []),
+      ...rest,
+    ].join("\n");
     return { text };
   });
 

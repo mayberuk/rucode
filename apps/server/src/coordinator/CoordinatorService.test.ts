@@ -1384,10 +1384,11 @@ describe("what RuCode recorded", () => {
       allowed: many(80).map((index) => ({ at: at(0), what: `merge o/r #${index}` })),
       answered: [{ at: at(0), chat: "Driver (thread:worker)", text: "Assume no." }],
     });
-    assert.include(text, "- reminder 0 ");
+    // A promise with a time is never cut; the other sections still get their share.
+    assert.include(text, "- reminder 39 ");
     assert.include(text, "merge o/r #0\n");
     assert.include(text, "Driver (thread:worker): Assume no.");
-    assert.isBelow(new TextEncoder().encode(text).length, 4700);
+    assert.match(text, /merge o\/r #\d+\n- and \d+ more/);
   });
 
   it("keeps secrets out of every part of the record", () => {

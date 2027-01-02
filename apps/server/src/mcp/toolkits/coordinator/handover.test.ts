@@ -147,7 +147,7 @@ const COORDINATOR_DIR = `${HOME}/.local/share/coordinator`;
 const coordinatorProjectId = "project-coord";
 
 const automaticNote =
-  "Overseen threads: 2.\n- A (a): on-track, building\n- B (b): on-track, testing\nCalls: 1 wait for the person, 1 to review.\n- Proceed? (waits-for-you)\nStanding order: Check tests.";
+  "Overseen threads: 2.\n- A (a): on-track, building\n- B (b): on-track, testing\nCalls: 1 wait for the person, 1 to review.\n- Proceed? (waits-for-you)\nStanding orders: 1, in your instructions.";
 type Usage = Extract<Registry.RegistryChange, { kind: "coordinator-context" }>;
 
 const makeHarness = (
@@ -218,6 +218,9 @@ const makeHarness = (
           ? Ref.get(window).pipe(
               Effect.map((current) => ({
                 sources: [],
+                threads: [],
+                spend: { value: null },
+                profile: null,
                 cacheWindow: {
                   value: current === null ? null : { windowSeconds: 3600, ...current },
                   source: "session-file",
@@ -1250,7 +1253,9 @@ it.effect.each(["95% of the limit", "60 minutes"] as const)(
         expect(message).toContain(
           "The last turn may have said more; read this thread's latest messages.",
         );
-        expect(message).toContain(`## Your handover note\nGo now.\n\n${recorded}`);
+        expect(message).toContain(
+          `## Your handover note\nGo now.\n\n## Open now\n${automaticNote}\n\n${recorded}`,
+        );
 
         yield* h.usage(228001, limits);
         expect(h.delivered).toHaveLength(1);
@@ -1644,7 +1649,7 @@ const automaticSend = {
     freshContext: true,
     clientRequestId: expect.stringMatching(/^coordinator-handover-.+/),
     message:
-      "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\nCall coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.\nThe old session's end stops its background work, so check what is listed as left running and restart what you still need.\n\n## Your handover note\n" +
+      "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\nWhat is open now is below; call coordinator_overview or coordinator_handover_context only for what this message counts as left out, or that you need in full.\nThe old session's end stops its background work, so check what is listed as left running and restart what you still need.\n\n## Open now\n" +
       automaticNote,
   },
 };
@@ -1680,7 +1685,7 @@ it.effect("moves the lapse, and writes the note as it is when the session starts
       yield* TestClock.adjust(20 * MINUTE - 1);
       expect(yield* h.nextMessage()).toBeNull();
       yield* TestClock.adjust(1);
-      expect(yield* h.nextMessage()).toContain("## Your handover note\ndifferent");
+      expect(yield* h.nextMessage()).toContain("## Open now\ndifferent");
       expect(h.delivered).toEqual([]);
     }),
   ),
@@ -2003,13 +2008,16 @@ it.effect("preserves a manual note and its scope even on immediate rotation", ()
       yield* h.usage(225000);
       expect(yield* h.armed).toEqual({ note: armLater.note, sendAt: iso(T0 + 40 * MINUTE) });
       yield* h.usage(255000);
-      expect(h.current.contextReads).toBe(0);
+      expect(h.current.contextReads).toBe(1);
       expect(h.delivered).toEqual([
         {
           scope: coordinatorScope,
           input: {
             ...automaticSend.input,
-            message: automaticSend.input.message.replace(automaticNote, armLater.note),
+            message: automaticSend.input.message.replace(
+              "## Open now",
+              `## Your handover note\n${armLater.note}\n\n## Open now`,
+            ),
           },
         },
       ]);

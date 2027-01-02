@@ -5,6 +5,8 @@ import type { AllowedRecord, LeftRunning } from "./coordinatorRecords.ts";
 
 /** The dropped "to review" calls freed about 6 KB of the 8.4 KB handover message of 2026-12-30. */
 const LOG_MAX_BYTES = 4500;
+/** What the cut sections still share when running work and promises fill the rest. */
+const CUT_SECTIONS_MIN_BYTES = 1500;
 const LINE_MAX = 160;
 const COMMAND_MAX = 900;
 
@@ -101,8 +103,8 @@ const listed = (lines: ReadonlyArray<string>, maxBytes: number) => {
 };
 
 /**
- * Empty when nothing is recorded. Running work takes what it needs; the other sections split the
- * rest, so that no long one leaves another empty.
+ * Empty when nothing is recorded. Running work and promises are never cut; the other sections split
+ * what they leave, so that no long one leaves another empty.
  */
 export function renderLog(log: CoordinatorLog) {
   const sections: ReadonlyArray<readonly [string, ReadonlyArray<string> | null]> = [
@@ -126,14 +128,17 @@ export function renderLog(log: CoordinatorLog) {
   const sizes = sections.map(([, lines]) => byteLength(lines?.join("\n") ?? ""));
   const shown: Array<string> = [];
   let left = LOG_MAX_BYTES;
-  // Smallest first after running work, so that what a short section leaves unused goes to the long ones.
+  // Smallest first after the uncut two, so that what a short section leaves unused goes to the long ones.
+  const uncut = 2;
   const order = sections
     .map((_, index) => index)
-    .toSorted((a, b) => (a === 0 || b === 0 ? a - b : sizes[a]! - sizes[b]!));
+    .toSorted((a, b) => (a < uncut || b < uncut ? a - b : sizes[a]! - sizes[b]!));
   for (const [position, index] of order.entries()) {
+    if (position === uncut) left = Math.max(left, CUT_SECTIONS_MIN_BYTES);
     const [title, lines] = sections[index]!;
     if (lines !== null && lines.length === 0) continue;
-    const share = index === 0 ? left : Math.floor(left / (order.length - position));
+    const share =
+      index < uncut ? Number.POSITIVE_INFINITY : Math.floor(left / (order.length - position));
     const text = lines === null ? `\n${title}: unknown` : `\n${title}:${listed(lines, share)}`;
     shown[index] = text;
     left = Math.max(0, left - byteLength(text));

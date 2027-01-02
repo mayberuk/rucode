@@ -36,6 +36,9 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { OrchestratorMcpService } from "../../OrchestratorMcpService.ts";
 import { coordinatorService, requireRole } from "./callerRole.ts";
 import * as CoordinatorFreshStart from "./freshStart.ts";
+import { readProblems } from "./overview.ts";
+import { WakeRules } from "../../../coordinator/WakeRules.ts";
+import * as WorkReading from "../../../promises/WorkReading.ts";
 
 const NOTE_MAX_CHARS = 6000;
 const COMPASS_MAX_BYTES = 12 * 1024;
@@ -115,6 +118,9 @@ interface Exchange {
 
 export function renderHandoverMessage(parts: {
   readonly note: string;
+  /** What is open now; without it the message says which tools hold it. */
+  readonly page?: string;
+  readonly problems?: ReadonlyArray<string> | null;
   readonly compass: {
     readonly path: string;
     readonly text: string;
@@ -127,11 +133,15 @@ export function renderHandoverMessage(parts: {
   /** Set when the message is written before the old session's turn has ended. */
   readonly midTurn?: boolean;
 }): string {
+  const page = parts.page ?? "";
+  const hasPage = page !== "" && parts.problems !== null;
   const sections: Array<string> = [
     (parts.midTurn === true
       ? "RuCode coordinator handover. It was written during your last turn, so you are a fresh session in the same thread, or the same one after it compacted its context.\n"
       : "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\n") +
-      "Call coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.\n" +
+      (hasPage
+        ? "What is open now is below; call coordinator_overview or coordinator_handover_context only for what this message counts as left out, or that you need in full.\n"
+        : "Call coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.\n") +
       (parts.midTurn === true
         ? "A replaced session's background work stops with it, so"
         : "The old session's end stops its background work, so") +
@@ -143,6 +153,11 @@ export function renderHandoverMessage(parts: {
     );
   }
   if (parts.note.trim() !== "") sections.push(`## Your handover note\n${parts.note}`);
+  const problems = parts.problems ?? [];
+  if (problems.length > 0) {
+    sections.push(`## Problems\n${problems.map((problem) => `- ${problem}`).join("\n")}`);
+  }
+  if (page !== "") sections.push(`## Open now\n${page}`);
   const log = parts.log === null ? UNREADABLE_LOG : (parts.log ?? "");
   if (log !== "") sections.push(log);
   if (parts.compass !== null && parts.compass.text.trim() !== "") {
@@ -210,7 +225,7 @@ const groupExchanges = (items: ReadonlyArray<OrchestratorMcpThreadReadItem>) => 
 
 // The byte-capped note can omit items counted in its headings. Questions may span several lines.
 function listedItems(note: string) {
-  const [threads = "", calls = ""] = note.split("\nStanding order:", 1)[0]!.split("\nCalls:", 2);
+  const [threads = "", calls = ""] = note.split("\nStanding orders:", 1)[0]!.split("\nCalls:", 2);
   return (
     (threads.match(/^- .*\): /gm)?.length ?? 0) +
     (calls.match(/ \((?:waits-for-you|to-review)\)$/gm)?.length ?? 0)
@@ -283,6 +298,13 @@ export const layer = Layer.effect(
     const home = yield* Config.option(Config.String("HOME")).pipe(
       Effect.map(Option.filter((value: string) => value !== "")),
       Effect.orElseSucceed(() => Option.none<string>()),
+    );
+    const rules = yield* Effect.serviceOption(WakeRules);
+    const work = yield* Effect.serviceOption(WorkReading.WorkReading);
+    // Captured here: a claimed run asks for its handover from a fiber without them.
+    const overviewServices = Context.mergeAll(
+      Option.isSome(rules) ? Context.make(WakeRules, rules.value) : Context.empty(),
+      Option.isSome(work) ? Context.make(WorkReading.WorkReading, work.value) : Context.empty(),
     );
     let armed: Armed | null = null;
     let sequence = 0;
@@ -591,6 +613,21 @@ export const layer = Layer.effect(
       ),
     );
 
+    /** Null where they could not be read, so the message asks for the overview instead. */
+    const readPageProblems = (
+      service: CoordinatorService.CoordinatorService["Service"],
+      threadId: ThreadId,
+    ) =>
+      service.snapshot({ kind: "thread", threadId }).pipe(
+        Effect.flatMap(readProblems),
+        Effect.provide(overviewServices),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not read the problems for a handover", { cause }).pipe(
+            Effect.as(null),
+          ),
+        ),
+      );
+
     /** `idleSince` is null when the message goes out in the middle of a turn. */
     const send = Effect.fn("CoordinatorHandover.send")(function* (
       state: Armed,
@@ -607,9 +644,18 @@ export const layer = Layer.effect(
             ),
           ),
         );
+      // A note the coordinator wrote comes with what is open; an automatic one already is that.
+      const page = state.asked
+        ? yield* state.service.handoverContext({ kind: "thread", threadId: state.threadId }).pipe(
+            Effect.map(({ text }) => text),
+            Effect.orElseSucceed(() => ""),
+          )
+        : state.note;
       const message = renderHandoverMessage({
         log,
-        note: state.note,
+        note: state.asked ? state.note : "",
+        page,
+        problems: yield* readPageProblems(state.service, state.threadId),
         compass: state.compass,
         exchanges,
         now: state.compass?.readAt ?? dateOf(yield* Clock.currentTimeMillis),
@@ -806,7 +852,9 @@ export const layer = Layer.effect(
         );
         carriedOverItems = listedItems(note);
         return renderHandoverMessage({
-          note,
+          note: "",
+          page: note,
+          problems: yield* readPageProblems(service, threadId),
           compass: null,
           exchanges,
           log,
