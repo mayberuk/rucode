@@ -181,6 +181,7 @@ describe("link labels", () => {
   it.each([
     "https://github.com/acme/shop/issues/546",
     "https://github.com/acme/shop/pulls",
+    "https://example.com/acme/shop/pull/546",
     "`https://gitlab.com/acme/shop/-/merge_requests/546`",
     "[the fix](https://gitlab.com/acme/shop/-/merge_requests/546)",
     "curl 'https://gitlab.com/acme/shop/-/merge_requests/546'",
@@ -193,6 +194,22 @@ describe("link labels", () => {
     const own = "https://github.com/acme/shop/pull/546";
     const other = "https://github.com/acme/docs/pull/12";
     expect(labelPastedLinks(`${own} ${other}`, github)).toBe(`[#546](${own}) [docs#12](${other})`);
+  });
+
+  it("labels a pull request on the GitHub Enterprise host of the chat's own repository", () => {
+    const url = "https://code.acme.test/acme/docs/pull/12";
+    expect(labelPastedLinks(url, repository("code.acme.test", "github"))).toBe(`[docs#12](${url})`);
+  });
+
+  it("labels a pasted link with parentheses in its address", () => {
+    const url = "https://github.com/acme/docs/pull/12/files?path=cart(old)&w=1";
+    const labelled = labelPastedLinks(url, gitlab);
+    expect(splitPromptIntoComposerSegments(labelled)).toEqual([
+      expect.objectContaining({
+        type: "link-label",
+        label: expect.objectContaining({ text: "docs#12", url: url.replace("(old)", "%28old%29") }),
+      }),
+    ]);
   });
 
   it("reads a typed merge request number only where the repository is on GitLab", () => {

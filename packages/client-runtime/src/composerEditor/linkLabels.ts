@@ -109,7 +109,7 @@ export function formatComposerLinkLabel(text: string, url: string): string {
     .replace(/[[\]\\\r\n]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return `[${label.slice(0, 120)}](${url.replace(/[()]/g, encodeURIComponent)})`;
+  return `[${label.slice(0, 120)}](${url.replaceAll("(", "%28").replaceAll(")", "%29")})`;
 }
 
 /** `identity` is the chat's own repository, which a change request label leaves unnamed. */
@@ -123,10 +123,15 @@ function linkLabelSource(
   if (changeRequest !== null) {
     const { definition, link } = changeRequest;
     const sigil = changeRequestSigil(definition.kind);
-    if (sigil !== "!" && definition.kind !== "github") return null;
-    const own =
-      identity?.provider !== undefined &&
-      sourceControlClients.get(identity.provider).isChangeRequestInRepository(identity, link);
+    const project = identity?.provider ? sourceControlClients.get(identity.provider) : null;
+    if (sigil !== "!") {
+      // Any site can have a `/pull/12` page, so the host itself must be known as GitHub.
+      const known =
+        project?.kind === "github" && project.canReadChangeRequestOnHost(identity!, link);
+      if (definition.kind !== "github" || !definition.repositoryUrlFromPage?.(url, known))
+        return null;
+    }
+    const own = project?.isChangeRequestInRepository(identity!, link) ?? false;
     return formatComposerLinkLabel(
       `${own ? "" : lastSegment(link.repository)}${sigil}${link.number}`,
       href,
