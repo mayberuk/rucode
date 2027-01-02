@@ -572,14 +572,12 @@ describe("the list", () => {
   });
 
   it("shows the owner when a quoted search finds only that", async () => {
-    await using _notes = await openNotes("/notes", [
-      makeNote("own", { repository: "acme/widgets" }),
-    ]);
+    await using _notes = await openNotes("/notes", [makeNote("own", { repository: "ui/widgets" })]);
     const search = page.getByRole("textbox", { name: "Search all notes" });
-    await search.fill('"acme"');
-    await vi.waitFor(() => expect(row("own")!.textContent).toContain("acme/widgets"));
+    await search.fill('"ui"');
+    await vi.waitFor(() => expect(row("own")!.textContent).toContain("ui/widgets"));
     await search.fill("own");
-    await vi.waitFor(() => expect(row("own")!.textContent).not.toContain("acme/"));
+    await vi.waitFor(() => expect(row("own")!.textContent).not.toContain("ui/"));
   });
 
   it("selects a closed folder and keeps selections when switching lists on a phone", async () => {

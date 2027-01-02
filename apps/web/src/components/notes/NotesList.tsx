@@ -2,7 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { NoteAuthorFilter } from "@t3tools/contracts/note";
 import { isAgentNote, noteTab, type NoteTab } from "@t3tools/shared/noteList";
-import { findSearchTokenRanges } from "@t3tools/shared/paletteSearch";
+import { messageMatcher } from "@t3tools/shared/paletteSearch";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
@@ -164,7 +164,7 @@ export function NotesList(props: {
     props.onList(TAB_FILTERS[next]);
   };
 
-  const finds = (text: string) => findSearchTokenRanges(text, props.query).length > 0;
+  const finds = (text: string) => messageMatcher(props.query)(text) !== null;
   // A search can match the owner, which the short name leaves out.
   const repositoryShown = (repository: string) => {
     const label = labelsOfRepositories.get(repository) ?? repository;

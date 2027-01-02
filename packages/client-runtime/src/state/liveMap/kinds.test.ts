@@ -530,10 +530,11 @@ describe("helpers and machines", () => {
     ).toEqual(["failed"]);
   });
 
-  it("keeps a helper whose turn ended with its question open", () => {
+  it("keeps a helper whose turn ended with its question open, also once its chat goes on", () => {
     const owner = chat("mcp:owner", {
-      latestRunStartedAt: at("2026-06-20T10:00:00Z"),
-      createdAt: at("2026-06-20T10:00:00Z"),
+      status: "running",
+      latestRunId: RunId.make("run"),
+      activityRunStartedAt: at("2026-06-20T11:00:00Z"),
     });
     const asks = helperShell("asks", {
       status: "completed",

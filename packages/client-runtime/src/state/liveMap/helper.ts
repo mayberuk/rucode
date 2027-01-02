@@ -66,7 +66,7 @@ export function helperSince(shell: OrchestrationV2ThreadShell): number {
 
 /**
  * A chat's helpers while any of them runs or asks, or the chat still works after one went wrong,
- * without those that ended before its present work.
+ * without those that ended before its present work. An open question outlasts that work.
  */
 export function liveHelpers(
   chat: EnvironmentThreadShell,
@@ -84,26 +84,26 @@ export function liveHelpers(
   const workingSince = resolveThreadWorkingStartedAt(chat);
   const began = Date.parse(workingSince ?? chat.latestRun?.startedAt ?? chat.createdAt);
   const chatClock = toServerClock(chat.environmentId, 0);
-  const isPresentWork = ({ environmentId, shell }: (typeof shells)[number]) =>
+  const isShown = ({ environmentId, shell }: (typeof shells)[number]) =>
+    isSubagentShellActive(shell) ||
+    helperState(shell) === "waiting" ||
     helperSince(shell) - toServerClock(environmentId, 0) + chatClock >= began;
   const keepsMap = (helper: (typeof shells)[number]) => {
     const state = helperState(helper.shell);
-    if (state === "waiting") return isPresentWork(helper);
     return (
-      workingSince !== null && (state === "failed" || state === "stopped") && isPresentWork(helper)
+      state === "waiting" ||
+      (workingSince !== null && (state === "failed" || state === "stopped") && isShown(helper))
     );
   };
   if (running.length + unnamed === 0 && !shells.some(keepsMap)) return null;
   return {
-    named: shells
-      .filter((helper) => isSubagentShellActive(helper.shell) || isPresentWork(helper))
-      .map(({ environmentId, shell }) => ({
-        environmentId,
-        threadId: shell.id,
-        title: formatSubagentDisplayTitle(shell.title),
-        createdAt: DateTime.toEpochMillis(shell.createdAt),
-        done: helperState(shell) === "done",
-      })),
+    named: shells.filter(isShown).map(({ environmentId, shell }) => ({
+      environmentId,
+      threadId: shell.id,
+      title: formatSubagentDisplayTitle(shell.title),
+      createdAt: DateTime.toEpochMillis(shell.createdAt),
+      done: helperState(shell) === "done",
+    })),
     unnamed,
   };
 }
