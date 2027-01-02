@@ -202,6 +202,7 @@ export const NoteRow = Schema.Struct({
   blocks: Note.fields.blocks,
   built: Note.fields.built,
   checking: Schema.Boolean,
+  picked: Schema.optionalKey(Note.fields.picked),
   brokeAgain: Schema.Boolean,
   /** Reports a fault whose fix failed twice within a day, so it waits for the user. */
   heldTwice: Schema.Boolean,
@@ -245,11 +246,13 @@ export const NotesListInput = Schema.Struct({
   by: Schema.optional(NoteAuthorFilter),
   repository: Schema.optional(NoteRepositoryName),
   cursor: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4_096))),
+  order: Schema.optional(Schema.Literal("date")),
 });
 export type NotesListInput = typeof NotesListInput.Type;
 
 export const NotesListResult = Schema.Struct({
   rows: Schema.Array(NoteRow),
+  order: NotesListInput.fields.order,
   /** Sent back as `cursor` for the next page; null on the last one. */
   nextCursor: Schema.NullOr(TrimmedNonEmptyString),
   pickedUp: Schema.Array(Schema.Struct({ key: NoteKey, title: Note.fields.title })),
@@ -313,6 +316,12 @@ export type NotesFiveInput = typeof NotesFiveInput.Type;
 
 export const NotesSearchInput = Schema.Struct({
   query: TrimmedNonEmptyString.check(Schema.isMaxLength(THREAD_SEARCH_QUERY_MAX_LENGTH)),
+  page: Schema.optional(
+    Schema.Struct({
+      offset: NonNegativeInt,
+      repository: Schema.optional(NoteRepositoryName),
+    }),
+  ),
 });
 export type NotesSearchInput = typeof NotesSearchInput.Type;
 
@@ -322,13 +331,17 @@ export const NoteMatch = Schema.Struct({
   status: NoteStatus,
   someday: Schema.Boolean,
   snippet: Schema.NullOr(Schema.String),
+  row: Schema.optionalKey(NoteRow),
   /** On the scale of `OrchestrationThreadSearchMatch.quality`. */
   quality: Schema.Finite,
   created: IsoDateTime,
 });
 export type NoteMatch = typeof NoteMatch.Type;
 
-export const NotesSearchResult = Schema.Struct({ matches: Schema.Array(NoteMatch) });
+export const NotesSearchResult = Schema.Struct({
+  matches: Schema.Array(NoteMatch),
+  nextOffset: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
+});
 export type NotesSearchResult = typeof NotesSearchResult.Type;
 
 export class NoteError extends Schema.TaggedError<NoteError>()("NoteError", {
