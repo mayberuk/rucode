@@ -49,6 +49,7 @@ const state = vi.hoisted(() => ({
   coordinatorShell: null as unknown,
   version: 0,
   listeners: new Set<() => void>(),
+  chatsUnfinished: false,
 }));
 
 /** The real hooks are subscriptions; these re-render their readers when a test publishes. */
@@ -81,6 +82,13 @@ vi.mock("../coordinator/useCoordinator", async () => {
     useCoordinatorNow: () => new Date(new Date(2026, 11, 14, 13, 48).toISOString()),
     useCoordinatorFeed: () => ({ kind: "loading" }),
     useCoordinatorPanelTab: () => [state.tab, (tab: string) => state.setTab(tab)],
+  };
+});
+vi.mock("../liveMap/liveMapAtoms", async () => {
+  const Atom = await import("effect/reactivity/Atom");
+  return {
+    mapWaitsAtom: () => Atom.make(state.chatsUnfinished),
+    neverWaitsAtom: Atom.make(false),
   };
 });
 vi.mock("~/hooks/useSettings", async (importOriginal) => ({
@@ -283,6 +291,7 @@ function arrange(feed: CoordinatorFeed | null, shell: unknown = idleShell) {
   state.home = feed === null ? null : homeOf(feed);
   state.coordinatorShell = shell;
   state.tab = "threads";
+  state.chatsUnfinished = false;
   const setTab = vi.fn();
   state.setTab = setTab;
   return { setTab };
@@ -331,6 +340,35 @@ describe("SidebarCoordinatorRow", () => {
     expect(coordinatorRow(screen).getAttribute("aria-label")).toContain(", Failed");
     expect(screen.container.querySelector("[data-coordinator-status]")?.textContent).toBe("Failed");
     expect(marks(screen)).toEqual([]);
+  });
+
+  it("reads Waiting, not Done, while a thread it runs is unfinished, unless one needs the person", async () => {
+    const unread = {
+      ...idleShell,
+      latestRun: { ...workingShell.latestRun!, status: "completed", completedAt: local(13, 47) },
+      lastVisitedAt: local(13, 0),
+    };
+    const status = (screen: Screen) =>
+      screen.container.querySelector("[data-coordinator-status]")?.textContent;
+
+    arrange(live(snapshot([PROGRESS])), unread);
+    {
+      await using screen = await render(<SidebarCoordinatorRow />);
+      expect(status(screen)).toBe("Done");
+    }
+    for (const shell of [unread, idleShell]) {
+      arrange(live(snapshot([PROGRESS])), shell);
+      state.chatsUnfinished = true;
+      await using screen = await render(<SidebarCoordinatorRow />);
+      expect(status(screen)).toBe("Waiting");
+      expect(coordinatorRow(screen).getAttribute("aria-label")).toContain(", Waiting");
+      expect(marks(screen)).toEqual([]);
+    }
+    arrange(live(snapshot([NEEDS, PROGRESS])), unread);
+    state.chatsUnfinished = true;
+    await using screen = await render(<SidebarCoordinatorRow />);
+    expect(status(screen)).toBeUndefined();
+    expect(marks(screen)).toContain("needs-you");
   });
 
   it("pins the coordinator with a mark per run and the run count", async () => {

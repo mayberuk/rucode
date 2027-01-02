@@ -360,6 +360,31 @@ describe("answering", () => {
     expect(app.calls.answer).toEqual([]);
   });
 
+  it("tells two account requests of one chat apart by the agent's words, closed and answered", async () => {
+    const ask = (id: string, words: string) =>
+      question(id, {
+        options: [
+          { key: "allow", label: "Allow" },
+          { key: "no", label: "No" },
+        ],
+        accountAsk: { accountName: "Spare", words, limitUsd: 5 },
+        threads: [{ threadId: WORK, title: "Shop launch" }],
+        threadCount: 1,
+      });
+    const invoices = ask("q1", "Check the March invoices");
+    const basket = ask("q2", "Draw the empty basket");
+    await using app = await openPage(inbox({ questions: [invoices, basket] }));
+    await expect.element(text("Draw the empty basket")).toBeVisible();
+
+    await userEvent.click(button("Allow"));
+    await expect.element(text("Saving your answer")).toBeVisible();
+    await expect.element(text("Check the March invoices")).toBeVisible();
+
+    await app.push(inbox({ questions: [basket] }));
+    await expect.element(text("You answered “Allow”")).toBeVisible();
+    await expect.element(text("Check the March invoices")).toBeVisible();
+  });
+
   it("offers to close a question only when a chat can say so", async () => {
     const alone = { initiative: null, threads: [], threadCount: 0 };
     await using app = await openPage(inbox({ questions: [question("q1", alone)] }));

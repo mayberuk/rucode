@@ -26,6 +26,8 @@ export function RowMeta({ urgent = false, children }: { urgent?: boolean; childr
 /** What the person just did with an item, in the place where it stood. */
 export function Receipt(props: {
   title: string;
+  /** Under the title. */
+  note?: ReactNode;
   saving?: boolean;
   /** Put away without an answer. */
   dropped?: boolean;
@@ -56,6 +58,7 @@ export function Receipt(props: {
         >
           {props.title}
         </span>
+        {props.note}
         <span role="status" className="block wrap-anywhere">
           {props.children}
         </span>

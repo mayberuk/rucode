@@ -304,6 +304,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
   --color-destructive-foreground: var(--destructive-foreground);
   --color-ring: var(--contrast-ring);
   --color-input: var(--contrast-input);
+  --color-control-outline: var(--control-outline);
   --color-border: var(--contrast-border);
   --color-destructive: var(--destructive);
   --color-accent-foreground: var(--contrast-accent-foreground);
@@ -1949,6 +1950,12 @@ html[data-theme-id="t3-chat"] [data-app-sidebar] {
     color-mix(in srgb, var(--input) var(--appearance-contrast-base), transparent),
     var(--foreground) var(--appearance-contrast-border-boost)
   );
+  /* The edge of a control that can be pressed or typed in: at least 3:1 on the page in every
+     built-in theme, which --input is not. */
+  --control-outline: --alpha(var(--contrast-foreground) / 60%);
+  @variant dark {
+    --control-outline: --alpha(var(--contrast-foreground) / 42%);
+  }
   --contrast-accent: color-mix(
     in srgb,
     color-mix(in srgb, var(--accent) var(--appearance-contrast-base), transparent),

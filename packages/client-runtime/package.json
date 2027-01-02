@@ -318,6 +318,7 @@
     "./state/chief/view": "./src/state/chief/view.ts",
     "./state/chief/resolve": "./src/state/chief/resolve.ts",
     "./state/live-map": "./src/state/liveMap/model.ts",
+    "./state/live-map/coordinator": "./src/state/liveMap/coordinator.ts",
     "./state/live-map/fold": "./src/state/liveMap/fold.ts",
     "./state/live-map/kinds": "./src/state/liveMap/kinds.ts",
     "./state/live-map/silence": "./src/state/liveMap/silence.ts",

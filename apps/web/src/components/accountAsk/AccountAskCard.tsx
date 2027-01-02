@@ -27,6 +27,23 @@ export function useQuestionText() {
     accountAsk ? title(accountAsk.accountName, threads[0]?.title ?? "") : question;
 }
 
+/** One line of the agent's words, which tells two requests from the same chat apart. */
+export function AccountAskLine({
+  accountAsk,
+}: {
+  readonly accountAsk: InboxQuestion["accountAsk"] | undefined;
+}) {
+  if (!accountAsk) return null;
+  return (
+    <span
+      dir={textDirection(accountAsk.words)}
+      className="block truncate text-muted-foreground text-xs leading-5"
+    >
+      {truncate(accountAsk.words, 200)}
+    </span>
+  );
+}
+
 export function AccountAskDetails({ words, limitUsd }: AccountAskFacts) {
   const gt = useGT();
   const locale = useLocale();
