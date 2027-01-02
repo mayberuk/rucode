@@ -174,6 +174,24 @@ it("the serialised answer never passes its limit", () => {
   expect(JSON.stringify(answer).length).toBeLessThanOrEqual(12_000);
   expect(answer.problems.lines).toHaveLength(15);
   expect(answer.problems.leftOut).toBe(201);
+  // The 15 shown and the 201 left out can all be read.
+  const read = makeOverviewDetail();
+  let text = "";
+  for (let page = 1; ; page++) {
+    const detail = read(
+      data,
+      [],
+      { failed: [], initiatives: [], waits: [] },
+      {
+        part: "problems",
+        page,
+      },
+    );
+    if (typeof detail === "string") throw new Error(detail);
+    text += detail.text;
+    if (!detail.hasMore) break;
+  }
+  expect(JSON.parse(text)).toHaveLength(216);
   expect(answer.problems.lines.every((line) => line.length <= 200)).toBe(true);
   expect(answer.calls.lines.map(({ id }) => id)).toEqual(
     calls.slice(0, answer.calls.lines.length).map(({ id }) => id),
