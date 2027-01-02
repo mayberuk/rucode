@@ -549,6 +549,8 @@ describe("helpers and machines", () => {
     expect(liveHelpers(owner, [asks])?.named.map(({ title, done }) => [title, done])).toEqual([
       ["asks", false],
     ]);
+    const failed = { ...asks, shell: { ...asks.shell, status: "failed" as const } };
+    expect(liveHelpers(owner, [failed])?.named).toHaveLength(1);
   });
 
   it("keeps a failed helper whose machine's clock runs behind the chat's", () => {

@@ -2,7 +2,7 @@ import { RegistryContext } from "@effect/atom-react";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { NoteAuthorFilter } from "@t3tools/contracts/note";
 import { isAgentNote, noteTab, type NoteTab } from "@t3tools/shared/noteList";
-import { messageMatcher } from "@t3tools/shared/paletteSearch";
+import { messageMatcher, messageSearchTokens } from "@t3tools/shared/paletteSearch";
 import { Link } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
 import { ChevronDownIcon, FolderIcon } from "lucide-react";
@@ -164,11 +164,14 @@ export function NotesList(props: {
     props.onList(TAB_FILTERS[next]);
   };
 
-  const finds = (text: string) => messageMatcher(props.query)(text) !== null;
-  // A search can match the owner, which the short name leaves out.
+  const searched = messageSearchTokens(props.query);
+  const finders = (searched.exact ? [props.query] : searched.words).map(messageMatcher);
+  // A searched word can match only the owner, which the short name leaves out.
   const repositoryShown = (repository: string) => {
     const label = labelsOfRepositories.get(repository) ?? repository;
-    return searching && finds(repository) && !finds(label) ? repository : label;
+    return finders.some((find) => find(repository) !== null && find(label) === null)
+      ? repository
+      : label;
   };
   const renderRows = (notes: ReadonlyArray<ListedNote>, showRepository: boolean) =>
     notes.map((note) => {

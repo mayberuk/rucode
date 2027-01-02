@@ -308,8 +308,8 @@ export function freshRegistry() {
 
 export function labelEnvironments() {
   return vi.spyOn(environments, "useEnvironmentIdentities").mockReturnValue([
-    { environmentId, label: "devbox" },
-    { environmentId: secondEnvironmentId, label: "MacBook Pro" },
+    { environmentId, label: "devbox", machineLabel: null },
+    { environmentId: secondEnvironmentId, label: "MacBook Pro", machineLabel: null },
   ]);
 }
 

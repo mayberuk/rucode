@@ -84,14 +84,16 @@ export function liveHelpers(
   const workingSince = resolveThreadWorkingStartedAt(chat);
   const began = Date.parse(workingSince ?? chat.latestRun?.startedAt ?? chat.createdAt);
   const chatClock = toServerClock(chat.environmentId, 0);
+  const asks = (shell: OrchestrationV2ThreadShell) =>
+    shell.pendingRuntimeRequest !== null || helperState(shell) === "waiting";
   const isShown = ({ environmentId, shell }: (typeof shells)[number]) =>
     isSubagentShellActive(shell) ||
-    helperState(shell) === "waiting" ||
+    asks(shell) ||
     helperSince(shell) - toServerClock(environmentId, 0) + chatClock >= began;
   const keepsMap = (helper: (typeof shells)[number]) => {
     const state = helperState(helper.shell);
     return (
-      state === "waiting" ||
+      asks(helper.shell) ||
       (workingSince !== null && (state === "failed" || state === "stopped") && isShown(helper))
     );
   };
