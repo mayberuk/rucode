@@ -984,7 +984,9 @@ const make = Effect.gen(function* () {
             const others = users
               .filter((user) => user.worktreePath === members[0]!.worktreePath)
               .flatMap((user) => (own.has(user.threadId) ? [] : [user.threadId]));
-            return { first: members[0]!, own: [...own], others };
+            // A helper that works elsewhere says nothing about who holds this folder.
+            const here = others.length === 0 ? [] : users.map((user) => user.threadId);
+            return { first: members[0]!, own: [...own], here, others };
           },
         );
         const asked = [
@@ -1023,9 +1025,9 @@ const make = Effect.gen(function* () {
             return [[from, to] as const];
           });
         };
-        return jobs.map(({ first, own, others }) => {
+        return jobs.map(({ first, own, here, others }) => {
           const { jobThreadId, limitUsd, finished, startedAt, worktreePath } = first;
-          const mine = others.length === 0 ? [] : spansOf(own);
+          const mine = spansOf(here.filter((threadId) => own.includes(threadId)));
           return {
             jobThreadId,
             finished: finished === 1,

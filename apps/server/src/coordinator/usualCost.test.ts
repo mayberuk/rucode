@@ -270,6 +270,46 @@ it.effect("counts a shared checkout's records from when another chat left it to 
   }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect("keeps the job's own recorded run while another chat takes a turn in the folder", () =>
+  Effect.gen(function* () {
+    const at = (time: string) => `2026-11-01T${time}:00.000Z`;
+    const worktreePath = "/home/u/w/shared";
+    yield* job("job", 100, 1, { worktreePath });
+    yield* thread("older", { state: "open", worktreePath });
+    yield* turn("job", at("09:00"), at("09:10"));
+    yield* run("own", "job", worktreePath, at("09:05"), at("12:00"));
+    yield* turn("older", at("10:00"), at("10:01"));
+    yield* record(2, { folder: "~/w/shared", at: at("09:30") });
+    yield* record(4, { folder: "~/w/shared", at: at("11:00") });
+    yield* record(900, { folder: "~/w/shared", at: at("12:30") });
+
+    // The job's own $1, then $2 and $4 from during its run.
+    expect(yield* jobCosts).toMatchObject([{ spentUsd: 7 }]);
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("counts a shared folder's record for one job, whatever their helpers do elsewhere", () =>
+  Effect.gen(function* () {
+    const at = (time: string) => `2026-11-01T${time}:00.000Z`;
+    const worktreePath = "/home/u/w/shared";
+    yield* job("first", 100, 1, { worktreePath });
+    yield* job("second", 100, 2, { worktreePath });
+    yield* thread("elsewhere", { state: "open", worktreePath: "/home/u/w/other" });
+    yield* helper("second", "elsewhere");
+    yield* turn("second", at("09:00"), at("09:10"));
+    yield* turn("first", at("09:20"), at("09:30"));
+    yield* turn("elsewhere", at("09:40"), at("09:50"));
+    yield* record(4, { folder: "~/w/shared", at: at("10:00") });
+
+    expect(
+      (yield* jobCosts).toSorted((a, b) => a.jobThreadId.localeCompare(b.jobThreadId)),
+    ).toMatchObject([
+      { jobThreadId: "first", spentUsd: 5 },
+      { jobThreadId: "second", spentUsd: 2 },
+    ]);
+  }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect("adds dispatch runs the job's chats drove, and reports the rest as not assigned", () =>
   Effect.gen(function* () {
     // Its checkout is shared, so only the run records say which dispatch spend is its own.

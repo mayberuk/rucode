@@ -126,16 +126,17 @@ const looseSpans = Effect.fnUntraced(function* (jobs: Jobs) {
       return owned.jobs.flatMap((index) => {
         const job = jobs[index]!;
         const own = new Set<string>(job.threadIds);
-        const taken = [
-          ...job.worktreeTaken,
-          ...recorded.flatMap((run): ReadonlyArray<Span> =>
-            own.has(run.threadId)
-              ? []
-              : [[Date.parse(run.openedAt), Date.parse(run.lastRowAt)] as const],
-          ),
-        ];
         const from = Math.max(job.startedAt, job.since ?? 0);
-        return without([[from, Number.MAX_SAFE_INTEGER]], taken).map(([since, until]) => ({
+        const mine: Array<Span> = [];
+        const others: Array<Span> = [];
+        for (const run of recorded) {
+          const span = [Date.parse(run.openedAt), Date.parse(run.lastRowAt)] as const;
+          if (!own.has(run.threadId)) others.push(span);
+          else if (span[1] >= from) mine.push([Math.max(span[0], from), span[1]]);
+        }
+        const held = without([[from, Number.MAX_SAFE_INTEGER]], [...job.worktreeTaken, ...others]);
+        // The job's own run is exact, whoever took a turn in the folder while it ran.
+        return without([...held, ...without(mine, others)], []).map(([since, until]) => ({
           key: String(index),
           folder,
           since,
