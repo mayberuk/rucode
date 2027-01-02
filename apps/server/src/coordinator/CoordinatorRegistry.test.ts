@@ -1637,7 +1637,12 @@ describe("a watch's verdict", () => {
       const stored = (yield* store.getFacts(worker)).find(
         (fact) => fact.factKey === "pullRequests",
       );
-      const entries = (stored?.value ?? []) as ReadonlyArray<{ checks: string }>;
+      const entries = (stored?.value ?? []) as ReadonlyArray<{
+        checks: string;
+        linkedAt?: string;
+      }>;
+      // The unmerged alert tells the reported request from later ones by this.
+      assert.strictEqual(entries[0]?.linkedAt, openLink(head, watched).linkedAt);
       assert.deepStrictEqual(
         entries.map((entry) => entry.checks),
         [checks],

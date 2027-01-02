@@ -38,7 +38,13 @@ function conditions(record: BudgetRecord, now: number) {
   const { status, stage, budget, hold } = record;
   const run = record.run.value;
   if (stage.value?.stage === "ready-to-merge") {
-    const requests = record.pullRequests.value ?? [];
+    // A request opened after the report is later work, not what the report meant.
+    const requests = (record.pullRequests.value ?? []).filter(
+      ({ state, linkedAt }) =>
+        state !== "open" ||
+        linkedAt === undefined ||
+        Date.parse(linkedAt) <= Date.parse(stage.observedAt),
+    );
     const merged =
       requests.some((pr) => pr.state === "merged") && !requests.some((pr) => pr.state === "open");
     if (!merged && now - Date.parse(stage.observedAt) >= UNMERGED_MS) {
