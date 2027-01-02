@@ -621,7 +621,7 @@ describe("JarvisProposalCard", () => {
     );
     const buttons = screen.getByRole("button", { name: "Retry", exact: true }).elements();
     expect(buttons.map((button) => button.classList.contains("bg-primary"))).toEqual([false, true]);
-    expect(buttons.map((button) => button.classList.contains("border-input"))).toEqual([
+    expect(buttons.map((button) => button.classList.contains("border-control-outline"))).toEqual([
       true,
       false,
     ]);

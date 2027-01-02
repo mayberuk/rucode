@@ -179,7 +179,7 @@ describe("LivecheckResultCard", () => {
       { router: false },
     );
     const fix = screen.getByRole("button", { name: "Fix this" }).element();
-    expect(fix.classList.contains("border-input")).toBe(true);
+    expect(fix.classList.contains("border-control-outline")).toBe(true);
     expect(fix.classList.contains("bg-primary")).toBe(false);
     await expect.element(screen.getByRole("button", { name: "Re-run" })).toBeVisible();
   });
