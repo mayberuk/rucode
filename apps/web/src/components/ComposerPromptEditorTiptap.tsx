@@ -2014,7 +2014,11 @@ function ComposerPromptEditorTiptapInner(
       return true;
     }
     let text = importPastedComposerText(paste, readCallbacks().importContextFragment);
-    const label = literalText || paste.plainTextOnly ? null : labelPaste(text);
+    // After an open quote the paste is an argument, which must stay as it is.
+    const quoted =
+      !onNewLine &&
+      /["'`]$/.test($pasteFrom.parent.textBetween(0, $pasteFrom.parentOffset, undefined, "\uFFFC"));
+    const label = literalText || paste.plainTextOnly || quoted ? null : labelPaste(text);
     if (label !== null) text = label.text;
     const tokens = literalText ? [] : collectComposerPromptInlineTokens(`${text}\n`);
     const isChip = (token: (typeof tokens)[number] | undefined) =>

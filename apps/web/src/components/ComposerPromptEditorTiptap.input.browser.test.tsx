@@ -1732,4 +1732,11 @@ describe("labels", () => {
     await userEvent.keyboard("{Backspace}");
     expect(screen.text()).toBe(`See ${url} `);
   });
+
+  it("leaves a link pasted after an open quote as it is", async () => {
+    const url = "https://gitlab.com/acme/docs/-/merge_requests/12";
+    await using screen = await mountLabelEditor('curl "');
+    await screen.paste(url);
+    expect(screen.text()).toBe(`curl "${url}`);
+  });
 });

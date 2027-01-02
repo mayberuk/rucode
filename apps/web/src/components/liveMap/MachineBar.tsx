@@ -74,7 +74,7 @@ function Machine({ machine }: { readonly machine: MapMachine }) {
     >
       <EnvironmentMachineIcon aria-hidden kind={machine.machine} />
       <MapTitle text={machine.label} className="max-w-36 text-xs max-sm:max-w-28" />
-      <span className="flex gap-2 font-normal text-muted-foreground text-xs tabular-nums">
+      <span className="flex gap-3 font-normal text-muted-foreground text-xs tabular-nums max-sm:gap-2">
         {machine.reported ? <span className="max-sm:hidden">{gt`Not connected`}</span> : null}
         {machine.notes.map((note) => (
           <MachineNote key={note.note} server={note} />

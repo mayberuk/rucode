@@ -19,6 +19,7 @@ import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { isByAuthor, noteTab } from "@t3tools/shared/noteList";
+import { messageMatcher } from "@t3tools/shared/paletteSearch";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { createBrowserHistory } from "@tanstack/react-router";
@@ -225,9 +226,7 @@ async function openNotes(
             (note) =>
               note.joined === null &&
               (page?.repository === undefined || note.repository === page.repository) &&
-              [note.title, note.said, note.repository].some((value) =>
-                value?.toLowerCase().includes(query.toLowerCase()),
-              ),
+              messageMatcher(query)([note.title, note.said, note.repository].join("\n")) !== null,
           )
           .map((note) => ({
             row: rowOf(note),
@@ -460,11 +459,21 @@ describe("the list", () => {
           picked: { threadId: WORK },
           blocks: job,
         }),
+        makeNote("faulty", {
+          title: "A very long title about the notes page ".repeat(12).trim(),
+          writeUp: { kind: "problem", gist: "", where: "", want: "", done: [] },
+          repeatOf: { key: "fixed", state: "held-twice" },
+          blocks: job,
+        }),
       ],
       { width },
     );
 
     await expect.element(page.getByRole("heading", { name: "Ready to check" })).toBeVisible();
+    const problem = [...row("faulty")!.querySelectorAll<HTMLElement>("[data-note-part]")].find(
+      (part) => spokenText(part) === "Problem",
+    )!;
+    expect(problem.scrollWidth).toBeLessThanOrEqual(problem.clientWidth);
     const parts = [...row("long")!.querySelectorAll<HTMLElement>("[data-note-part]")];
     const blocks = parts.find((part) => spokenText(part) === `Blocks ${job}`)!;
     expect(blocks.getBoundingClientRect().height).toBeLessThan(30);
@@ -560,6 +569,17 @@ describe("the list", () => {
     await expect.element(ticketHeading("Title of agent")).toBeVisible();
     await userEvent.keyboard("{Escape}");
     await expect.element(results.getByText("Title of agent", { exact: true })).toBeVisible();
+  });
+
+  it("shows the owner when a quoted search finds only that", async () => {
+    await using _notes = await openNotes("/notes", [
+      makeNote("own", { repository: "acme/widgets" }),
+    ]);
+    const search = page.getByRole("textbox", { name: "Search all notes" });
+    await search.fill('"acme"');
+    await vi.waitFor(() => expect(row("own")!.textContent).toContain("acme/widgets"));
+    await search.fill("own");
+    await vi.waitFor(() => expect(row("own")!.textContent).not.toContain("acme/"));
   });
 
   it("selects a closed folder and keeps selections when switching lists on a phone", async () => {

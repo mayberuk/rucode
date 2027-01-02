@@ -2,6 +2,7 @@ import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
+import { toServerClock } from "../../clock.ts";
 import { scopedThreadKey, scopeThreadRef } from "../../environment/scoped.ts";
 import { resolveThreadWorkingStartedAt, type EnvironmentThreadShell } from "../models.ts";
 import { formatSubagentDisplayTitle } from "../subagentDisplay.ts";
@@ -50,7 +51,8 @@ export function helperState(shell: HelperShell): HelperState {
     case "pending":
       return "queued";
     default:
-      return "done";
+      // A turn can end with its question still open.
+      return shell.pendingRuntimeRequest === null ? "done" : "waiting";
   }
 }
 
@@ -63,8 +65,8 @@ export function helperSince(shell: OrchestrationV2ThreadShell): number {
 }
 
 /**
- * A chat's helpers while any of them runs or the chat still works after one went wrong, without
- * those that ended before its present work.
+ * A chat's helpers while any of them runs or asks, or the chat still works after one went wrong,
+ * without those that ended before its present work.
  */
 export function liveHelpers(
   chat: EnvironmentThreadShell,
@@ -81,15 +83,20 @@ export function liveHelpers(
   const unnamed = Math.max(0, (chat.runningSubagentCount ?? 0) - own.length);
   const workingSince = resolveThreadWorkingStartedAt(chat);
   const began = Date.parse(workingSince ?? chat.latestRun?.startedAt ?? chat.createdAt);
-  const wentWrong = ({ shell }: (typeof shells)[number]) => {
-    const state = helperState(shell);
-    return (state === "failed" || state === "stopped") && helperSince(shell) >= began;
+  const chatClock = toServerClock(chat.environmentId, 0);
+  const isPresentWork = ({ environmentId, shell }: (typeof shells)[number]) =>
+    helperSince(shell) - toServerClock(environmentId, 0) + chatClock >= began;
+  const keepsMap = (helper: (typeof shells)[number]) => {
+    const state = helperState(helper.shell);
+    if (state === "waiting") return isPresentWork(helper);
+    return (
+      workingSince !== null && (state === "failed" || state === "stopped") && isPresentWork(helper)
+    );
   };
-  if (running.length + unnamed === 0 && (workingSince === null || !shells.some(wentWrong)))
-    return null;
+  if (running.length + unnamed === 0 && !shells.some(keepsMap)) return null;
   return {
     named: shells
-      .filter(({ shell }) => isSubagentShellActive(shell) || helperSince(shell) >= began)
+      .filter((helper) => isSubagentShellActive(helper.shell) || isPresentWork(helper))
       .map(({ environmentId, shell }) => ({
         environmentId,
         threadId: shell.id,

@@ -240,7 +240,7 @@ export function NoteRowItem(props: {
                   data-note-part
                   className={cn(
                     "min-w-0 max-w-3/4 truncate @lg/notes:max-w-44",
-                    i === tags.length && "text-warning-foreground",
+                    i === tags.length && "shrink-0 text-warning-foreground",
                   )}
                   onPointerEnter={(event) => titleWhenCut(event.currentTarget, String(tag))}
                 >

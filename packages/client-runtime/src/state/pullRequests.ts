@@ -1898,7 +1898,9 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     tag: WS_METHODS.pullRequestsPipelineStatus,
     staleTimeMs: 60_000,
     refreshIntervalMs: 60_000,
-    isFinal: ({ status }) => status !== "pending",
+    // A pipeline that waits for a manual step can go on.
+    isFinal: ({ status }) =>
+      status !== "pending" && status !== "neutral" && status !== "action-required",
   });
   const checksLabel = "environment-data:pull-requests:checks";
   const checksPersistence = persistQuery(Schema.NullOr(PullRequestChecks));

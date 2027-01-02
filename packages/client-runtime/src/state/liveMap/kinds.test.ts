@@ -1,9 +1,10 @@
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { EnvironmentId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { RemoteThread } from "@t3tools/contracts/coordinator";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 
+import { recordServerClock } from "../../clock.ts";
 import { presentThreadShell } from "../models.ts";
 import { v2ThreadShell } from "../orchestrationV2TestFixtures.ts";
 import { liveHelpers } from "./helper.ts";
@@ -527,6 +528,50 @@ describe("helpers and machines", () => {
     expect(
       liveHelpers({ ...owner, runningSubagentCount: 0 }, [failed])?.named.map(({ title }) => title),
     ).toEqual(["failed"]);
+  });
+
+  it("keeps a helper whose turn ended with its question open", () => {
+    const owner = chat("mcp:owner", {
+      latestRunStartedAt: at("2026-06-20T10:00:00Z"),
+      createdAt: at("2026-06-20T10:00:00Z"),
+    });
+    const asks = helperShell("asks", {
+      status: "completed",
+      latestRunCompletedAt: at("2026-06-20T10:05:00Z"),
+      pendingRuntimeRequest: {
+        id: RuntimeRequestId.make("question"),
+        kind: "user_input",
+        blocking: false,
+        createdAt: at("2026-06-20T10:04:00Z"),
+      },
+    });
+    expect(liveHelpers(owner, [asks])?.named.map(({ title, done }) => [title, done])).toEqual([
+      ["asks", false],
+    ]);
+  });
+
+  it("keeps a failed helper whose machine's clock runs behind the chat's", () => {
+    const sample = (serverTimeMs: number | undefined) =>
+      recordServerClock(attic, { serverTimeMs, requestedAtMs: 100_000, receivedAtMs: 100_000 });
+    sample(70_000);
+    try {
+      const owner = {
+        ...chat("mcp:owner", {
+          status: "running",
+          latestRunId: RunId.make("run"),
+          activityRunStartedAt: at("2026-06-20T10:00:00Z"),
+        }),
+        runningSubagentCount: 0,
+      };
+      const failed = (iso: string) => ({
+        ...helperShell("failed", { status: "failed", latestRunCompletedAt: at(iso) }),
+        environmentId: attic,
+      });
+      expect(liveHelpers(owner, [failed("2026-06-20T09:59:40Z")])?.named).toHaveLength(1);
+      expect(liveHelpers(owner, [failed("2026-06-20T09:59:20Z")])).toBeNull();
+    } finally {
+      sample(undefined);
+    }
   });
 
   const crowd = () => {
