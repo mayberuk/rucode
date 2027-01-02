@@ -449,6 +449,7 @@ export function pullRequestFact(link: ThreadPullRequestLink): CoordinatorPullReq
     repository: `${link.host}/${link.repository}`,
     state: snapshot?.state ?? "open",
     mergedAt: snapshot?.mergedAt ?? null,
+    linkedAt: link.linkedAt,
     checks,
     ...(snapshot?.headSha === undefined ? {} : { headSha: snapshot.headSha }),
     ...(snapshot?.isDraft ? { draft: true } : {}),

@@ -1712,7 +1712,7 @@ const make = Effect.gen(function* () {
     const valid = Number.isFinite(spendCeilingUsd) && spendCeilingUsd! > 0;
     // A client that fills every field with zero still gets its report through.
     const own = valid ? { ...rest, spendCeilingUsd: spendCeilingUsd! } : rest;
-    // A coordinator has no status to report here, only limits to set.
+    // A coordinator has no status to report here, only limits on the threads it oversees.
     if (
       spendCeilingUsd !== undefined &&
       caller.kind === "thread" &&
@@ -1720,8 +1720,14 @@ const make = Effect.gen(function* () {
     ) {
       if (!valid) return yield* refuse("A spend limit must be above zero.");
       const target = limitOf ?? threadId;
-      if (target !== threadId && (yield* overseerOf(target))?.threadId !== threadId) {
-        return yield* refuse("You set limits only on yourself and the threads you oversee.");
+      // Nobody oversees a coordinator, so a limit saved on it would be read by nothing.
+      if (target === threadId) {
+        return yield* refuse(
+          "Your limit is the daily limit in your settings. Name a thread you oversee in spendCeilingFor.",
+        );
+      }
+      if ((yield* overseerOf(target))?.threadId !== threadId) {
+        return yield* refuse("You set limits only on the threads you oversee.");
       }
       yield* mutating(registry.setSpendCeiling(target, spendCeilingUsd!));
       return { recorded: true, overseer: null, stageIgnored: null, woke: false };

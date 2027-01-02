@@ -39,8 +39,14 @@ function conditions(record: BudgetRecord, now: number) {
   const run = record.run.value;
   if (stage.value?.stage === "ready-to-merge") {
     const requests = record.pullRequests.value ?? [];
+    const since = (at: string | null | undefined) =>
+      Date.parse(at ?? "") > Date.parse(stage.observedAt);
+    // Once something merged after the report, a request linked after it is later work. Before
+    // that, the late one may be what was reported: a gate can pass before its request exists.
+    const landed = requests.some((pr) => pr.state === "merged" && since(pr.mergedAt));
+    const judged = requests.filter((pr) => !(landed && pr.state === "open" && since(pr.linkedAt)));
     const merged =
-      requests.some((pr) => pr.state === "merged") && !requests.some((pr) => pr.state === "open");
+      judged.some((pr) => pr.state === "merged") && !judged.some((pr) => pr.state === "open");
     if (!merged && now - Date.parse(stage.observedAt) >= UNMERGED_MS) {
       result.set("unmerged", "ready to merge for at least 30 minutes and still unmerged");
     }

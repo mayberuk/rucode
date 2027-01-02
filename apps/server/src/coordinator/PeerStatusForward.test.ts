@@ -43,6 +43,7 @@ const merged = {
   repository: "github.com/org/repo",
   state: "merged",
   mergedAt: epoch,
+  linkedAt: epoch,
   headSha: "a1",
   checks: "passing",
   url: "https://github.com/org/repo/pull/8",
@@ -54,6 +55,7 @@ const conflictingDraft = {
   repository: "forge.example/org/repo",
   state: "open",
   mergedAt: null,
+  linkedAt: epoch,
   checks: "unknown",
   draft: true,
   conflicting: true,
@@ -224,6 +226,7 @@ it.effect.each([
                       host: "github.com",
                       repository: "org/repo",
                       url: merged.url,
+                      linkedAt: epoch,
                       snapshot: {
                         title: "Publish",
                         state: "merged",
@@ -237,6 +240,7 @@ it.effect.each([
                       host: "forge.example",
                       repository: "org/repo",
                       url: conflictingDraft.url,
+                      linkedAt: epoch,
                       snapshot: {
                         title: "Follow-up",
                         state: "open",

@@ -1970,6 +1970,7 @@ describe("thread facts from events", () => {
           state: "merged",
           mergedAt: "2026-12-12T11:11:11.000Z",
           checks: "unknown",
+          linkedAt: START,
           url: "https://github.com/mayberuk/rucode/pull/12",
         },
       ]);
@@ -2123,6 +2124,7 @@ it.effect.each(["merged", "closed"] as const)(
           checks: "unknown",
           state,
           mergedAt: state === "merged" ? "2026-12-12T11:11:11.000Z" : null,
+          linkedAt: START,
           url: "https://github.com/mayberuk/rucode/pull/12",
         },
       ]);

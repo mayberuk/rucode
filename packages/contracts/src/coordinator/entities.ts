@@ -249,6 +249,8 @@ export const CoordinatorPullRequest = Schema.Struct({
   repository: Schema.String,
   state: Schema.Literals(["open", "merged", "closed"]),
   mergedAt: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** Absent from rows saved earlier and from older servers. */
+  linkedAt: Schema.optionalKey(Schema.String),
   checks: Schema.Literals(["passing", "failing", "pending", "unknown"]),
   /** The commit the `checks` verdict applies to, absent from older servers. */
   headSha: Schema.optionalKey(Schema.String),
@@ -922,7 +924,8 @@ const RemotePullRequest = Schema.Struct({
   title: Text(REMOTE_THREAD_TITLE_MAX),
   repository: Text(300),
   url: Text(2000),
-  // Only a linked server sends a report, so no agent needs these three listed.
+  // Only a linked server sends a report, so no agent needs these four listed.
+  linkedAt: CoordinatorPullRequest.fields.linkedAt.annotateKey({ advertise: false }),
   headSha: Schema.optionalKey(Text(64)).annotateKey({ advertise: false }),
   draft: CoordinatorPullRequest.fields.draft.annotateKey({ advertise: false }),
   conflicting: CoordinatorPullRequest.fields.conflicting.annotateKey({ advertise: false }),
