@@ -2818,6 +2818,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return false;
   });
 
+  const compactedSince = Effect.fnUntraced(function* (
+    projection: OrchestrationV2ThreadProjection,
+    since: DateTime.Utc,
+    providerInstanceId: ProviderInstanceId,
+  ) {
+    const threadId = projection.thread.id;
+    const session = conversationProviderThread(projection);
+    if (session === undefined || session.providerInstanceId !== providerInstanceId) return false;
+    const { turnItems } = yield* projectionStore
+      .getThreadRecords(threadId, ["turnItems"], {
+        turnItemTypes: ["compaction"],
+        turnItemStatuses: ["completed"],
+      })
+      .pipe(Effect.mapError((cause) => new OrchestratorProjectionError({ threadId, cause })));
+    return turnItems.some(
+      (item) =>
+        item.providerThreadId === session.id &&
+        DateTime.toEpochMillis(item.completedAt ?? item.updatedAt) >=
+          DateTime.toEpochMillis(since),
+    );
+  });
+
   /** Whether this message's turn opens the coordinator's due fresh session. */
   const claimFreshStart = Effect.fnUntraced(function* (
     projection: OrchestrationV2ThreadProjection,
@@ -4055,8 +4077,21 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         return;
       }
       const modelSelection = accountSwitch?.modelSelection ?? resolvedSelection;
+      // The turn a forced fresh start waited behind may have compacted; replacing that session
+      // as well would pay for the same shrink twice.
+      const keepsCompactedSession =
+        storedQueuedRun.freshContext === true &&
+        queuedMessage !== undefined &&
+        accountSwitch === null &&
+        (yield* CoordinatorFreshStart.sentMidTurn({ threadId, messageId: queuedMessage.id })) &&
+        (yield* compactedSince(projection, queuedMessage.createdAt, modelSelection.instanceId));
+      const { freshContext: storedFreshContext, ...unmarkedRun } =
+        withoutQueueMarks(storedQueuedRun);
       const queuedRun = {
-        ...withoutQueueMarks(storedQueuedRun),
+        ...unmarkedRun,
+        ...(storedFreshContext === undefined || keepsCompactedSession
+          ? {}
+          : { freshContext: storedFreshContext }),
         modelSelection,
         providerInstanceId: modelSelection.instanceId,
       };
@@ -4196,6 +4231,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const handover =
         queuedRun.handover === true ||
         (queuedRun.freshContext !== true &&
+          !keepsCompactedSession &&
           queuedRun.restartContinuationOfRunId === undefined &&
           queuedRun.manualContinuationOfRunId === undefined &&
           queuedRun.usageLimitContinuationOfRunId === undefined &&
@@ -4225,7 +4261,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       // A run queued before a fresh run started is bound to the conversation that run left behind.
       const followsLatestContext =
         !freshContext &&
-        (followsCurrent ||
+        // Its own reservation is an empty session, not the compacted one.
+        (keepsCompactedSession ||
+          followsCurrent ||
           storedProviderThread.providerInstanceId !== queuedRun.providerInstanceId ||
           providerThreadPredatesBoundary(storedProviderThread, contextBoundary) ||
           retiredByCompaction.has(storedProviderThread.id) ||

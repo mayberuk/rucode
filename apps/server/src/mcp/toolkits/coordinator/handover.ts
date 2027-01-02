@@ -62,6 +62,8 @@ const SENT_FACT = "handoverSentAt";
  * run's id once that run has read the handover and has not yet reported its session.
  */
 const PENDING_FACT = "freshStartPending";
+/** The message id of the last start that size forced out during a turn. */
+const MID_TURN_FACT = "freshStartSentMidTurn";
 
 export const CoordinatorHandoverInput = Schema.Union([
   Schema.Struct({
@@ -126,9 +128,14 @@ export function renderHandoverMessage(parts: {
   readonly midTurn?: boolean;
 }): string {
   const sections: Array<string> = [
-    "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\n" +
+    (parts.midTurn === true
+      ? "RuCode coordinator handover. It was written during your last turn, so you are a fresh session in the same thread, or the same one after it compacted its context.\n"
+      : "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\n") +
       "Call coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.\n" +
-      "The old session's end stops its background work, so check what is listed as left running and restart what you still need.",
+      (parts.midTurn === true
+        ? "A replaced session's background work stops with it, so"
+        : "The old session's end stops its background work, so") +
+      " check what is listed as left running and restart what you still need.",
   ];
   if (parts.midTurn === true) {
     sections.push(
@@ -211,6 +218,8 @@ function listedItems(note: string) {
 }
 
 interface Armed {
+  /** The coordinator wrote this plan itself, so it gets its fresh session whatever happens. */
+  readonly asked: boolean;
   /** Asked for by the agent or forced, so it is sent as a turn of its own. */
   readonly own: boolean;
   readonly token: string;
@@ -288,6 +297,7 @@ export const layer = Layer.effect(
     let boundaryMessageId: MessageId | null = null;
     let lastSentAt: number | null = null;
     let sentAtBefore: number | null = null;
+    let midTurnSent: MessageId | null = null;
     let memoryMark: { readonly threadId: ThreadId; readonly value: boolean | RunId } | null = null;
     const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
     const timer = yield* FiberHandle.make<void, never>();
@@ -467,6 +477,37 @@ export const layer = Layer.effect(
       ),
     );
 
+    const saveMidTurn = Effect.fn("CoordinatorHandover.saveMidTurn")(
+      function* (threadId: ThreadId, messageId: MessageId) {
+        midTurnSent = messageId;
+        if (Option.isNone(store)) return;
+        yield* store.value.putFact({
+          threadId,
+          factKey: MID_TURN_FACT,
+          value: messageId,
+          source: "coordinator",
+          observedAt: iso(yield* Clock.currentTimeMillis),
+          budgetSeconds: null,
+        });
+      },
+      Effect.catch((error) =>
+        Effect.logWarning("Could not save which handover was sent during a turn", { error }),
+      ),
+    );
+
+    const sentMidTurn = Effect.fn("CoordinatorHandover.sentMidTurn")(
+      function* (claim: { readonly threadId: ThreadId; readonly messageId: MessageId }) {
+        if (Option.isNone(store)) return midTurnSent === claim.messageId;
+        const facts = yield* store.value.getFacts(claim.threadId);
+        return facts.find((fact) => fact.factKey === MID_TURN_FACT)?.value === claim.messageId;
+      },
+      Effect.catch((error) =>
+        Effect.logWarning("Could not read which handover was sent during a turn", { error }).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+
     const readMark = Effect.fn("CoordinatorHandover.readMark")(
       function* (threadId: ThreadId) {
         if (Option.isNone(store)) {
@@ -617,6 +658,9 @@ export const layer = Layer.effect(
       // The timer's own fiber can be running this, so clearing the timer here would interrupt the send.
       forget();
       if (result.success === null) return null;
+      if (!state.asked && idleSince === null) {
+        yield* saveMidTurn(state.threadId, result.success.messageId);
+      }
       // This session start serves any waiting one too.
       yield* setMark(state.threadId, false);
       handoverRun = result.success.runId ?? null;
@@ -684,6 +728,7 @@ export const layer = Layer.effect(
           yield* selectOwner(caller.threadId);
           yield* setMark(caller.threadId, false);
           return yield* schedule({
+            asked: true,
             own: true,
             token: `${nowMs}-${++sequence}`,
             threadId: caller.threadId,
@@ -777,6 +822,7 @@ export const layer = Layer.effect(
             return (yield* service.isCoordinatorThread(threadId)) && (yield* isPending(threadId));
           });
           freshStart.claim = ({ threadId }) => freshStart.pending(threadId);
+          freshStart.sentMidTurn = sentMidTurn;
           // A defect, so the caller logs it and the turn still starts.
           freshStart.text = ({ threadId, runId }) =>
             handoverText(threadId, runId).pipe(
@@ -809,6 +855,7 @@ export const layer = Layer.effect(
           {
             token: `${now}-${++sequence}`,
             threadId,
+            asked: false,
             own: false,
             scope: yield* scopeFor(threadId, shell.providerInstanceId, now),
             service,

@@ -1884,6 +1884,8 @@ it.effect("forces at the first usage reading when already at 95 percent", () =>
       h.current.activeRunId = turn;
       yield* h.usage(285000, { autoCompactThreshold: 300000, maxTokens: 333000 });
       expect(h.idleSinces).toEqual([null]);
+      const sent = { threadId: coordinatorThread, messageId: sentMessageId };
+      expect(yield* CoordinatorFreshStart.sentMidTurn(sent)).toBe(true);
       expect(sentText(h.delivered[0])).toContain("The last turn may have said more");
       expect(yield* h.rotation).toEqual({
         usedTokens: 285000,
@@ -1929,6 +1931,13 @@ it.effect.each(["at the forced line", "asked for by the coordinator"] as const)(
         if (kind === "at the forced line") yield* h.usage(285000, dueAgain);
         else yield* h.as(coordinatorScope).arm({ note: "Go now.", when: "now" });
         expect(h.delivered).toHaveLength(1);
+        // Only a size-forced start may be dropped for a session that compacted by itself.
+        expect(
+          yield* CoordinatorFreshStart.sentMidTurn({
+            threadId: coordinatorThread,
+            messageId: sentMessageId,
+          }),
+        ).toBe(false);
       }),
     ),
 );

@@ -1144,6 +1144,7 @@ it.effect.each(BUSY_STATES.flatMap((row) => [false, true].map((due) => ({ ...row
           claim: () => Ref.get(pending),
           pending: () => Ref.get(pending),
           text: () => Ref.set(pending, false).pipe(Effect.as("HANDOVER")),
+          sentMidTurn: () => Effect.succeed(false),
         }),
       );
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),

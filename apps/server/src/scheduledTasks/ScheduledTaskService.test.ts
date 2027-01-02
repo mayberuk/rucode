@@ -2387,6 +2387,7 @@ it.effect(
           claim: () => Ref.get(due),
           pending: () => Ref.get(due),
           text: () => Ref.set(due, false).pipe(Effect.as("HANDOVER")),
+          sentMidTurn: () => Effect.succeed(false),
         }),
       );
     }).pipe(Effect.provide(SqlitePersistence.layerMemory)),
