@@ -147,6 +147,7 @@ export const PeerReportResult = Schema.Struct({ woke: Schema.Boolean });
 export type PeerReportResult = typeof PeerReportResult.Type;
 
 export const OverviewPart = Schema.Literals([
+  "problems",
   "calls",
   "orders",
   "permissions",

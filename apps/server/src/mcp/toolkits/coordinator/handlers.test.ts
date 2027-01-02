@@ -1244,6 +1244,10 @@ it.effect("cuts the overview down and says what it left out", () => {
           },
         ],
         [{ threadId: "open" }, snapshot.threads[0]],
+        [
+          { part: "problems" },
+          ["Can't read work: the work reading is unavailable", "Failed chat broken: broken"],
+        ],
       ] as const;
       for (const [input, expected] of cases) {
         const result = yield* call("coordinator_overview", input, callers.coordinator);

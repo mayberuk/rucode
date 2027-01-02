@@ -365,6 +365,7 @@ function detailValue(
   if (threadId !== undefined)
     return snapshot.threads.find((thread) => thread.threadId === threadId);
   const parts = {
+    problems: problems(snapshot, notStarted, work),
     calls: snapshot.calls,
     orders: snapshot.standingOrders,
     permissions: snapshot.grant,
@@ -494,7 +495,8 @@ export const overviewResult = Effect.fn("CoordinatorOverview.read")(function* (
     input.threadId === undefined && input.part === undefined && input.page === undefined;
   const readsWork =
     summary ||
-    (input.threadId === undefined && (input.part === "whole" || input.part === "pieces"));
+    (input.threadId === undefined &&
+      (input.part === "whole" || input.part === "pieces" || input.part === "problems"));
   const rules = yield* Effect.serviceOption(WakeRules);
   const notStarted = readsWork && Option.isSome(rules) ? yield* rules.value.unstartedParts : [];
   const work = readsWork ? yield* readWork : emptyWork;
