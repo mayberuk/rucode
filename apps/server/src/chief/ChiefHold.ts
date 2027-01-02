@@ -321,7 +321,8 @@ const install = Effect.gen(function* () {
       if (now < deadline) {
         const shell = yield* threads.getThreadShell(current.threadId);
         const urgent = rows.some(
-          ({ body }) => due(body) <= now && holdMinutes(body.report, body.awaited) <= 5,
+          ({ body }) =>
+            due(body) <= now && holdMinutes(body.report, body.awaited, body.urgent) <= 5,
         );
         // Work left running in the background does not keep Chief from taking a turn.
         if (shell?.activeRunId != null || (!urgent && shell?.activityRunStatus != null))
@@ -458,6 +459,11 @@ const install = Effect.gen(function* () {
     const at = DateTime.formatIso(yield* DateTime.now);
     const seq = lastSeq + 1;
     const report = send.report && mailReport(send.report.fields, seq);
+    const urgent =
+      send.mode === "steer" &&
+      (send.senderCoordinates ||
+        (environmentId === current.environmentId &&
+          (yield* holder.coordinates(send.senderThreadId))));
     const message: ChiefHeldMessage = {
       messageId: send.messageId,
       seq,
@@ -470,6 +476,7 @@ const install = Effect.gen(function* () {
       awaited: null,
       batchId: null,
       ...(report === undefined ? {} : { report }),
+      ...(urgent ? { urgent: true } : {}),
       ...(!current.on ? { heldWhileOff: true } : {}),
     };
     const pass = tooLong(renderMails([entry(message, false, current.environmentId)]));
@@ -505,7 +512,7 @@ const install = Effect.gen(function* () {
             body: {
               ...message,
               awaited,
-              dueAt: iso(Date.parse(at) + holdMinutes(report, awaited) * MINUTE),
+              dueAt: iso(Date.parse(at) + holdMinutes(report, awaited, message.urgent) * MINUTE),
             },
           };
           yield* store.putRecord(row);

@@ -232,6 +232,7 @@ function planRead(
       watch.checksPending === undefined ||
       (watch.checksAwaitedSince != null &&
         now - Date.parse(watch.checksAwaitedSince) >= PULL_REQUEST_WATCH_NO_CHECKS_MS) ||
+      watch.checksUnreadSince != null ||
       (watch.quietChecks !== undefined &&
         watch.quietChecks.told !== true &&
         now - Date.parse(watch.quietChecks.since) >= PULL_REQUEST_WATCH_QUIET_CHECKS_MS),
@@ -293,6 +294,7 @@ function watchesEqual(left: ThreadPullRequestWatch, right: ThreadPullRequestWatc
     left.wakes === right.wakes &&
     left.awaitingBaseline === right.awaitingBaseline &&
     left.checksAwaitedSince === right.checksAwaitedSince &&
+    left.checksUnreadSince === right.checksUnreadSince &&
     left.checksPending === right.checksPending &&
     left.quietChecks?.since === right.quietChecks?.since &&
     left.quietChecks?.told === right.quietChecks?.told &&

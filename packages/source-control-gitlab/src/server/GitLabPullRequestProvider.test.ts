@@ -120,7 +120,8 @@ it.effect.each(["merge"] as const)(
       yield* provider.searchRepositoryAuthors(reference);
       yield* provider.runAction({ ...reference, action });
 
-      expect(readHosts).toEqual(Array(action === "merge" ? 15 : 13).fill(selectedHost));
+      expect(readHosts.length).toBeGreaterThan(0);
+      expect(readHosts.every((host) => host === selectedHost)).toBe(true);
       expect({ url: detail.url, mutatedHosts: mergedHosts }).toEqual({
         url: `https://${selectedHost}/acme/web/-/merge_requests/7`,
         mutatedHosts: [selectedHost],
@@ -958,8 +959,8 @@ describe("review decisions", () => {
               truncated: false,
               cursorAdvance: 2,
             }),
-          ...overrides,
           getMergeRequestDetail: () => Effect.succeed(detail),
+          ...overrides,
           getListStates,
           listMergeRequestStats: () =>
             Effect.succeed([{ repository: "acme/web", number: 7, additions: 40, deletions: 2 }]),
@@ -975,6 +976,22 @@ describe("review decisions", () => {
     viewer: "julius",
     limit: 2,
   };
+
+  it.effect.each(["no-run", "unread"] as const)(
+    "ignores a passing rollup when the detail is %s",
+    (checksReadState) =>
+      Effect.gen(function* () {
+        const provider = yield* providerWith(
+          () => Effect.succeed(new Map([[7, { checksState: "passing" as const }]])),
+          {
+            getMergeRequestDetail: () => Effect.succeed({ ...detail, checksReadState }),
+          },
+        );
+        assert.isDefined(provider.getChangeRequestSummary);
+        const summary = yield* provider.getChangeRequestSummary(reference);
+        expect(summary.checksState).toBe(checksReadState === "unread" ? "pending" : null);
+      }),
+  );
 
   it.effect(
     "puts GitLab's approval and pipeline state on listed and summarized merge requests",

@@ -36,6 +36,9 @@ import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestratio
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import * as AgentScope from "@t3tools/shared/AgentScope";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { UsageService } from "../usage/UsageService.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
   COORDINATOR_ROLE_INSTRUCTIONS,
@@ -1470,6 +1473,52 @@ describe("what RuCode recorded", () => {
         { lastMessage },
       );
     }).pipe(Effect.provide(recordedStack)),
+  );
+});
+
+describe("model mix", () => {
+  it.effect("refreshes usage written after an exact scan", () =>
+    Effect.gen(function* () {
+      let written = 1;
+      let scanned = 0;
+      let staleLimit: number | undefined;
+      const usage = Layer.mock(UsageService)({
+        readSummary: (input) =>
+          Effect.sync(() => {
+            staleLimit = input.maxStaleMs;
+            if (!input.provisional) scanned = written;
+            return { buckets: [{ provider: "codex", costUsd: scanned }] } as never;
+          }),
+      });
+      const context = yield* Layer.build(
+        inputsLayer.pipe(
+          Layer.provide(
+            Layer.mergeAll(
+              usage,
+              Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+              Layer.mock(HostResources)({}),
+              Layer.mock(ProviderRegistry)({}),
+              Layer.mock(ProcessRunner)({}),
+              Layer.mock(AgentScope.AgentScope)({}),
+              Layer.succeed(HostProcess.HomeDirectory, "/"),
+              NodeServices.layer,
+              SqlitePersistence.layerMemory,
+            ),
+          ),
+        ),
+      );
+      const reader = Context.get(yield* Layer.build(usage), UsageService);
+      yield* reader.readSummary({
+        timeZone: "UTC",
+        sinceDay: "2026-12-12" as never,
+        untilDay: "2026-12-13" as never,
+      });
+      written = 2;
+      yield* TestClock.setTime(START + 601_000);
+      const result = yield* Context.get(context, CoordinatorInputs).modelMix(null);
+      assert.strictEqual(result.value?.codex, 2);
+      assert.strictEqual(staleLimit, 600_000);
+    }),
   );
 });
 

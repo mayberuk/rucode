@@ -1899,6 +1899,9 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
         mergeability: "mergeable" as "mergeable" | "conflicting",
         comments: [] as ReadonlyArray<PullRequestComment>,
         unreadable: false,
+        checksUnread: false,
+        /** GitLab's fingerprint can say it holds all a detail read would, so nothing rereads. */
+        coversDetail: false,
         activityUnreadable: false,
         reads: 0,
       };
@@ -1913,6 +1916,7 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
                 Effect.sync(() => ({
                   status: `${host.state} ${host.checks} ${host.mergeability} ${JSON.stringify(host.jobs)}`,
                   remarks: String(host.comments.length),
+                  ...(host.coversDetail && { coversDetail: true }),
                 })),
               detail: (reference) =>
                 Effect.suspend(() => {
@@ -1950,6 +1954,18 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
                       },
                       ...(mine ? host.jobs : []),
                     ],
+                    ...(mine &&
+                      host.checksUnread && {
+                        checksReadState: "unread" as const,
+                        checks: [
+                          {
+                            name: "Pipeline",
+                            status: "pending" as const,
+                            description: null,
+                            url: null,
+                          },
+                        ],
+                      }),
                   });
                 }),
               activity: (reference) =>
@@ -2675,6 +2691,21 @@ it.layer(layerTest)("PullRequestWatchReactor", (it) => {
       assert.isDefined((yield* chat.records).thread.pullRequests![0]?.watch);
       chat.host.unreadable = false;
       yield* TestClock.adjust("1 hour");
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 1);
+    }),
+  );
+
+  it.effect("reads again at once when the checks could not be read", () =>
+    Effect.gen(function* () {
+      const chat = yield* watchChat(170);
+      chat.host.checks = "failure";
+      chat.host.checksUnread = true;
+      chat.host.coversDetail = true;
+      yield* chat.sweeps(1);
+      assert.equal(yield* chat.wakes, 0);
+      // The host's fingerprint is unchanged, so only the unread answer can prompt this read.
+      chat.host.checksUnread = false;
       yield* chat.sweeps(1);
       assert.equal(yield* chat.wakes, 1);
     }),

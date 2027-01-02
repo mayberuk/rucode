@@ -106,6 +106,7 @@ const fixture = Effect.gen(function* () {
   const stopped = new Set<ThreadId>();
   const control = {
     busy: false,
+    coordinator: false,
     origin: "typed" as "typed" | "agent" | "reply",
     interrupt: "none" as "none" | "before" | "after" | "fail",
     unreadable: false,
@@ -118,7 +119,7 @@ const fixture = Effect.gen(function* () {
   const gate = AgentMessageGate.of({
     chief: null,
     batch: () => Effect.succeed(null),
-    coordinates: () => Effect.succeed(false),
+    coordinates: () => Effect.succeed(control.coordinator),
   });
   const profile = Effect.fn("test.profile")(function* (id = chief, on = true, quiet = true) {
     const next = snapshot(id, on, quiet);
@@ -648,6 +649,63 @@ it.effect("matches a linked chat by environment and expires a mark after a day",
   }).pipe(Effect.provide(database)),
 );
 
+it.effect.each([0, 4, 11])(
+  "releases coordinator steer after one minute and at most ten minutes while busy (%i)",
+  (delay) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      yield* f.start();
+      f.control.coordinator = true;
+      f.control.busy = delay > 0;
+      yield* f.send("earlier", a, { mode: "auto" });
+      yield* f.send("ordinary", b, { mode: "auto" });
+      yield* f.send("urgent", a, { mode: "steer" });
+      expect((yield* f.records)[2]?.body).toMatchObject({
+        urgent: true,
+        dueAt: "1970-01-01T00:01:00.000Z",
+      });
+      yield* TestClock.adjust("59 seconds");
+      expect(f.deliveries).toHaveLength(0);
+      yield* TestClock.adjust("1 second");
+      if (delay === 4) {
+        yield* TestClock.adjust("4 minutes");
+        expect(f.deliveries).toHaveLength(0);
+        yield* f.finish;
+      } else if (delay === 11) {
+        yield* TestClock.adjust("599 seconds");
+        expect(f.deliveries).toHaveLength(0);
+        yield* TestClock.adjust("1 second");
+      }
+      yield* f.released(3);
+      expect(f.deliveries).toHaveLength(1);
+      expect(f.deliveries[0]?.text).toMatch(/earlier[\s\S]+urgent[\s\S]+ordinary/);
+      yield* f.finish;
+      yield* TestClock.adjust("1 minute");
+      expect(f.deliveries).toHaveLength(1);
+    }).pipe(Effect.provide(database)),
+);
+
+it.effect("coordinator urgency survives restart and non-coordinator steer keeps its deadline", () =>
+  Effect.gen(function* () {
+    const f = yield* fixture;
+    const first = yield* f.start();
+    yield* f.send("ordinary steer", b, { mode: "steer" });
+    yield* f.send("urgent", a, {
+      mode: "steer",
+      senderCoordinates: true,
+      senderEnvironmentId: work,
+    });
+    yield* first.stop;
+    yield* f.start();
+    expect((yield* f.records)[0]?.body.dueAt).toBe("1970-01-01T00:10:00.000Z");
+    expect((yield* f.records)[1]?.body).toMatchObject({ urgent: true });
+    yield* TestClock.adjust("1 minute");
+    yield* f.released(2);
+    expect(f.deliveries).toHaveLength(1);
+    expect(f.deliveries[0]?.text).toMatch(/urgent[\s\S]+ordinary steer/);
+  }).pipe(Effect.provide(database)),
+);
+
 it.effect.each([4, 11])(
   "waits for a busy Chief up to ten minutes after due (%i minutes)",
   (delay) =>
@@ -932,37 +990,42 @@ it.effect.each([
   { interrupt: "after", move: false },
   { interrupt: "before", move: true },
   { interrupt: "after", move: true },
-] as const)("restarts $interrupt acceptance, moving Chief = $move", ({ interrupt, move }) =>
-  Effect.gen(function* () {
-    const f = yield* fixture;
-    const { stop } = yield* f.start();
-    f.control.interrupt = interrupt;
-    yield* f.send("survive");
-    yield* TestClock.adjust("10 minutes");
-    const key = yield* Queue.take(f.attempts);
-    yield* stop;
-    expect(yield* f.pending).toMatchObject({ threadId: chief, key });
-    if (move) yield* f.profile(other);
-    f.control.interrupt = "none";
-    f.control.unreadable = move;
-    yield* f.start();
-    if (move) {
-      yield* TestClock.adjust("59 seconds");
+  { interrupt: "before", move: false, urgent: true },
+  { interrupt: "after", move: false, urgent: true },
+] as const)(
+  "restarts $interrupt acceptance, moving Chief = $move",
+  ({ interrupt, move, ...options }) =>
+    Effect.gen(function* () {
+      const f = yield* fixture;
+      const { stop } = yield* f.start();
+      f.control.interrupt = interrupt;
+      const urgent = "urgent" in options && options.urgent;
+      yield* f.send("survive", a, urgent ? { mode: "steer", senderCoordinates: true } : {});
+      yield* TestClock.adjust(urgent ? "1 minute" : "10 minutes");
+      const key = yield* Queue.take(f.attempts);
+      yield* stop;
       expect(yield* f.pending).toMatchObject({ threadId: chief, key });
-      expect(f.deliveries).toHaveLength(interrupt === "before" ? 0 : 1);
-      yield* TestClock.adjust("1 second");
-    }
-    yield* f.released(1);
-    expect(f.deliveries).toEqual([
-      {
-        threadId: move && interrupt === "before" ? other : chief,
-        key,
-        text: expect.stringContaining("survive"),
-      },
-    ]);
-    expect(yield* f.pending).toBeNull();
-    expect((yield* f.records)[0]?.status).toBe("released");
-  }).pipe(Effect.provide(database)),
+      if (move) yield* f.profile(other);
+      f.control.interrupt = "none";
+      f.control.unreadable = move;
+      yield* f.start();
+      if (move) {
+        yield* TestClock.adjust("59 seconds");
+        expect(yield* f.pending).toMatchObject({ threadId: chief, key });
+        expect(f.deliveries).toHaveLength(interrupt === "before" ? 0 : 1);
+        yield* TestClock.adjust("1 second");
+      }
+      yield* f.released(1);
+      expect(f.deliveries).toEqual([
+        {
+          threadId: move && interrupt === "before" ? other : chief,
+          key,
+          text: expect.stringContaining("survive"),
+        },
+      ]);
+      expect(yield* f.pending).toBeNull();
+      expect((yield* f.records)[0]?.status).toBe("released");
+    }).pipe(Effect.provide(database)),
 );
 
 it.effect("a failed write rolls back the mark and lets the original send proceed", () =>

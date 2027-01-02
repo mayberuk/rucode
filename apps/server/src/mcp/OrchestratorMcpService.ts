@@ -1072,8 +1072,41 @@ function taskStatusForRun(
   }
 }
 
+const accountWaitReasons: Record<NonNullable<OrchestrationV2Run["accountWait"]>["reason"], string> =
+  {
+    limit: "the accounts are at a usage limit or their pool reserve",
+    pinnedLimit: "the selected account is at its usage limit",
+    pinnedSignedOut: "the selected account is signed out",
+    signedOut: "the available accounts are signed out",
+    emptyPool: "the account pool has no available accounts",
+    removedFromPool: "the selected account was removed from the pool",
+    otherLogin: "the account is signed in as a different account",
+    checking: "account sign-in is being checked",
+    notAllowedHere: "the account is not allowed on this machine",
+    kindUnsupported: "the account provider is not supported",
+    modelMissing: "the requested model is unavailable on the account",
+    backgroundWork: "background work must finish before the account can change",
+    memoryUnavailable: "memory is unavailable",
+    crossingNeedsYes: "a cross-account change needs approval",
+    spending: "spending is not allowed",
+  };
+
+/** What a run that has not started reports. Every status is listed so a new one cannot count as working unnoticed. */
+const NOT_STARTED_TASK_STATUS = {
+  queued: "queued",
+  preparing: "starting",
+  starting: "starting",
+  running: null,
+  waiting: null,
+  completed: null,
+  interrupted: null,
+  failed: null,
+  cancelled: null,
+  rolled_back: null,
+} as const satisfies Record<OrchestrationV2Run["status"], "queued" | "starting" | null>;
+
 function workingTaskStatus(runStatus: OrchestrationV2Run["status"]) {
-  return runStatus === "queued" || runStatus === "starting" ? runStatus : "running";
+  return NOT_STARTED_TASK_STATUS[runStatus] ?? "running";
 }
 
 function delegatedTaskRun(
@@ -3392,8 +3425,20 @@ const make = Effect.gen(function* () {
       childRun,
       heldForRestart ? taskResultRun : undefined,
     );
+    const waitingRun = taskResultRun ?? childRun;
+    const waitingToStart =
+      task.result === null &&
+      waitingRun !== undefined &&
+      NOT_STARTED_TASK_STATUS[waitingRun.status] !== null &&
+      waitingRun.startedAt === null;
     const workState =
-      task.result !== null ? "result_available" : heldForRestart ? "working" : taskWorkState;
+      task.result !== null
+        ? "result_available"
+        : waitingToStart
+          ? "waiting_to_start"
+          : heldForRestart
+            ? "working"
+            : taskWorkState;
     const runStatus = taskStatusForRun(taskResultRun ?? childRun);
     const status =
       task.result !== null
@@ -3410,7 +3455,7 @@ const make = Effect.gen(function* () {
             task.cancelledRunId !== undefined && runStatus === "completed"
             ? "interrupted"
             : runStatus
-          : workingTaskStatus(runStatus);
+          : workingTaskStatus(waitingToStart ? waitingRun.status : runStatus);
     // Fetch assistant transcript records only when deriving an unstored result or a distinct follow-up summary.
     const summaryRun =
       task.result === null && isTerminalTaskStatus(status) ? taskResultRun : undefined;
@@ -3561,10 +3606,17 @@ const make = Effect.gen(function* () {
                 : {}),
             },
     } satisfies OrchestratorMcpDelegateTaskResult;
-    const response: OrchestratorMcpDelegateTaskResult =
-      endsTaskWait(result) ||
-      task.completionDelivery?.state === "disposed" ||
-      (isQuietFollowup(task, childControls.thread) && !followupWakesParent(childControls, task))
+    // Every launch is briefly "starting"; only a held or queued one needs a reason to look again.
+    const held =
+      waitingToStart && (waitingRun.accountWait !== undefined || waitingRun.status === "queued");
+    const response: OrchestratorMcpDelegateTaskResult = held
+      ? {
+          ...result,
+          next: `Waiting to start: ${waitingRun.accountWait ? accountWaitReasons[waitingRun.accountWait.reason] : "queued behind other work"}. Check task_status ${waitingRun.accountWait?.until ? `after ${DateTime.formatIso(waitingRun.accountWait.until)}` : "in 10 minutes if nothing has woken you"}.`,
+        }
+      : endsTaskWait(result) ||
+          task.completionDelivery?.state === "disposed" ||
+          (isQuietFollowup(task, childControls.thread) && !followupWakesParent(childControls, task))
         ? result
         : { ...result, next: ORCHESTRATOR_MCP_RUNNING_TASK_NEXT };
     if (
@@ -3674,9 +3726,11 @@ const make = Effect.gen(function* () {
     // A parent that reads the result here may never get the completion message that says this too.
     const next = terminal
       ? openQuestionsText([task]).trimEnd()
-      : task.completionDelivery?.state === "disposed"
-        ? ""
-        : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT;
+      : status === "queued"
+        ? "Waiting to start in the linked environment; the reason is unavailable here. Check task_status in 10 minutes if nothing has woken you."
+        : task.completionDelivery?.state === "disposed"
+          ? ""
+          : ORCHESTRATOR_MCP_RUNNING_TASK_NEXT;
     return {
       taskId: task.id,
       childThreadId: null,
@@ -3689,7 +3743,11 @@ const make = Effect.gen(function* () {
       childRunId: null,
       childNodeId: task.id,
       status,
-      workState: terminal ? "result_available" : "working",
+      workState: terminal
+        ? "result_available"
+        : status === "queued" || status === "starting"
+          ? "waiting_to_start"
+          : "working",
       hasPendingChildRuns: false,
       providerInstanceId: task.providerInstanceId,
       model: task.model,

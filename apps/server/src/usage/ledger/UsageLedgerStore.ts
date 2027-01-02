@@ -197,6 +197,9 @@ export class UsageLedgerStore extends Context.Service<
     readonly fillAccountKey: (alias: LedgerAlias) => Effect.Effect<number, Failure>;
     readonly aliases: () => Effect.Effect<ReadonlyArray<LedgerAlias>, Failure>;
     readonly readCursor: (fileId: string) => Effect.Effect<LedgerCursor | null, Failure>;
+    readonly readCursors: (
+      fileIds: ReadonlyArray<string>,
+    ) => Effect.Effect<ReadonlyMap<string, LedgerCursor>, Failure>;
     readonly writeCursor: (cursor: LedgerCursor) => Effect.Effect<void, Failure>;
     readonly query: (
       query: UsageLedgerQuery,
@@ -787,6 +790,40 @@ const make = Effect.gen(function* () {
     } satisfies LedgerCursor;
   });
 
+  const readCursors = Effect.fn("UsageLedgerStore.readCursors")(function* (
+    fileIds: ReadonlyArray<string>,
+  ) {
+    if (fileIds.length === 0) return new Map<string, LedgerCursor>();
+    const rows = yield* withSql(
+      "readCursors",
+      (sql) => sql<{
+        readonly file_id: string;
+        readonly path: string;
+        readonly resume_offset: number;
+        readonly guard_length: number;
+        readonly guard_hash: number;
+        readonly parser_state: string | null;
+        readonly mtime_ms: number;
+      }>`
+      SELECT file_id, path, resume_offset, guard_length, guard_hash, parser_state, mtime_ms
+      FROM ingest_cursors WHERE file_id IN (SELECT value FROM json_each(${JSON.stringify(fileIds)}))
+    `,
+    );
+    const cursors = new Map<string, LedgerCursor>();
+    for (const row of rows) {
+      cursors.set(row.file_id, {
+        fileId: row.file_id,
+        path: row.path,
+        resumeOffset: row.resume_offset,
+        guardLength: row.guard_length,
+        guardHash: row.guard_hash,
+        parserState: row.parser_state === null ? undefined : yield* decodeState(row.parser_state),
+        mtimeMs: row.mtime_ms,
+      });
+    }
+    return cursors;
+  });
+
   const writeCursor = Effect.fn("UsageLedgerStore.writeCursor")(function* (cursor: LedgerCursor) {
     const parserState =
       cursor.parserState === undefined ? null : yield* encodeState(cursor.parserState);
@@ -1277,6 +1314,7 @@ const make = Effect.gen(function* () {
     fillAccountKey,
     aliases,
     readCursor,
+    readCursors,
     writeCursor,
     query,
     expiredAllowance,

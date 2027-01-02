@@ -1,4 +1,5 @@
 import { removeAgentCredits } from "@t3tools/source-control-core/server/mergeMessage";
+import { checksStateFromRead } from "@t3tools/contracts/pullRequest";
 import type {
   PullRequestActor,
   PullRequestCapabilities,
@@ -489,9 +490,14 @@ export const make = Effect.gen(function* () {
         ],
         { concurrency: 2 },
       ).pipe(
-        Effect.flatMap(([mergeRequest, states]) =>
-          withMergeTrain(input, withListState(mergeRequest, states)),
-        ),
+        Effect.flatMap(([mergeRequest, states]) => {
+          const summary = withListState(mergeRequest, states);
+          const checksState =
+            mergeRequest.checksReadState === undefined
+              ? summary.checksState
+              : checksStateFromRead(mergeRequest.checksReadState, mergeRequest.checks);
+          return withMergeTrain(input, { ...summary, checksState });
+        }),
         Effect.mapError(fail("getChangeRequestSummary")),
       ),
 

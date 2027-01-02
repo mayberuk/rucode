@@ -460,7 +460,7 @@ it.effect("a stuck job wakes its chat once at the chosen end, then its coordinat
 
       yield* endTurn("Nothing to do here.");
       yield* TestClock.adjust("2 minutes");
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       const alert = yield* hear("nothing recorded will wake it");
       assert.include(alert, "Nothing to do here.");
 
@@ -490,7 +490,7 @@ it.effect("a wait without a chosen end cannot hide a chat that waits for its coo
       assert.strictEqual((yield* wakes).length, 1);
       yield* endTurn("I still wait for the coordinator's word.");
       yield* TestClock.adjust("2 minutes");
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       const alert = yield* hear("I still wait for the coordinator's word.");
       assert.include(
         alert,
@@ -501,7 +501,7 @@ it.effect("a wait without a chosen end cannot hide a chat that waits for its coo
       yield* TestClock.adjust("1 minute");
       yield* wait(60);
       yield* caughtUp;
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       yield* hear(
         'moved the end of its wait for "Full test suite" a second time, waiting since 2026-12-30 10:00Z',
       );

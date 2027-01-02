@@ -51,6 +51,7 @@ export type PullRequestWatchChange =
   | { readonly kind: "checks-awaiting-approval"; readonly checks: ReadonlyArray<PullRequestCheck> }
   | { readonly kind: "remarks"; readonly remarks: ReadonlyArray<PullRequestComment> }
   | { readonly kind: "no-checks"; readonly minutes: number }
+  | { readonly kind: "checks-unread"; readonly minutes: number }
   | {
       readonly kind: "checks-stuck";
       readonly since: string;
@@ -268,6 +269,7 @@ export function evaluatePullRequestWatch(
     | "capabilities"
     | "headSha"
     | "checks"
+    | "checksReadState"
     | "mergeability"
     | "viewer"
     | "author"
@@ -512,6 +514,7 @@ export function evaluatePullRequestWatch(
   if (!unread && awaitedMs >= PULL_REQUEST_WATCH_NO_CHECKS_MS) {
     if (
       detail.capabilities.checksAlwaysReport === true ||
+      detail.checksReadState !== undefined ||
       checksExpected ||
       watch.until === "merged"
     ) {
@@ -522,6 +525,28 @@ export function evaluatePullRequestWatch(
     checksPending = false;
   } else if (checksAwaitedSince !== null) {
     checksPending = true;
+  }
+
+  let checksUnreadSince = headMoved ? undefined : watch.checksUnreadSince;
+  if (detail.checksReadState === "unread") {
+    if (checksUnreadSince === undefined) {
+      checksUnreadSince = DateTime.formatIso(DateTime.makeUnsafe(now));
+    }
+    if (
+      checksUnreadSince !== null &&
+      now - Date.parse(checksUnreadSince) >= PULL_REQUEST_WATCH_NO_CHECKS_MS
+    ) {
+      changes.push({
+        kind: "checks-unread",
+        minutes: Math.round((now - Date.parse(checksUnreadSince)) / 60_000),
+      });
+      checksUnreadSince = null;
+      checksAwaitedSince = null;
+      checksExpected = false;
+    }
+    checksPending = checksUnreadSince !== null;
+  } else {
+    checksUnreadSince = undefined;
   }
 
   let quietChecks = headMoved ? undefined : watch.quietChecks;
@@ -542,7 +567,7 @@ export function evaluatePullRequestWatch(
     }
   }
   // Told once: the watch stays on but holds nothing until a check changes.
-  if (quietChecks?.told === true) checksPending = false;
+  if (quietChecks?.told === true && detail.checksReadState !== "unread") checksPending = false;
 
   const own = (detail.viewer ?? detail.author?.login)?.toLowerCase();
   const through = Date.parse(watch.remarksThrough);
@@ -653,6 +678,7 @@ export function evaluatePullRequestWatch(
           awaitingBaseline: "checks" as const,
         }),
       checksAwaitedSince,
+      ...(checksUnreadSince !== undefined && { checksUnreadSince }),
       checksPending,
       ...(quietChecks !== undefined && { quietChecks }),
       ...(checksExpected && { checksExpected }),
@@ -761,6 +787,10 @@ function changeLines(
       return [
         `- No checks have reported${context.commit} after ${change.minutes} minutes. None may be configured to run on this change.`,
       ];
+    case "checks-unread":
+      return [
+        `- Check results could not be read${context.commit} after ${change.minutes} minutes.`,
+      ];
     case "checks-stuck":
       return [
         `- Checks have been queued since ${change.since} with no change:`,
@@ -782,6 +812,7 @@ const SUMMARY: Record<PullRequestWatchChange["kind"], string> = {
   "checks-awaiting-approval": "checks await approval",
   remarks: "new comments",
   "no-checks": "no checks reported",
+  "checks-unread": "checks stuck",
   "checks-stuck": "checks stuck",
   conflicting: "merge conflict",
   "needs-rebase": "rebase required",
@@ -904,7 +935,9 @@ export function pullRequestWatchNews(
       link: link.url,
       happenedAt: remark?.editedAt ?? remark?.createdAt ?? readAt,
       detail: {
-        kind,
+        // Linked servers on an older version reject kinds they do not know when a thread moves there.
+        kind: kind === "checks-unread" ? "no-checks" : kind,
+        ...(kind === "checks-unread" && { check: "unread" }),
         headSha,
         startedAt,
         number: link.number,
@@ -972,6 +1005,7 @@ export function pullRequestWatchNews(
         break;
       case "checks-finished":
       case "no-checks":
+      case "checks-unread":
         add(change, detail.checks.map(checkIdentity).toSorted(), undefined, next.checksRound);
     }
   }

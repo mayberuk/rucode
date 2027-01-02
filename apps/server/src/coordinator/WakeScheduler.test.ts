@@ -254,7 +254,7 @@ describe("answered questions", () => {
         const { scheduler, rig } = yield* begin;
         const deliver = Effect.fnUntraced(function* (next: WakeItem) {
           yield* scheduler.enqueue(next, true);
-          yield* TestClock.adjust("6 seconds");
+          yield* TestClock.adjust("16 seconds");
           return yield* Queue.take(rig.sent);
         });
         yield* deliver(shown);
@@ -286,7 +286,7 @@ describe("answered questions", () => {
     Effect.gen(function* () {
       const { scheduler, rig } = yield* begin;
       yield* scheduler.enqueue(shown, true);
-      yield* TestClock.adjust("6 seconds");
+      yield* TestClock.adjust("16 seconds");
       yield* Queue.take(rig.sent);
       const repeat = { ...shown, observedAt: at(30) };
 
@@ -316,7 +316,7 @@ describe("pacing a batch to the cache window", () => {
         const { scheduler, rig } = yield* begin;
         yield* scheduler.enqueue(deadline, true);
         yield* Ref.set(allowed, false);
-        yield* TestClock.adjust("6 seconds");
+        yield* TestClock.adjust("16 seconds");
         yield* scheduler.enqueue(idle, true);
         yield* TestClock.adjust("1 minute");
         assert.isNull(yield* scheduler.nextBatchAt);
@@ -459,7 +459,7 @@ describe("pacing a batch to the cache window", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("urgent fires within 5 s go out in one message, with the whole batch", () =>
+  it.effect("urgent fires within 15 s go out in one message, with the whole batch", () =>
     Effect.gen(function* () {
       const { scheduler, rig } = yield* begin;
       yield* scheduler.enqueue(deadline, false);
@@ -468,7 +468,7 @@ describe("pacing a batch to the cache window", () => {
       yield* scheduler.enqueue(failed, true);
       yield* TestClock.adjust("3 seconds");
       yield* scheduler.enqueue(question, true);
-      yield* TestClock.adjust("1999 millis");
+      yield* TestClock.adjust("11999 millis");
       assert.strictEqual(yield* Queue.size(rig.attempts), 0);
       yield* TestClock.adjust("1 millis");
       const sent = yield* Queue.take(rig.sent);
@@ -481,11 +481,30 @@ describe("pacing a batch to the cache window", () => {
         FAILED_LINE,
         QUESTION_LINE,
       ]);
-      assert.strictEqual(wake!.createdAt, at(5));
+      assert.strictEqual(wake!.createdAt, at(15));
 
       yield* TestClock.adjust("2 hours");
       assert.strictEqual(yield* Queue.size(rig.attempts), 1);
       assert.strictEqual((yield* scheduler.listWakes(10)).length, 1);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("groups a status question and closing reply nine seconds later into one wake", () =>
+    Effect.gen(function* () {
+      const { scheduler, rig } = yield* begin;
+      yield* scheduler.enqueue(asksBy("status-needs", "Can I inspect the report?", 0), true);
+      yield* TestClock.adjust("9 seconds");
+      yield* scheduler.enqueue(asksBy("question", "Can I inspect the report?", 9), true);
+      yield* TestClock.adjust("6 seconds");
+      assert.strictEqual(yield* Queue.size(rig.sent), 1);
+      const wake = yield* Queue.take(rig.sent);
+      assert.include(wake.text, "Can I inspect the report?");
+      const recorded = yield* scheduler.listWakes(10);
+      assert.lengthOf(recorded, 1);
+      assert.strictEqual(recorded[0]!.items[0]!.count, 2);
+      yield* TestClock.adjust("2 hours");
+      assert.strictEqual(yield* Queue.size(rig.attempts), 1);
+      assert.lengthOf(yield* scheduler.listWakes(10), 1);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -513,7 +532,7 @@ describe("pacing a batch to the cache window", () => {
       assert.strictEqual(yield* Queue.size(rig.attempts), 0);
 
       yield* scheduler.enqueue(deadline, true);
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       assert.include((yield* Queue.take(rig.attempts)).text, "its wait passed");
       assert.deepStrictEqual(yield* scheduler.pending, []);
     }).pipe(Effect.provide(testLayer)),
@@ -529,7 +548,7 @@ describe("pacing a batch to the cache window", () => {
       assert.deepStrictEqual(yield* scheduler.pending, [{ ...later, count: 2 }]);
 
       yield* scheduler.enqueue(failed, true);
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       const sent = yield* Queue.take(rig.sent);
       expectSent(sent, (yield* scheduler.lastWake)!.id, [
         "RuCode coordinator wake: 2 items since 10:30Z (urgent)",
@@ -667,7 +686,7 @@ describe("delivering a digest", () => {
         }),
       );
       for (const next of [question, ...decisions]) yield* scheduler.enqueue(next, true);
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       yield* TestClock.adjust("2 hours");
       const sent = yield* Queue.clear(rig.sent);
       const recorded = yield* scheduler.listWakes(20);
@@ -685,7 +704,7 @@ describe("delivering a digest", () => {
         [...decisions, question],
       );
       assert.deepStrictEqual(yield* scheduler.pending, []);
-      assert.strictEqual(wakes.at(-1)!.createdAt, at(5));
+      assert.strictEqual(wakes.at(-1)!.createdAt, at(15));
       assert.strictEqual(wakes.at(-1)!.since, at(0));
     }).pipe(Effect.provide(testLayer)),
   );
@@ -709,7 +728,7 @@ describe("delivering a digest", () => {
       );
       for (const message of messages) yield* scheduler.enqueue(message, false);
       yield* scheduler.enqueue(failed, true);
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       const first = yield* Queue.take(rig.sent);
       yield* TestClock.adjust(0);
       const remaining = yield* scheduler.pending;
@@ -807,7 +826,7 @@ describe("delivering a digest", () => {
       const { scheduler, rig } = yield* begin;
       yield* Ref.set(rig.failures, 1);
       yield* scheduler.enqueue(failed, true);
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       const attempt = yield* Queue.take(rig.attempts);
       assert.strictEqual(
         attempt.text,
@@ -818,7 +837,7 @@ describe("delivering a digest", () => {
       assert.strictEqual(yield* scheduler.lastWake, null);
 
       yield* scheduler.enqueue(question, true);
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       const sent = yield* Queue.take(rig.sent);
       const wake = yield* scheduler.lastWake;
       expectSent(sent, wake!.id, [
@@ -836,14 +855,14 @@ describe("delivering a digest", () => {
       const { scheduler, rig } = yield* begin;
       yield* Ref.set(rig.failures, 1);
       yield* scheduler.enqueue(failed, true);
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       yield* Queue.take(rig.attempts);
 
       yield* TestClock.adjust("29 seconds");
       assert.strictEqual(yield* Queue.size(rig.sent), 0);
       yield* TestClock.adjust("1 second");
       yield* Queue.take(rig.sent);
-      assert.strictEqual((yield* scheduler.lastWake)!.createdAt, at(35));
+      assert.strictEqual((yield* scheduler.lastWake)!.createdAt, at(45));
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -897,7 +916,7 @@ describe("delivering a digest", () => {
     }).pipe(Effect.provide(infra)),
   );
 
-  it.effect("a restart inside the 5 s an urgent fire waits still sends its wake, once", () =>
+  it.effect("a restart inside the 15 s an urgent fire waits still sends its wake, once", () =>
     Effect.gen(function* () {
       yield* TestClock.setTime(START);
       const rig = yield* Rig;
@@ -912,7 +931,7 @@ describe("delivering a digest", () => {
       yield* Effect.gen(function* () {
         const scheduler = yield* WakeScheduler;
         yield* scheduler.start();
-        yield* TestClock.adjust("5 seconds");
+        yield* TestClock.adjust("15 seconds");
         expectSent(yield* Queue.take(rig.sent), (yield* scheduler.lastWake)!.id, [
           "RuCode coordinator wake: 1 items since 10:30Z (urgent)",
           FAILED_LINE,

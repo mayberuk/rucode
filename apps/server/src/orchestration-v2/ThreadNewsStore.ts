@@ -140,6 +140,7 @@ export function relevance(item: ThreadNewsItem, links: readonly ThreadPullReques
     case "checks-stuck":
       return watch.quietChecks?.told && watch.quietRound === d.round ? "current" : "stale";
     case "no-checks":
+      if (d.check === "unread") return watch.checksUnreadSince === null ? "current" : "stale";
       return watch.checksPending || watch.passed || watch.failedChecks.length ? "stale" : "current";
     default:
       return "current";

@@ -1479,7 +1479,7 @@ layer("GitLabPullRequestCli.layer", (it) => {
     }),
   );
 
-  it.effect("shows a failed child pipeline that left the head pipeline green", () =>
+  it.effect("does not read the old child pipeline when stages are unavailable", () =>
     Effect.gen(function* () {
       mockedExecute.mockImplementation((request) => {
         switch (request.args[1]) {
@@ -1526,14 +1526,13 @@ layer("GitLabPullRequestCli.layer", (it) => {
         number: 7,
       });
 
-      expect(detail.checks.map((check) => [check.name, check.status, check.url])).toEqual([
-        ["Pipeline", "success", "https://gitlab.com/bilal/web/-/pipelines/31"],
-        ["deploy", "failure", "https://gitlab.com/bilal/web/-/pipelines/32"],
+      expect(detail.checks).toEqual([
+        { name: "Pipeline", status: "pending", description: null, url: null, placeholder: true },
       ]);
+      expect(detail.checksReadState).toBe("unread");
       expect(
-        mockedExecute.mock.calls.find(([request]) => request.args[1]?.includes("/bridges"))?.[0]
-          .host,
-      ).toBe("gitlab.com");
+        mockedExecute.mock.calls.some(([request]) => request.args[1]?.includes("/bridges")),
+      ).toBe(false);
     }),
   );
 
@@ -1710,7 +1709,14 @@ layer("GitLabPullRequestCli.layer", (it) => {
         mockedExecute
           .mockReturnValueOnce(Effect.succeed(output(mergeRequestJson({ state: "merged" }))))
           .mockReturnValueOnce(Effect.succeed(labelPermission))
-          .mockReturnValueOnce(Effect.succeed(output(answer)));
+          .mockReturnValueOnce(Effect.succeed(output(answer)))
+          .mockReturnValueOnce(
+            Effect.succeed(
+              output(
+                JSON.stringify({ data: { project: { mergeRequest: { headPipeline: null } } } }),
+              ),
+            ),
+          );
         const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
 
         const detail = yield* cli.getMergeRequestDetail({
@@ -2132,7 +2138,10 @@ layer("GitLabPullRequestCli.layer", (it) => {
       },
     });
 
-    function answer(graphql: Effect.Effect<ReturnType<typeof output>, GitLabCli.GitLabCliError>) {
+    function answer(
+      graphql: Effect.Effect<ReturnType<typeof output>, GitLabCli.GitLabCliError>,
+      status = "failed",
+    ) {
       mockedExecute.mockImplementation((request) =>
         request.args[1] === "graphql"
           ? request.stdin?.includes("adminMergeRequest")
@@ -2153,7 +2162,7 @@ layer("GitLabPullRequestCli.layer", (it) => {
                   ]),
                 ),
               )
-            : Effect.succeed(output(mergeRequestJson({ head_pipeline: pipeline }))),
+            : Effect.succeed(output(mergeRequestJson({ head_pipeline: { ...pipeline, status } }))),
       );
     }
 
@@ -2204,7 +2213,24 @@ layer("GitLabPullRequestCli.layer", (it) => {
       }),
     );
 
-    it.effect("keeps the pipeline check where the stages cannot be read", () =>
+    it.effect.each(["success", "failed"])(
+      "ignores an old %s pipeline when GitLab reports no head pipeline",
+      (status) =>
+        Effect.gen(function* () {
+          answer(
+            Effect.succeed(
+              output(
+                JSON.stringify({ data: { project: { mergeRequest: { headPipeline: null } } } }),
+              ),
+            ),
+            status,
+          );
+          const detail = yield* read(true);
+          expect(detail.checks).toEqual([]);
+        }),
+    );
+
+    it.effect("marks checks unread where the stages cannot be read", () =>
       Effect.gen(function* () {
         answer(
           Effect.fail(
@@ -2219,19 +2245,9 @@ layer("GitLabPullRequestCli.layer", (it) => {
 
         const detail = yield* read(true);
 
+        expect(detail.checksReadState).toBe("unread");
         expect(detail.checks).toEqual([
-          {
-            name: "Pipeline",
-            status: "failure",
-            description: "merge_request_event",
-            url: "https://gitlab.com/acme/web/-/pipelines/9",
-          },
-          {
-            name: "child-pipeline",
-            status: "failure",
-            description: "Downstream pipeline",
-            url: "https://gitlab.com/acme/child/-/pipelines/10",
-          },
+          { name: "Pipeline", status: "pending", description: null, url: null, placeholder: true },
         ]);
       }),
     );

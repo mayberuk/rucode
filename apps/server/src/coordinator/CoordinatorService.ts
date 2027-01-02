@@ -2753,8 +2753,7 @@ export const inputsLayer = Layer.effect(
             resolution: "hour",
             sinceTime: isoOf(now - 86_400_000),
             untilTime: observedAt,
-            provisional: true,
-            maxStaleMs: 60_000,
+            maxStaleMs: MIX_BUDGET_SECONDS * 1_000,
           });
           let claude = 0;
           let codex = 0;

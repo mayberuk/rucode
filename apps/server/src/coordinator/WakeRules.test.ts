@@ -489,7 +489,7 @@ const nextMessage = Effect.gen(function* () {
   const rig = yield* Rig;
   if ((yield* Queue.size(rig.sent)) === 0) {
     yield* Queue.take(rig.urgent);
-    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust("15 seconds");
   }
   yield* Queue.clear(rig.urgent);
   return yield* Queue.take(rig.sent);
@@ -905,7 +905,7 @@ describe("holds, snoozes and effects", () => {
       `;
       yield* rules.setEffect(person, "routing-drift", "panel");
       yield* rules.snooze(person, ruleId, null);
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       assert.strictEqual((yield* firesOf(rules, ruleId)).effect, "now");
       yield* corruptState;
       yield* TestClock.adjust("10 seconds");
@@ -921,7 +921,7 @@ describe("holds, snoozes and effects", () => {
         [ruleId],
       );
       const { unreadableSince, ...corrupt } = states.find(({ id }) => id === ruleId)!;
-      assert.strictEqual(unreadableSince, at(5));
+      assert.strictEqual(unreadableSince, at(15));
       assert.deepStrictEqual(corrupt, {
         id: ruleId,
         effect: "now",
@@ -939,10 +939,10 @@ describe("holds, snoozes and effects", () => {
         "- Fix the sidebar: is waiting for an answer to its question [thread-asks-question; rucode-events at 10:30Z]",
       );
       const afterFire = yield* firesOf(rules, ruleId);
-      assert.strictEqual(afterFire.unreadableSince, at(5));
+      assert.strictEqual(afterFire.unreadableSince, at(15));
       assert.deepStrictEqual(
         afterFire.firesToday.map(({ at }) => at),
-        [at(15)],
+        [at(25)],
       );
       assert.deepStrictEqual(
         yield* sql`
@@ -955,7 +955,7 @@ describe("holds, snoozes and effects", () => {
       yield* rules.setEffect(person, ruleId, "batch");
       const afterEdit = yield* firesOf(rules, ruleId);
       assert.strictEqual(afterEdit.effect, "now");
-      assert.strictEqual(afterEdit.unreadableSince, at(5));
+      assert.strictEqual(afterEdit.unreadableSince, at(15));
 
       yield* corruptState;
       yield* rules.snooze(person, ruleId, at(3600));
@@ -1085,7 +1085,7 @@ describe("thread changes", () => {
           threadId: worker,
           status: "active",
           createdAt: at(0),
-          updatedAt: at(5),
+          updatedAt: at(15),
           body: changed,
         },
       );
@@ -1482,7 +1482,6 @@ describe("thread changes", () => {
             yield* announce({ ...greenA, number: 13 });
             yield* announce({ ...greenA, repository: "github.com/elsewhere/repo" });
             yield* announce(greenA, stranger);
-            yield* flush();
             yield* report(pullRequest(12));
             yield* flush();
             yield* report({ ...greenA, state: "closed" });
@@ -1493,10 +1492,11 @@ describe("thread changes", () => {
             yield* flush();
             assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [
               ["github.com/elsewhere/repo", 3],
+              ["github.com/elsewhere/repo", 3],
             ]);
 
             yield* report(greenA);
-            yield* flush([line(12, "0123456789ab", "10:30")]);
+            yield* flush([line(12, "0123456789ab", "10:31")]);
             yield* report(greenA);
             yield* flush();
             // The event asks once, then the round does until the paper says it would merge.
@@ -1521,18 +1521,23 @@ describe("thread changes", () => {
             yield* Ref.set(rig.mergeAllowed, false);
             yield* report(greenB);
             yield* flush();
-            assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [[repository, 12]]);
+            assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [
+              [repository, 12],
+              [repository, 12],
+            ]);
             yield* Ref.set(rig.mergeAllowed, true);
             yield* ticks(1);
-            yield* flush([line(12, "abcdef012345", "10:31")]);
+            yield* flush([line(12, "abcdef012345", "10:33")]);
 
             const first = pullRequest(13, { headSha: commitA });
             const second = pullRequest(14, { headSha: commitB });
             yield* setPullRequests([pullRequest(16, { headSha: commitA }), first, second]);
             yield* ticks(1);
-            yield* flush([line(13, "0123456789ab", "10:32"), line(14, "abcdef012345", "10:32")]);
+            yield* flush([line(13, "0123456789ab", "10:33"), line(14, "abcdef012345", "10:33")]);
             assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [
               [repository, 12],
+              [repository, 16],
+              [repository, 13],
               [repository, 16],
               [repository, 13],
             ]);
@@ -1554,7 +1559,7 @@ describe("thread changes", () => {
             yield* flush();
             yield* setPullRequests([paused]);
             yield* ticks(1);
-            yield* flush([line(15, "abcdef012345", "10:33")]);
+            yield* flush([line(15, "abcdef012345", "10:35")]);
             yield* Queue.clear(rig.mergeChecks);
 
             yield* restarted.snooze(person, "pull-request-green-in-grant", at(600));
@@ -1564,6 +1569,7 @@ describe("thread changes", () => {
             yield* flush();
             assert.deepStrictEqual(yield* Queue.clear(rig.mergeChecks), [
               [repository, 12],
+              ["github.com/MayBeRuk/RuCode", 13],
               ["github.com/MayBeRuk/RuCode", 13],
             ]);
           }),
@@ -1584,7 +1590,7 @@ describe("thread changes", () => {
 
             yield* report(pullRequest(12, { headSha: commitA, repository: longMergeRepository }));
             yield* flush([
-              line(12, "0123456789ab", "10:40", `${longMergeRepository.slice(0, 73)}…`),
+              line(12, "0123456789ab", "10:41", `${longMergeRepository.slice(0, 73)}…`),
             ]);
           }),
         );
@@ -2112,7 +2118,7 @@ describe("dispatch runs", () => {
         "- Fix the sidebar: no run or gate for 30 min; last: gate failed (coverage) [idle-nothing-to-wait-on; dispatch-feed at 11:00Z]",
         SENTINEL_LINE("11:00"),
       ]);
-      yield* ticks(179);
+      yield* ticks(178);
       yield* sentinel;
       assert.deepStrictEqual(yield* nextLines, [SENTINEL_LINE("12:29")]);
       yield* ticks(1);
@@ -2443,7 +2449,7 @@ describe("dispatch runs", () => {
     yield* Queue.clear(rig.urgent);
     yield* sentinel;
     yield* Queue.take(rig.urgent);
-    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust("15 seconds");
     return (yield* Queue.clear(rig.sent))
       .flatMap(({ text }) => linesOf(text))
       .filter((line) => line.includes("[idle-nothing-to-wait-on;"));
@@ -3040,7 +3046,7 @@ describe("the machine view", () => {
 
         yield* ticks(10);
         yield* sentinel;
-        assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE("10:45")]);
+        assert.deepStrictEqual(linesOf((yield* nextMessage).text), [SENTINEL_LINE("10:46")]);
       }).pipe(Effect.provide(testLayer)),
   );
 
@@ -3262,7 +3268,7 @@ describe("clock-driven rules", () => {
       yield* ticks(2);
       yield* TestClock.adjust("29 seconds");
       assert.strictEqual(yield* Queue.size(rig.sent), 0);
-      yield* TestClock.adjust("6 seconds");
+      yield* TestClock.adjust("16 seconds");
       assert.strictEqual(yield* Queue.size(rig.sent), 1);
       assert.deepStrictEqual(linesOf((yield* nextMessage).text), [
         "- Fix the sidebar: Gate result: the gate has settled [watch-due; coordinator at 10:31Z]",
@@ -3303,7 +3309,7 @@ describe("clock-driven rules", () => {
         const { sent, watches } = yield* Rig;
         yield* Ref.set(watches, [{ ...gateWatch, dueAt: at(-300) }]);
         yield* begin;
-        yield* TestClock.adjust("5 seconds");
+        yield* TestClock.adjust("15 seconds");
         assert.strictEqual(yield* Queue.size(sent), wakes);
         const saved = Option.getOrThrow(yield* store.getRecord("rule-state", "watch-due"));
         assert.strictEqual(saved.body.effect, "batch");

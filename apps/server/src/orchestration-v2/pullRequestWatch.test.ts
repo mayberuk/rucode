@@ -3,6 +3,7 @@ import { type PullRequestCheck, PullRequestComment } from "@t3tools/contracts/pu
 import { ThreadPullRequestWatch } from "@t3tools/contracts/threadPullRequest";
 import { assert, describe, it } from "@effect/vitest";
 import { offerablePromptSuggestion } from "@t3tools/provider-core/server/promptSuggestion";
+import { relevance } from "./ThreadNewsStore.ts";
 import {
   PULL_REQUEST_WATCH_WAKE_LIMIT,
   evaluatePullRequestWatch as evaluate,
@@ -1377,6 +1378,71 @@ The guide gains a section called Failed checks.
     const withoutChecks = detail({ ...host, headSha: "bbbbbbbbbb", checks: [] });
     assert.deepEqual(anHourLater(running, withoutChecks).flat(), ["no-checks"]);
     assert.deepEqual(anHourLater(watch({ headSha: "aaaaaaaaaa" }), withoutChecks).flat(), []);
+  });
+
+  it.each(["success", "failure"] as const)(
+    "reports no GitLab checks once after a previous %s run",
+    (status) => {
+      const previous = watch({
+        headSha: "aaaaaaaaaa",
+        failedChecks: status === "failure" ? ["test"] : [],
+        passed: status === "success",
+        checksPending: false,
+      });
+      const pushed = detail({
+        capabilities: capabilities(false),
+        checksReadState: "no-run",
+        headSha: "bbbbbbbbbb",
+        checks: [],
+      });
+      const updates = anHourLater(previous, pushed);
+      assert.deepEqual(updates[0], []);
+      assert.deepEqual(updates.flat(), ["no-checks"]);
+    },
+  );
+
+  it("reports an unread GitLab check result once", () => {
+    const pushed = detail({
+      capabilities: capabilities(false),
+      checksReadState: "unread",
+      headSha: "bbbbbbbbbb",
+      checks: [{ ...check("Pipeline", "pending"), placeholder: true }],
+    });
+    const updates = anHourLater(watch({ headSha: "aaaaaaaaaa" }), pushed);
+    assert.deepEqual(updates[0], []);
+    assert.deepEqual(updates.flat(), ["checks-unread"]);
+  });
+
+  it("bounds an unread GitLab result after an earlier completed run", () => {
+    const read = detail({
+      checksReadState: "unread",
+      checks: [{ ...check("Pipeline", "pending"), placeholder: true }],
+    });
+    const previous = watch({ headSha: "aaaaaaaaaa", passed: true, checksPending: false });
+    assert.deepEqual(anHourLater(previous, read).flat(), ["checks-unread"]);
+    const first = evaluate(previous, read, noRemarks, 0);
+    const report = evaluate(first.next, read, noRemarks, 15 * 60_000);
+    const news = pullRequestWatchNews(
+      { ...link, watch: report.next },
+      report,
+      { baseBranch: "main", checks: read.checks },
+      STARTED,
+    );
+    assert.equal(news.length, 1);
+    assert.include(news[0]!.sentence, "Check results could not be read");
+    assert.equal(relevance(news[0]!, [{ ...link, watch: report.next }]), "current");
+    // A linked server on 0.1.209 takes a moved thread's news only with kinds it already has.
+    assert.deepInclude(news[0]!.detail, { kind: "no-checks", check: "unread" });
+    const { checksUnreadSince: _, ...readAgain } = report.next;
+    assert.equal(relevance(news[0]!, [{ ...link, watch: readAgain }]), "stale");
+  });
+
+  it("keeps GitHub's unread placeholder behavior unchanged", () => {
+    const pushed = detail({
+      headSha: "bbbbbbbbbb",
+      checks: [{ ...check("approval", "pending"), placeholder: true }],
+    });
+    assert.deepEqual(anHourLater(watch({ headSha: "aaaaaaaaaa" }), pushed).flat(), []);
   });
 
   it("tells an agent that holds its thread until merge that no checks reported on any host", () => {

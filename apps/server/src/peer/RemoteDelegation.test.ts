@@ -20,6 +20,7 @@ import {
 } from "@t3tools/contracts/baseSchemas";
 import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
 import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2Run,
@@ -1321,13 +1322,26 @@ it.effect("a task delegated to the box wakes the laptop's parent when it ends th
       expect(unnamed.structuredContent).toMatchObject({ taskId: delegated.taskId });
       expect((yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents).toHaveLength(1);
 
-      // Its provider there has not started the turn yet.
-      yield* Ref.set(thread.status, "starting");
-      const starting = yield* a.call("task_status", { taskId: delegated.taskId });
-      expect(starting.structuredContent).toMatchObject({
-        status: "starting",
-        workState: "working",
-      });
+      // Every status its run there can have, read as one that has started or not.
+      const working = ["running", "working"];
+      const readAs = {
+        queued: ["queued", "waiting_to_start"],
+        preparing: ["starting", "waiting_to_start"],
+        starting: ["starting", "waiting_to_start"],
+        running: working,
+        waiting: working,
+        completed: working,
+        interrupted: working,
+        failed: working,
+        cancelled: working,
+        rolled_back: working,
+      };
+      for (const runStatus of OrchestrationV2RunStatus.literals) {
+        yield* Ref.set(thread.status, runStatus);
+        const [status, workState] = readAs[runStatus]!;
+        const read = yield* a.call("task_status", { taskId: delegated.taskId });
+        expect(read.structuredContent, runStatus).toMatchObject({ status, workState });
+      }
       yield* Ref.set(thread.status, "running");
 
       const historyReads: Array<string> = [];
@@ -3042,7 +3056,10 @@ it.effect("a follow-up queued there is pending here until its run starts there",
       const tasks = (yield* a.orchestrator.getThreadProjection(parentThreadId)).subagents;
       expect(tasks.find((task) => task.id === queued)?.status).toBe("pending");
       const status = yield* a.call("task_status", { taskId: queued });
-      expect(status.structuredContent).toMatchObject({ status: "queued", workState: "working" });
+      expect(status.structuredContent).toMatchObject({
+        status: "queued",
+        workState: "waiting_to_start",
+      });
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
 );

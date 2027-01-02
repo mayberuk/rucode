@@ -28,6 +28,24 @@ import { StepReferences } from "./runReferences.ts";
 import * as WorkflowForge from "./WorkflowForge.ts";
 import type { ReferenceInput } from "./WorkflowStore.ts";
 
+it("ends a GitLab workflow wait as unread after fifteen minutes", () => {
+  const detail = {
+    state: "open" as const,
+    checks: [],
+    checksReadState: "unread" as const,
+    mergeability: "mergeable" as const,
+    url: "https://example.com/pr/1",
+  };
+  const standing = WorkflowForge.standingOf(detail);
+  assert.equal(standing.checks, "unread");
+  assert.isFalse(WorkflowForge.isSettled("checks", standing, 600_000));
+  assert.isTrue(WorkflowForge.isSettled("checks", standing, 900_000));
+  const absent = WorkflowForge.standingOf({ ...detail, checksReadState: "no-run" });
+  assert.isFalse(WorkflowForge.isSettled("checks", absent, 0));
+  assert.isTrue(WorkflowForge.isSettled("checks", absent, 120_000));
+  assert.equal(WorkflowForge.standingOf({ ...detail, checksReadState: undefined }).checks, "none");
+});
+
 const projectId = ProjectId.make("project-1");
 const TIMESTAMP = "2026-07-01T00:00:00.000Z";
 

@@ -192,7 +192,7 @@ it.effect("returns to stopping if a held driver starts another turn", () =>
           }),
         ],
       });
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       assert.strictEqual(yield* control.state, "off");
       assert.isNotNull(yield* held(plain));
     }).pipe(Effect.provide(live));
@@ -252,11 +252,11 @@ it.effect("finishes the same steps across a restart and resumes only its own hol
       assert.strictEqual((yield* held(dispatch))?.setBy, "coordinator");
       assert.isNull(yield* held(plain));
       yield* finish(plain);
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       assert.strictEqual((yield* held(plain))?.setBy, "coordinator");
       assert.strictEqual(yield* control.state, "stopping");
       yield* finish(coordinator);
-      yield* TestClock.adjust("5 seconds");
+      yield* TestClock.adjust("15 seconds");
       assert.strictEqual(yield* control.state, "off");
       assert.isNull(yield* held(snoozed));
       assert.isNull(yield* held(late));

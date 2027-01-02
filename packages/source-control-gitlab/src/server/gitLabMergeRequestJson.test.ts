@@ -1,5 +1,6 @@
 import * as Result from "effect/Result";
 import { describe, expect, it } from "vite-plus/test";
+import { checksStateFromRead } from "@t3tools/contracts/pullRequest";
 
 import {
   decodeAwardEmojiJson,
@@ -191,6 +192,48 @@ describe("decodePipelineStageChecksJson", () => {
       },
     });
   }
+
+  it("distinguishes a missing pipeline from an unread pipeline", () => {
+    expect(
+      expectSuccess(decodePipelineStageChecksJson(stagesJson(null), "https://gitlab.example.com")),
+    ).toEqual([]);
+    expect(
+      expectSuccess(decodePipelineStageChecksJson(stagesJson([]), "https://gitlab.example.com")),
+    ).toBeNull();
+    expect(
+      expectSuccess(
+        decodePipelineStageChecksJson(
+          JSON.stringify({
+            data: {
+              project: {
+                mergeRequest: { headPipeline: { status: "FAILED", stages: { nodes: [] } } },
+              },
+            },
+          }),
+          "https://gitlab.example.com",
+        ),
+      ),
+    ).toMatchObject([{ name: "Pipeline", status: "failure" }]);
+    expect(
+      expectSuccess(
+        decodePipelineStageChecksJson(stagesJson([], true), "https://gitlab.example.com"),
+      ),
+    ).toBeNull();
+    expect(
+      expectSuccess(
+        decodePipelineStageChecksJson(
+          JSON.stringify({
+            errors: [{ message: "unavailable" }],
+            data: { project: { mergeRequest: { headPipeline: null } } },
+          }),
+          "https://gitlab.example.com",
+        ),
+      ),
+    ).toBeNull();
+    expect(
+      expectSuccess(decodePipelineStageChecksJson("{}", "https://gitlab.example.com")),
+    ).toBeNull();
+  });
 
   it("shows every job under its stage", () => {
     const checks = expectSuccess(
@@ -824,5 +867,19 @@ describe("decodeMergeRequestWatchFingerprintJson", () => {
       read({ approvedBy: { nodes: usernames.map((username) => ({ username })) } });
 
     expect(approvedBy("reviewer")?.remarks).not.toBe(approvedBy()?.remarks);
+  });
+});
+
+describe("checksStateFromRead", () => {
+  it("does not call a pipeline that ran nothing passing", () => {
+    const check = (status: "success" | "skipped" | "neutral") => ({
+      name: status,
+      status,
+      description: null,
+      url: null,
+    });
+
+    expect(checksStateFromRead("listed", [check("skipped"), check("neutral")])).toBeNull();
+    expect(checksStateFromRead("listed", [check("skipped"), check("success")])).toBe("passing");
   });
 });
