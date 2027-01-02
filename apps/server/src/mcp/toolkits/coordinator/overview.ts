@@ -470,6 +470,20 @@ const readWork = Effect.gen(function* () {
   );
 });
 
+/** For a fresh session's first message: every problem, uncut, and how many pieces are open. */
+export const readProblems = Effect.fn("CoordinatorOverview.problems")(function* (
+  snapshot: CoordinatorSnapshot,
+) {
+  const rules = yield* Effect.serviceOption(WakeRules);
+  const notStarted = Option.isSome(rules) ? yield* rules.value.unstartedParts : [];
+  const reader = yield* Effect.serviceOption(WorkReading.WorkReading);
+  const work = Option.isSome(reader) ? yield* readWork : emptyWork;
+  return {
+    problems: problems(snapshot, notStarted, work),
+    openPieces: pieceLines(work, snapshot.generatedAt).length,
+  };
+});
+
 export const overviewResult = Effect.fn("CoordinatorOverview.read")(function* (
   snapshot: CoordinatorSnapshot,
   input: OverviewParameters,

@@ -17,7 +17,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import { recordUsage } from "./CoordinatorUsage.testkit.ts";
-import { jobCosts, USUAL_COST_FACT_KEY, usualCostAtStart } from "./usualCost.ts";
+import { dispatchSpend, jobCosts, USUAL_COST_FACT_KEY, usualCostAtStart } from "./usualCost.ts";
 
 const AT = "2026-11-01T09:00:00.000Z";
 const LATER = "2026-11-01T10:00:00.000Z";
@@ -92,6 +92,27 @@ const helper = (parent: string, child: string) =>
         status: "completed",
         updated_at: AT,
         payload_json: "{}",
+      })}
+    `,
+  );
+
+/** A dispatch run, with the chat that drove it. */
+const run = (name: string, driver: string, dir: string, from: string, to: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      INSERT INTO coordinator_dispatch_runs ${sql.insert({
+        run: name,
+        wave: 1,
+        pid: 1,
+        role: "wave-run",
+        dir,
+        part: "part",
+        state: "settled",
+        opened_at: from,
+        last_row_at: to,
+        every_s: 60,
+        view_json: JSON.stringify({ threadId: driver }),
       })}
     `,
   );
@@ -208,6 +229,34 @@ it.effect("counts only the chats of a job that shared its checkout", () =>
     yield* record(900, { folder: "~/w/shared" });
 
     expect(yield* jobCosts).toMatchObject([{ limitUsd: 30, spentUsd: 1, ownWorktree: false }]);
+  }).pipe(Effect.provide(testLayer)),
+);
+
+it.effect("adds dispatch runs the job's chats drove, and reports the rest as not assigned", () =>
+  Effect.gen(function* () {
+    // Its checkout is shared, so only the run records say which dispatch spend is its own.
+    yield* job("job", 30, 1, { worktreePath: "/home/u/repo" });
+    yield* thread("someone-else", { state: "open", worktreePath: "/home/u/repo" });
+    const dir = "/home/u/w/part";
+    yield* run("one", "job", dir, "2026-11-01T09:30:00.000Z", "2026-11-01T11:00:00.000Z");
+    // A second run in the same folder and time counts no record twice.
+    yield* run("two", "job", dir, "2026-11-01T09:45:00.000Z", "2026-11-01T10:15:00.000Z");
+    // Another chat's run there from 10:30: what falls in both belongs to neither.
+    yield* run("other", "stranger", dir, "2026-11-01T10:30:00.000Z", "2026-11-01T12:00:00.000Z");
+    yield* record(7, { folder: "~/w/part" });
+    yield* record(2, { folder: childTree(dir) });
+    yield* record(5, { folder: "~/w/part", at: "2026-11-01T10:45:00.000Z" });
+    yield* record(3, { folder: "~/w/part", at: "2026-11-01T13:00:00.000Z" });
+
+    // The job's own $1, $7 in the run folder and $2 in its copy.
+    expect(yield* jobCosts).toMatchObject([{ limitUsd: 30, spentUsd: 10 }]);
+    // $5 shared with the other chat's run and $3 after every run.
+    expect(yield* dispatchSpend(Date.parse(AT))).toEqual({ inJobs: 9, notAssigned: 8 });
+    // A job inside another shares its records, which still count once.
+    yield* job("inner", 30, 1, { worktreePath: "/home/u/w/inner" });
+    yield* helper("job", "inner");
+    yield* record(4, { folder: "~/w/inner" });
+    expect(yield* dispatchSpend(Date.parse(AT))).toEqual({ inJobs: 13, notAssigned: 8 });
   }).pipe(Effect.provide(testLayer)),
 );
 

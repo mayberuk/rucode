@@ -9,7 +9,7 @@ import * as Schema from "effect/Schema";
 import { CoordinatorStore } from "../persistence/CoordinatorStore.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { homeRelativeFolder } from "../usage/ledger/ledgerAttribution.ts";
-import { UsageLedgerStore } from "../usage/ledger/UsageLedgerStore.ts";
+import { type LooseSpan, UsageLedgerStore } from "../usage/ledger/UsageLedgerStore.ts";
 import { childTreeFolders, childTreeSlug } from "../usage/usageInitiativeAttribution.ts";
 import { LaunchRecord } from "./launchRecord.ts";
 
@@ -44,36 +44,116 @@ const decodeLaunch = Schema.decodeUnknownOption(LaunchRecord);
 const parentOf = (folder: string) =>
   folder.slice(0, Math.max(0, folder.lastIndexOf("/"), folder.lastIndexOf("\\")));
 
-/** Which job a record with no thread belongs to: by its worktree or a dispatch copy of it. */
-function jobOfFolder(
-  folder: string,
-  worktrees: ReadonlyMap<string, string>,
-  childTrees: ReadonlyMap<string, string>,
-) {
-  // Parent by parent, never by text prefix: `job-2` is not inside `job`.
-  for (let at = folder; at !== ""; at = parentOf(at)) {
-    const job = worktrees.get(at);
-    if (job !== undefined) return job;
+type Jobs = ReadonlyArray<
+  Effect.Success<ReturnType<CoordinatorStore["Service"]["listJobs"]>>[number] & {
+    /** Only what was spent from here on counts. */
+    readonly since?: number;
   }
-  return childTreeSlug(childTrees, folder);
+>;
+
+type Span = readonly [number, number];
+
+/** What of `mine` no span of `others` touches. */
+function without(mine: ReadonlyArray<Span>, others: ReadonlyArray<Span>): ReadonlyArray<Span> {
+  // Sorted and joined first, so one record is never counted by two spans.
+  const joined: Array<[number, number]> = [];
+  for (const [from, to] of mine.toSorted(([a], [b]) => a - b)) {
+    const last = joined.at(-1);
+    if (last !== undefined && from <= last[1]) last[1] = Math.max(last[1], to);
+    else joined.push([from, to]);
+  }
+  return others.reduce<ReadonlyArray<Span>>(
+    (kept, [start, end]) =>
+      kept.flatMap(([from, to]): ReadonlyArray<Span> => {
+        if (end < from || start > to) return [[from, to]];
+        return [
+          ...(start > from ? [[from, start - 1] as const] : []),
+          ...(end < to ? [[end + 1, to] as const] : []),
+        ];
+      }),
+    joined,
+  );
 }
 
+const ancestorOf = <T>(folder: string, known: ReadonlyMap<string, T>) => {
+  // Parent by parent, never by text prefix: `job-2` is not inside `job`.
+  for (let at = folder; at !== ""; at = parentOf(at)) {
+    const found = known.get(at);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+};
+
 /**
- * What each job cost so far by the usage ledger: its chats, and for a job with a worktree of its
- * own also the records with no chat from that worktree and its copies. `ownUsd` is the part the
- * job's own chat spent.
+ * The records with no chat that belong to each job, keyed by its index: those from its own
+ * worktree and its copies, and those from where its chats' dispatch runs ran while they ran.
  */
-export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (
-  jobs: ReadonlyArray<
-    Effect.Success<ReturnType<CoordinatorStore["Service"]["listJobs"]>>[number] & {
-      /** Only what was spent from here on counts. */
-      readonly since?: number;
-    }
-  >,
-) {
+const looseSpans = Effect.fnUntraced(function* (jobs: Jobs) {
+  const store = yield* CoordinatorStore;
   const ledger = yield* UsageLedgerStore;
   const path = yield* Path.Path;
   const home = yield* HostProcess.HomeDirectory;
+
+  const worktrees = new Map<string, number>();
+  const worktreeTrees = new Map<string, string>();
+  jobs.forEach(({ worktreePath }, job) => {
+    if (worktreePath === null) return;
+    worktrees.set(homeRelativeFolder(worktreePath, home), job);
+    for (const folder of childTreeFolders(path, worktreePath))
+      worktreeTrees.set(folder, String(job));
+  });
+
+  const chats = new Set(jobs.flatMap((job) => job.threadIds));
+  const runs = yield* store.listDrivenRuns;
+  const wantedDirs = new Set(runs.flatMap((run) => (chats.has(run.threadId) ? [run.dir] : [])));
+  const runDirs = new Map<string, string>();
+  const runTrees = new Map<string, string>();
+  for (const dir of wantedDirs) {
+    const folder = homeRelativeFolder(dir, home);
+    runDirs.set(folder, folder);
+    for (const tree of childTreeFolders(path, dir)) runTrees.set(tree, folder);
+  }
+  if (worktrees.size === 0 && runDirs.size === 0) return [];
+
+  const earliest = Math.min(...jobs.map((job) => job.startedAt));
+  return (yield* ledger.looseFolders(earliest)).flatMap((folder): ReadonlyArray<LooseSpan> => {
+    const owner = ancestorOf(folder, worktrees) ?? childTreeSlug(worktreeTrees, folder);
+    if (owner !== undefined) {
+      const job = jobs[Number(owner)]!;
+      return [{ key: String(owner), folder, since: Math.max(job.startedAt, job.since ?? 0) }];
+    }
+    const tree = childTreeSlug(runTrees, folder);
+    const dir = tree ?? ancestorOf(folder, runDirs);
+    if (dir === undefined) return [];
+    const here = runs.filter((run) => homeRelativeFolder(run.dir, home) === dir);
+    return jobs.flatMap((job, index) => {
+      const own = new Set<string>(job.threadIds);
+      const from = Math.max(job.startedAt, job.since ?? 0);
+      const mine: Array<Span> = [];
+      const others: Array<Span> = [];
+      for (const run of here) {
+        const span = [Date.parse(run.openedAt), Date.parse(run.lastRowAt)] as const;
+        if (!own.has(run.threadId)) others.push(span);
+        else if (span[1] >= from) mine.push([Math.max(span[0], from), span[1]]);
+      }
+      return without(mine, others).map(([since, until]) => ({
+        key: String(index),
+        folder,
+        since,
+        until,
+        // A run's own folder also holds other sessions; its copies hold only the run's.
+        dispatchOnly: tree === undefined,
+      }));
+    });
+  });
+});
+
+/**
+ * What each job cost so far by the usage ledger: its chats, and the records with no chat that are
+ * exactly its own. `ownUsd` is the part the job's own chat spent.
+ */
+export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (jobs: Jobs) {
+  const ledger = yield* UsageLedgerStore;
   const totals = jobs.map(() => ({ usd: 0, unpriced: 0, ownUsd: 0 }));
   const add = (job: number, cost: { readonly usd: number; readonly unpriced: number }) => {
     totals[job]!.usd += cost.usd;
@@ -90,28 +170,45 @@ export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (
     if (cost.threadId === jobs[job]!.jobThreadId) totals[job]!.ownUsd += cost.usd;
   }
 
-  const worktrees = new Map<string, string>();
-  const childTrees = new Map<string, string>();
-  jobs.forEach(({ worktreePath }, index) => {
-    if (worktreePath === null) return;
-    worktrees.set(homeRelativeFolder(worktreePath, home), String(index));
-    for (const folder of childTreeFolders(path, worktreePath))
-      childTrees.set(folder, String(index));
-  });
-  if (worktrees.size > 0) {
-    const earliest = Math.min(
-      ...jobs.flatMap((job) => (job.worktreePath === null ? [] : [job.startedAt])),
-    );
-    const wanted = (yield* ledger.looseFolders(earliest)).flatMap((folder) => {
-      const key = jobOfFolder(folder, worktrees, childTrees);
-      if (key === undefined) return [];
-      const job = jobs[Number(key)]!;
-      return [{ key, folder, since: Math.max(job.startedAt, job.since ?? 0) }];
-    });
-    for (const cost of yield* ledger.looseCosts(wanted)) add(Number(cost.key), cost);
+  const spans = yield* looseSpans(jobs);
+  if (spans.length > 0) {
+    for (const cost of yield* ledger.looseCosts(spans)) add(Number(cost.key), cost);
   }
 
   return totals;
+});
+
+/** What dispatch spent from `since` on: inside jobs' totals, and in none of them. */
+export const dispatchSpend = Effect.fn("coordinator.dispatchSpend")(function* (since: number) {
+  const store = yield* CoordinatorStore;
+  const ledger = yield* UsageLedgerStore;
+  const folders = yield* ledger.looseFolders(since);
+  if (folders.length === 0) return { inJobs: 0, notAssigned: 0 };
+  const dispatchUsd = (spans: ReadonlyArray<LooseSpan>) =>
+    ledger
+      .looseCosts(spans)
+      .pipe(Effect.map((costs) => costs.reduce((sum, cost) => sum + cost.dispatchUsd, 0)));
+  const all = yield* dispatchUsd(
+    folders.map((folder) => ({ key: "", folder, since, dispatchOnly: true })),
+  );
+  const jobs = yield* store.listJobs();
+  const spans = yield* looseSpans(jobs.map((job) => ({ ...job, since })));
+  // A job and one inside it can both hold a record, which still counts once.
+  const inJobs = yield* dispatchUsd(
+    [...Map.groupBy(spans, (span) => span.folder)].flatMap(([folder, held]) =>
+      without(
+        held.map((span) => [span.since, span.until ?? Number.MAX_SAFE_INTEGER] as const),
+        [],
+      ).map(([from, until]) => ({
+        key: "",
+        folder,
+        since: from,
+        until,
+        dispatchOnly: held[0]!.dispatchOnly === true,
+      })),
+    ),
+  );
+  return { inJobs, notAssigned: Math.max(0, all - inJobs) };
 });
 
 /** Every job with a limit whose records the ledger still holds, and what it cost. */

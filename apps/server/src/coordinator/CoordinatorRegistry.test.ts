@@ -953,6 +953,7 @@ it.effect("counts a limit from when it was set for the job, and a raise keeps th
     yield* recordUsage(4, { at: "2026-12-13T10:00:30.000Z", threadId: worker });
     assert.deepStrictEqual(yield* spentAfterAMinute, [4, 4]);
     assert.strictEqual((yield* registry.record(worker)).spend.value?.ceilingUsd, null);
+    assert.strictEqual((yield* registry.record(worker)).budget?.highUsd, 25);
     const { since } = (yield* registry.record(worker)).spend.value!;
     yield* registry.reportStatus(worker, {
       update: "Raised",
@@ -962,6 +963,8 @@ it.effect("counts a limit from when it was set for the job, and a raise keeps th
     yield* recordUsage(2, { at: "2026-12-13T10:01:30.000Z", threadId: worker });
     assert.deepStrictEqual(yield* spentAfterAMinute, [6, 6]);
     assert.strictEqual((yield* registry.record(worker)).spend.value?.since, since);
+    // The raise is the job's limit everywhere, not only beside the one it was launched with.
+    assert.strictEqual((yield* registry.record(worker)).budget?.highUsd, 40);
   }).pipe(
     Effect.provide(
       registryLayer.pipe(Layer.provideMerge(Budgets.layer), Layer.provideMerge(infra)),

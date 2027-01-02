@@ -43,6 +43,7 @@ import {
   type TurnStartInput,
 } from "../accounts/switching/AccountTurnPlanner.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as CoordinatorFreshStart from "../mcp/toolkits/coordinator/freshStart.ts";
 import * as Scheduler from "../scheduling/Scheduler.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { lastQueuePosition } from "./QueuedRunOrder.ts";
@@ -599,4 +600,75 @@ it.effect("workspace preparation releases a waiting turn to the queue without st
     assert.deepEqual(yield* outbox.listByCommandId(commandId), []);
     assert.deepEqual(yield* starts(first!), []);
   }).pipe(provide),
+);
+
+it.effect.each([
+  { name: "a forced start after a compaction keeps the session", forced: true, compacted: true },
+  { name: "a forced start with no compaction starts fresh", forced: true, compacted: false },
+  { name: "another fresh start after a compaction starts fresh", forced: false, compacted: true },
+])("$name", ({ forced, compacted }) =>
+  Effect.gen(function* () {
+    const { orchestrator, projection, starts, decide } = yield* setup;
+    const sink = yield* EventSink.EventSinkV2;
+    decide({ _tag: "stay" });
+    yield* orchestrator.dispatch(send);
+    yield* orchestrator.dispatch({
+      ...later,
+      freshContext: true,
+      dispatchMode: { type: "queue_after_active" },
+    });
+    const before = yield* projection;
+    const [active, second] = before.runs;
+    const session = before.thread.activeProviderThreadId!;
+    if (compacted) {
+      const now = yield* DateTime.now;
+      yield* sink.write({
+        events: [
+          turnItemUpdatedEvent(
+            "event:compacted",
+            makeTurnItem(threadId, TurnItemId.make("item:compacted"), now, {
+              type: "compaction",
+              runId: active!.id,
+              providerThreadId: session,
+              driver: ProviderDriverKind.make("codex"),
+            }),
+          ),
+        ],
+      });
+    }
+    yield* orchestrator.dispatch({
+      type: "run.interrupt",
+      threadId,
+      commandId: CommandId.make("interrupt"),
+      runId: active!.id,
+    });
+    yield* orchestrator.dispatch({
+      type: "queue.resume",
+      commandId: CommandId.make("resume"),
+      threadId,
+    });
+    const after = yield* projection;
+    const started = after.runs[1]!;
+    const kept = forced && compacted;
+    assert.strictEqual(started.status, "starting");
+    assert.strictEqual(started.freshContext === true, !kept);
+    assert.strictEqual(started.providerThreadId === session, kept);
+    assert.deepEqual(
+      after.turnItems.flatMap((item) =>
+        item.type === "user_message" && item.messageId === later.messageId
+          ? [[item.text, item.freshContext === true]]
+          : [],
+      ),
+      [["Later", !kept]],
+    );
+    assert.deepEqual(yield* starts(second!), [{ type: "provider-turn.start", runId: second!.id }]);
+  }).pipe(
+    provide,
+    Effect.provideService(CoordinatorFreshStart.CoordinatorFreshStart, {
+      claim: () => Effect.succeed(false),
+      pending: () => Effect.succeed(false),
+      text: () => Effect.succeed(""),
+      sentMidTurn: () => Effect.succeed(forced),
+    }),
+  ),
 );

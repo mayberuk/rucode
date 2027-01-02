@@ -479,6 +479,22 @@ it.effect(
     ),
 );
 
+it.effect("hands a coordinator's new limit to the service, and refuses it any other report", () =>
+  withHarness({}, ({ calls }) =>
+    Effect.gen(function* () {
+      const report = { update: "Raised.", needs: "nothing" } as const;
+      const limit = { ...report, spendCeilingUsd: 187, spendCeilingFor: overseenThread };
+      yield* call("coordinator_report_status", limit, callers.coordinator);
+      yield* Effect.flip(call("coordinator_report_status", report, callers.coordinator)).pipe(
+        Effect.ignore,
+      );
+      expect(calls).toStrictEqual([
+        ["reportStatus", { kind: "thread", threadId: coordinatorThread }, coordinatorThread, limit],
+      ]);
+    }),
+  ),
+);
+
 it.effect("rejects a status report that names a thread other than the caller", () =>
   withHarness({}, ({ calls }) =>
     Effect.gen(function* () {

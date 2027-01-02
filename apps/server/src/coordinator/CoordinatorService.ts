@@ -117,7 +117,9 @@ import { ownQuestions, withWholeText } from "./DomainEventIngest.ts";
 import { EvidenceHelper } from "./EvidenceHelper.ts";
 import { dayTime, writtenForm } from "./questionBlock.ts";
 import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
+import { UsageLedgerStore } from "../usage/ledger/UsageLedgerStore.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
+import { dispatchSpend } from "./usualCost.ts";
 import {
   findFlagsFile,
   flagOverlayKey,
@@ -1493,36 +1495,68 @@ const make = Effect.gen(function* () {
     const { snapshot, openThreadCount, closedThreadCount } = yield* build();
     const unfinished = snapshot.threads.filter((thread) => !isRunFinished(thread));
     const coordinator = yield* registry.coordinatorThreadId;
-    const lines = [
+    const head = [
       yield* delegateLine,
       `Overseen threads: ${openThreadCount}.`,
       ...(closedThreadCount > 0 ? [`Closed threads not listed: ${closedThreadCount}.`] : []),
-      ...unfinished.map((thread) => {
-        // A helper of this chat that stopped is not on track, whatever its record last said.
-        if (thread.helper?.parentThreadId === coordinator && !thread.helper.running) {
-          const asks = thread.group === "needs-you" ? "needs-you, " : "";
-          return `- ${thread.title} (${thread.threadId}): ${asks}your helper, not running`;
-        }
-        const stage = thread.stage.value?.stage;
-        // An open run with a done stage has only merged a part, so neither word may say "done".
-        const group = thread.group === "done" ? "" : `${thread.group}, `;
-        const shown = stage === "done" ? "part merged" : (stage ?? "stage unknown");
-        return `- ${thread.title} (${thread.threadId}): ${group}${shown}`;
-      }),
+    ];
+    const asks = (thread: (typeof unfinished)[number]) =>
+      thread.group === "needs-you" ||
+      thread.waitingOn.value?.kind === "coordinator" ||
+      thread.waitingOn.value?.kind === "dispatch-decision" ||
+      thread.waitingOn.value?.kind === "person";
+    const chats = unfinished.map((thread) => {
+      const label = asks(thread) ? thread.waitingOn.value?.label : undefined;
+      const waits = label === undefined ? "" : `; waits: ${label}`;
+      // A helper of this chat that stopped is not on track, whatever its record last said.
+      if (thread.helper?.parentThreadId === coordinator && !thread.helper.running) {
+        const needsYou = thread.group === "needs-you" ? "needs-you, " : "";
+        return `- ${thread.title} (${thread.threadId}): ${needsYou}your helper, not running${waits}`;
+      }
+      const stage = thread.stage.value?.stage;
+      // An open run with a done stage has only merged a part, so neither word may say "done".
+      const group = thread.group === "done" ? "" : `${thread.group}, `;
+      const shown = stage === "done" ? "part merged" : (stage ?? "stage unknown");
+      return `- ${thread.title} (${thread.threadId}): ${group}${shown}${waits}`;
+    });
+    const orders = snapshot.standingOrders.length;
+    const rest = [
       // A call to review is already decided, so it is counted and not listed.
       `Calls: ${snapshot.calls.counts.waitsForYou} wait for the person, ${snapshot.calls.counts.toReview} to review.`,
       ...snapshot.calls.open
         .filter((call) => call.status === "waits-for-you")
         .map((call) => `- ${call.question} (${call.status})`),
-      ...snapshot.standingOrders.map((order) => `Standing order: ${order.text}`),
+      ...(snapshot.remoteThreads ?? []).flatMap(({ threadId, title, environmentLabel, question }) =>
+        question === null
+          ? []
+          : [`- ${environmentLabel} · ${title} (${threadId}): asks ${question}`],
+      ),
+      // The coordinator's instructions list them, so a second copy only costs.
+      ...(orders > 0
+        ? [
+            `Standing orders: ${orders}, in your instructions; full wording in coordinator_overview part orders.`,
+          ]
+        : []),
     ];
+    // Calls and chats that ask something are never cut; the other chat lines give up the room.
     const encoder = new TextEncoder();
-    let text = "";
-    for (const line of lines) {
-      const next = text === "" ? line : `${text}\n${line}`;
-      if (encoder.encode(next).length > HANDOVER_MAX_BYTES) break;
-      text = next;
-    }
+    const bytes = (lines: ReadonlyArray<string>) => encoder.encode(lines.join("\n")).length;
+    const asking = chats.filter((_, index) => asks(unfinished[index]!));
+    let room = HANDOVER_MAX_BYTES - bytes([...head, ...rest, ...asking]) - 100;
+    const shown = chats.filter((line, index) => {
+      if (asks(unfinished[index]!)) return true;
+      const size = bytes([line]) + 1;
+      if (size > room) return false;
+      room -= size;
+      return true;
+    });
+    const leftOut = chats.length - shown.length;
+    const text = [
+      ...head,
+      ...shown,
+      ...(leftOut > 0 ? [`- ${leftOut} more chats: coordinator_overview part chats.`] : []),
+      ...rest,
+    ].join("\n");
     return { text };
   });
 
@@ -1674,17 +1708,38 @@ const make = Effect.gen(function* () {
     if (caller.kind === "thread" && caller.threadId !== threadId) {
       return yield* refuse("A thread reports only its own status.");
     }
+    const { spendCeilingFor: limitOf, spendCeilingUsd, ...rest } = report;
+    const valid = Number.isFinite(spendCeilingUsd) && spendCeilingUsd! > 0;
+    // A client that fills every field with zero still gets its report through.
+    const own = valid ? { ...rest, spendCeilingUsd: spendCeilingUsd! } : rest;
+    // A coordinator has no status to report here, only limits to set.
+    if (
+      spendCeilingUsd !== undefined &&
+      caller.kind === "thread" &&
+      caller.threadId === (yield* registry.coordinatorThreadId)
+    ) {
+      if (!valid) return yield* refuse("A spend limit must be above zero.");
+      const target = limitOf ?? threadId;
+      if (target !== threadId && (yield* overseerOf(target))?.threadId !== threadId) {
+        return yield* refuse("You set limits only on yourself and the threads you oversee.");
+      }
+      yield* mutating(registry.setSpendCeiling(target, spendCeilingUsd!));
+      return { recorded: true, overseer: null, stageIgnored: null, woke: false };
+    }
+    if (limitOf !== undefined && limitOf !== threadId) {
+      return yield* refuse("Only a coordinator sets another thread's limit.");
+    }
     const remote = yield* remoteOversightOf(threadId);
     // An older server refuses a whole call for one argument it does not know.
-    if (remote !== null && report.report !== undefined) {
+    if (remote !== null && own.report !== undefined) {
       return yield* refuse(
         "`report` does not reach a coordinator on another server, so send the question in needsDetail.",
       );
     }
     const result: ReportStatusResult =
       remote !== null
-        ? yield* forwarding.report(threadId, report, remote)
-        : yield* recordStatus(threadId, report);
+        ? yield* forwarding.report(threadId, own, remote)
+        : yield* recordStatus(threadId, own);
     // `turnContextFor` puts orders in this same case: a thread with a local overseer.
     if (caller.kind !== "thread" || (yield* overseerOf(threadId)) === null) return result;
     return { ...result, ...(yield* leftOutOrders(threadId)) };
@@ -2548,6 +2603,8 @@ export const inputsLayer = Layer.effect(
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const usage = yield* UsageService;
+    const ledger = yield* UsageLedgerStore;
+    const jobStore = yield* CoordinatorStore.CoordinatorStore;
     const runner = yield* ProcessRunner;
     const resources = yield* HostResources;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -2802,14 +2859,27 @@ export const inputsLayer = Layer.effect(
           if (threadIds.length === 0) return unknown;
           const local = DateTime.setZone(DateTime.makeUnsafe(nowMs), DateTime.zoneMakeLocal());
           const startOfDay = DateTime.toEpochMillis(DateTime.startOf(local, "day"));
-          let usd = 0;
           let calls = 0;
-          let unpricedTurns = 0;
-          for (const threadId of threadIds) {
-            const { providerTurns, attempts, runs } = yield* projections.getThreadRecords(
-              threadId,
-              ["providerTurns", "attempts", "runs"],
-            );
+          const priced = new Map<ThreadId, { usd: number; unpriced: number }>();
+          // Helpers have chats of their own, and theirs can have helpers too.
+          const chats = new Set(threadIds);
+          for (const threadId of chats) {
+            for (const child of yield* projections.listAppOwnedChildThreadIds(threadId)) {
+              chats.add(child);
+            }
+            const own = { usd: 0, unpriced: 0 };
+            priced.set(threadId, own);
+            const read = projections.getThreadRecords(threadId, [
+              "providerTurns",
+              "attempts",
+              "runs",
+            ]);
+            // A helper's chat can be gone while its parent's row still names it.
+            const records = threadIds.includes(threadId)
+              ? yield* read
+              : Option.getOrNull(yield* Effect.option(read));
+            if (records === null) continue;
+            const { providerTurns, attempts, runs } = records;
             const runsById = new Map(runs.map((run) => [run.id, run]));
             const runByAttempt = new Map(
               attempts.map((attempt) => [attempt.id, runsById.get(attempt.runId)]),
@@ -2825,21 +2895,70 @@ export const inputsLayer = Layer.effect(
               if (input === null) continue;
               calls++;
               if (input.model === undefined) {
-                unpricedTurns++;
+                own.unpriced++;
                 continue;
               }
-              const priced = yield* usage.priceTokens({ ...input, model: input.model });
-              if (priced.costSource === "unpriced") unpricedTurns++;
-              else usd += priced.costUsd;
+              const cost = yield* usage.priceTokens({ ...input, model: input.model });
+              if (cost.costSource === "unpriced") own.unpriced++;
+              else own.usd += cost.costUsd;
             }
           }
+          // The ledger has helper requests and the real cache rates, but lags; the turns cover
+          // what it has not read yet.
+          const recorded = yield* ledger
+            .threadCosts(
+              [...chats].map((threadId) => ({
+                key: threadId,
+                threadId,
+                since: startOfDay,
+                until: nowMs,
+              })),
+            )
+            .pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("Could not read today's spend from the usage ledger", {
+                  error,
+                }).pipe(Effect.as([])),
+              ),
+            );
+          for (const cost of recorded) {
+            const own = priced.get(cost.key as ThreadId)!;
+            own.usd = Math.max(own.usd, cost.usd);
+            own.unpriced = Math.max(own.unpriced, cost.unpriced);
+          }
+          let usd = 0;
+          let unpricedTurns = 0;
+          for (const own of priced.values()) {
+            usd += own.usd;
+            unpricedTurns += own.unpriced;
+          }
+          const dispatched = yield* dispatchSpend(startOfDay).pipe(
+            Effect.provideService(CoordinatorStore.CoordinatorStore, jobStore),
+            Effect.provideService(UsageLedgerStore, ledger),
+            Effect.provideService(Path.Path, path),
+            Effect.provideService(HostProcess.HomeDirectory, home),
+            Effect.catch((error) =>
+              Effect.logWarning("Could not read today's unassigned dispatch spend", { error }).pipe(
+                Effect.as(undefined),
+              ),
+            ),
+          );
           return {
             value: {
+              ...(dispatched === undefined
+                ? {}
+                : {
+                    jobDispatchUsd: dispatched.inJobs,
+                    notAssignedUsd: dispatched.notAssigned,
+                  }),
               day: DateTime.formatIsoDate(local),
               usd,
               dailyBudgetUsd,
               calls,
               unpricedTurns,
+              chats: [...priced]
+                .flatMap(([threadId, own]) => (own.usd > 0 ? [{ threadId, usd: own.usd }] : []))
+                .toSorted((left, right) => right.usd - left.usd),
             },
             source: "usage-pricing" as const,
             observedAt,

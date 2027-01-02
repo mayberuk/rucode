@@ -1,3 +1,6 @@
+import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
+import * as SqlClient from "effect/sql/SqlClient";
+import { recordUsage } from "./CoordinatorUsage.testkit.ts";
 import {
   CommandId,
   NodeId,
@@ -542,6 +545,7 @@ const doubles = Layer.unwrap(
             ...reached,
             `reportStatus:${threadId}${report.needsDetail === undefined ? "" : `:${report.needsDetail}`}${report.report === undefined ? "" : ":form"}`,
           ]).pipe(Effect.as({ stageIgnored: null })),
+        setSpendCeiling: (threadId, usd) => reach(`ceiling:${threadId}:${usd}`),
       }),
       Layer.mock(DispatchFeedIngest)({
         start: Effect.void,
@@ -750,9 +754,24 @@ describe("the snapshot a person sees", () => {
         [other, unlisted],
       );
 
-      yield* Ref.set(rig.records, open(101));
+      // Long titles fill the page, and the one that asks is last, where the size limit cuts.
+      const asking = record(ThreadId.make("live:asking"), {
+        waitingOn: fact({ kind: "coordinator", label: "Which tag do we publish?", since: at(0) }),
+      });
+      const long = open(99).map((chat) => ({ ...chat, title: "t".repeat(150) }));
+      yield* Ref.set(rig.records, [...long, asking]);
       const { text } = yield* service.handoverContext(person);
-      assert.include(text.split("\n"), "Overseen threads: 101.");
+      assert.include(text.split("\n"), "Overseen threads: 100.");
+      assert.include(text, "(live:asking): on-track, building; waits: Which tag do we publish?");
+      // A stopped helper of the coordinator's keeps its question too.
+      yield* Ref.set(rig.records, [
+        { ...asking, helper: { parentThreadId: coordinator, running: false } },
+      ]);
+      assert.include(
+        (yield* service.handoverContext(person)).text,
+        "your helper, not running; waits: Which tag do we publish?",
+      );
+      assert.match(text, /- \d+ more chats/);
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -792,6 +811,7 @@ describe("the snapshot a person sees", () => {
         );
         const followUp = { ...mergedReport, reportedAt: at(2), question: "Again?" };
         assert.deepStrictEqual(yield* service.peerReport(followUp), { woke: false });
+        assert.include((yield* service.handoverContext(person)).text, "asks Again?");
         assert.deepStrictEqual((yield* service.snapshot(person)).remoteThreads, [followUp]);
       }).pipe(Effect.provide(receivingLayer)),
   );
@@ -1384,10 +1404,11 @@ describe("what RuCode recorded", () => {
       allowed: many(80).map((index) => ({ at: at(0), what: `merge o/r #${index}` })),
       answered: [{ at: at(0), chat: "Driver (thread:worker)", text: "Assume no." }],
     });
-    assert.include(text, "- reminder 0 ");
+    // A promise with a time is never cut; the other sections still get their share.
+    assert.include(text, "- reminder 39 ");
     assert.include(text, "merge o/r #0\n");
     assert.include(text, "Driver (thread:worker): Assume no.");
-    assert.isBelow(new TextEncoder().encode(text).length, 4700);
+    assert.match(text, /merge o\/r #\d+\n- and \d+ more/);
   });
 
   it("keeps secrets out of every part of the record", () => {
@@ -1500,6 +1521,8 @@ describe("model mix", () => {
               Layer.mock(ProviderRegistry)({}),
               Layer.mock(ProcessRunner)({}),
               Layer.mock(AgentScope.AgentScope)({}),
+              Layer.mock(UsageLedgerStore.UsageLedgerStore)({}),
+              Layer.mock(CoordinatorStore.CoordinatorStore)({}),
               Layer.succeed(HostProcess.HomeDirectory, "/"),
               NodeServices.layer,
               SqlitePersistence.layerMemory,
@@ -1572,7 +1595,8 @@ describe("the flags file path", () => {
     );
     return serviceLayer.pipe(
       Layer.provideMerge(readsLayer),
-      Layer.provideMerge(Layer.mergeAll(doubles, realFlags, CoordinatorStore.layer)),
+      Layer.provideMerge(Layer.mergeAll(doubles, realFlags)),
+      Layer.provideMerge(CoordinatorStore.layer),
       Layer.provideMerge(rigLayer),
       Layer.provideMerge(SqlitePersistence.layerMemory),
     );
@@ -1804,6 +1828,52 @@ describe("who may call which tool", () => {
         `reportStatus:${worker}`,
         `setHold:${worker}`,
       ]);
+    }).pipe(Effect.provide(testLayer)),
+  );
+
+  it.effect("lets the coordinator set its own limit and an overseen thread's", () =>
+    Effect.gen(function* () {
+      yield* begin;
+      const service = yield* CoordinatorService;
+      const rig = yield* Rig;
+      const limit = { update: "Raised", needs: "nothing", spendCeilingUsd: 187 } as const;
+
+      yield* service.reportStatus(asCoordinator, coordinator, limit);
+      yield* service.reportStatus(asCoordinator, coordinator, {
+        ...limit,
+        spendCeilingFor: worker,
+      });
+      assert.strictEqual(
+        yield* refusalOf(
+          service.reportStatus(asCoordinator, coordinator, {
+            ...limit,
+            spendCeilingFor: stranger,
+          }),
+        ),
+        "grant_refused",
+      );
+      // A driver raises its own limit and nobody else's.
+      assert.strictEqual(
+        yield* refusalOf(
+          service.reportStatus(helper, worker, { ...limit, spendCeilingFor: coordinator }),
+        ),
+        "grant_refused",
+      );
+      assert.deepStrictEqual(yield* Ref.get(rig.reached), [
+        `ceiling:${coordinator}:187`,
+        `ceiling:${worker}:187`,
+      ]);
+      const zero = { ...limit, spendCeilingUsd: 0 };
+      assert.strictEqual(
+        yield* refusalOf(service.reportStatus(asCoordinator, coordinator, zero)),
+        "grant_refused",
+      );
+      // A driver that fills the field with zero still gets its report through, with no limit set.
+      yield* service.reportStatus(helper, worker, zero);
+      assert.lengthOf(
+        (yield* Ref.get(rig.reached)).filter((call) => call.startsWith("ceiling:")),
+        2,
+      );
     }).pipe(Effect.provide(testLayer)),
   );
 
@@ -2438,6 +2508,8 @@ describe("coordinator profiles", () => {
                 Layer.mock(HostResources)({}),
               ),
             ),
+            Layer.provideMerge(UsageLedgerStore.layer),
+            Layer.provideMerge(ServerConfig.layerTest("/work/main", { prefix: "spend-test-" })),
             Layer.provideMerge(Layer.merge(NodeServices.layer, NodeCrypto.layer)),
             Layer.provideMerge(ServerSettings.layerTest()),
           ),
@@ -2447,6 +2519,10 @@ describe("coordinator profiles", () => {
         const snapshot = yield* service.snapshot(person);
         assert.strictEqual(snapshot.spentTodayUsd, 9);
         assert.strictEqual(snapshot.spend.value?.calls, 2);
+        assert.strictEqual(
+          snapshot.spend.value?.chats?.reduce((sum, chat) => sum + chat.usd, 0),
+          9,
+        );
         assert.strictEqual(snapshot.runState, "on");
         yield* service.setSettings(person, { dailyBudgetUsd: 9 });
         assert.strictEqual((yield* service.profile)?.limitStops, true);
@@ -2457,6 +2533,57 @@ describe("coordinator profiles", () => {
         assert.strictEqual((yield* service.snapshot(person)).runState, "off");
         yield* control.set(true);
         assert.strictEqual((yield* service.snapshot(person)).runState, "on");
+
+        // The ledger holds $7 of the driver, whose turns price $6, and $4 of its helper's helper.
+        const sql = yield* SqlClient.SqlClient;
+        const helper = (parent: ThreadId, child: string) => sql`
+          INSERT INTO orchestration_v2_projection_subagents ${sql.insert({
+            subagent_id: child,
+            thread_id: parent,
+            parent_node_id: parent,
+            provider: "claude",
+            child_thread_id: child,
+            origin: "app_owned",
+            status: "completed",
+            updated_at: at(0),
+            payload_json: "{}",
+          })}
+        `;
+        yield* sink.write({
+          events: ["thread:helper", "thread:helper-helper"].map((id) =>
+            threadCreatedEvent(
+              "create:" + id,
+              makeThread(ThreadId.make(id), DateTime.makeUnsafe(START)),
+            ),
+          ),
+        });
+        yield* helper(worker, "thread:helper");
+        yield* helper(ThreadId.make("thread:helper"), "thread:helper-helper");
+        yield* Effect.forEach(
+          [
+            [worker, 7],
+            ["thread:helper-helper", 4],
+            [stranger, 50],
+          ] as const,
+          ([threadId, usd]) =>
+            recordUsage(usd, { threadId, at: at(0) }).pipe(
+              Effect.provideService(
+                UsageLedgerStore.UsageLedgerStore,
+                Context.get(context, UsageLedgerStore.UsageLedgerStore),
+              ),
+            ),
+        );
+        yield* service.update(person, { dailyBudgetUsd: 20 });
+        const recorded = (yield* service.snapshot(person)).spend.value!;
+        assert.strictEqual(recorded.usd, 14);
+        assert.deepStrictEqual(
+          recorded.chats?.map(({ threadId, usd }) => [threadId, usd]),
+          [
+            [worker, 7],
+            ["thread:helper-helper", 4],
+            [coordinator, 3],
+          ],
+        );
       }).pipe(Effect.provide(profileLayer)),
   );
   it.effect("starts with neither profile nor session without a coordinator thread", () =>

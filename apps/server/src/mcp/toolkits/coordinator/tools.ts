@@ -82,7 +82,7 @@ const ReportStatusTool = visibleTo(
   Tool.make("coordinator_report_status", {
     ...shared,
     description:
-      "Tell your coordinator your stage, a one-line update and what you need. Use this, not a message; it wakes them only when you need something. Questions reach a coordinator on another server too. Done needs a merged part or PR, ready-to-merge a passed gate or checks; else it stays a claim and stageIgnored says why. readyToTry is for Chief only; tell your coordinator what is finished and how to try it. withdrawn takes yours back.",
+      "Tell your coordinator your stage, a one-line update and what you need. Use this, not a message; it wakes them only when you need something. Questions reach a coordinator on another server too. Done needs a merged part or PR, ready-to-merge a passed gate or checks; else it stays a claim and stageIgnored says why. readyToTry is for Chief only; tell your coordinator what is finished and how to try it. withdrawn takes yours back. Coordinators set spendCeilingUsd for spendCeilingFor or self; over +25% needs the person.",
     parameters: ReportStatusParameters,
     success: ReportStatusResult,
   }),

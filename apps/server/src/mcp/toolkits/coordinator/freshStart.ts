@@ -15,6 +15,8 @@ interface FreshStartHolder {
   pending: (threadId: ThreadId) => Effect.Effect<boolean>;
   /** The handover to put before a claimed run's prompt; reading it uses the fresh start up. */
   text: (run: Pick<FreshStartClaim, "threadId" | "runId">) => Effect.Effect<string>;
+  /** Whether size forced this handover out while a turn was still running. */
+  sentMidTurn: (claim: Pick<FreshStartClaim, "threadId" | "messageId">) => Effect.Effect<boolean>;
 }
 
 // A holder instead of a service dependency: the handover is built above the orchestrator.
@@ -25,6 +27,7 @@ export class CoordinatorFreshStart extends Context.Reference<FreshStartHolder>(
       claim: () => Effect.succeed(false),
       pending: () => Effect.succeed(false),
       text: () => Effect.succeed(""),
+      sentMidTurn: () => Effect.succeed(false),
     }),
   },
 ) {}
@@ -55,5 +58,15 @@ export const text = (run: Pick<FreshStartClaim, "threadId" | "runId">) =>
     Effect.flatMap((holder) => holder.text(run)),
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not write the coordinator handover.", { cause }).pipe(Effect.as("")),
+    ),
+  );
+
+export const sentMidTurn = (input: Pick<FreshStartClaim, "threadId" | "messageId">) =>
+  CoordinatorFreshStart.pipe(
+    Effect.flatMap((holder) => holder.sentMidTurn(input)),
+    Effect.catchCause((cause) =>
+      Effect.logWarning("Could not tell whether a fresh start was forced mid-turn.", {
+        cause,
+      }).pipe(Effect.as(false)),
     ),
   );

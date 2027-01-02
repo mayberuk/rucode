@@ -36,6 +36,9 @@ import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { OrchestratorMcpService } from "../../OrchestratorMcpService.ts";
 import { coordinatorService, requireRole } from "./callerRole.ts";
 import * as CoordinatorFreshStart from "./freshStart.ts";
+import { readProblems } from "./overview.ts";
+import { WakeRules } from "../../../coordinator/WakeRules.ts";
+import * as WorkReading from "../../../promises/WorkReading.ts";
 
 const NOTE_MAX_CHARS = 6000;
 const COMPASS_MAX_BYTES = 12 * 1024;
@@ -62,6 +65,8 @@ const SENT_FACT = "handoverSentAt";
  * run's id once that run has read the handover and has not yet reported its session.
  */
 const PENDING_FACT = "freshStartPending";
+/** The message id of the last start that size forced out during a turn. */
+const MID_TURN_FACT = "freshStartSentMidTurn";
 
 export const CoordinatorHandoverInput = Schema.Union([
   Schema.Struct({
@@ -113,6 +118,10 @@ interface Exchange {
 
 export function renderHandoverMessage(parts: {
   readonly note: string;
+  /** What is open now; without it the message says which tools hold it. */
+  readonly page?: string;
+  readonly problems?: ReadonlyArray<string> | null;
+  readonly openPieces?: number;
   readonly compass: {
     readonly path: string;
     readonly text: string;
@@ -125,10 +134,19 @@ export function renderHandoverMessage(parts: {
   /** Set when the message is written before the old session's turn has ended. */
   readonly midTurn?: boolean;
 }): string {
+  const page = parts.page ?? "";
+  const hasPage = page !== "" && parts.problems !== null;
   const sections: Array<string> = [
-    "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\n" +
-      "Call coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.\n" +
-      "The old session's end stops its background work, so check what is listed as left running and restart what you still need.",
+    (parts.midTurn === true
+      ? "RuCode coordinator handover. It was written during your last turn, so you are a fresh session in the same thread, or the same one after it compacted its context.\n"
+      : "RuCode coordinator handover: this is a fresh session in the same thread; your earlier context is gone.\n") +
+      (hasPage
+        ? "What is open now is below; call coordinator_overview or coordinator_handover_context only for what this message counts as left out, or that you need in full.\n"
+        : "Call coordinator_overview and coordinator_handover_context before anything else: they hold the live state, which this message does not.\n") +
+      (parts.midTurn === true
+        ? "A replaced session's background work stops with it, so"
+        : "The old session's end stops its background work, so") +
+      " check what is listed as left running and restart what you still need.",
   ];
   if (parts.midTurn === true) {
     sections.push(
@@ -136,6 +154,15 @@ export function renderHandoverMessage(parts: {
     );
   }
   if (parts.note.trim() !== "") sections.push(`## Your handover note\n${parts.note}`);
+  const problems = parts.problems ?? [];
+  if (problems.length > 0) {
+    sections.push(`## Problems\n${problems.map((problem) => `- ${problem}`).join("\n")}`);
+  }
+  const pieces = parts.openPieces ?? 0;
+  if (page !== "")
+    sections.push(
+      `## Open now\n${page}${pieces === 0 ? "" : `\nOpen initiative pieces: ${pieces}, in coordinator_overview part pieces.`}`,
+    );
   const log = parts.log === null ? UNREADABLE_LOG : (parts.log ?? "");
   if (log !== "") sections.push(log);
   if (parts.compass !== null && parts.compass.text.trim() !== "") {
@@ -203,7 +230,7 @@ const groupExchanges = (items: ReadonlyArray<OrchestratorMcpThreadReadItem>) => 
 
 // The byte-capped note can omit items counted in its headings. Questions may span several lines.
 function listedItems(note: string) {
-  const [threads = "", calls = ""] = note.split("\nStanding order:", 1)[0]!.split("\nCalls:", 2);
+  const [threads = "", calls = ""] = note.split("\nStanding orders:", 1)[0]!.split("\nCalls:", 2);
   return (
     (threads.match(/^- .*\): /gm)?.length ?? 0) +
     (calls.match(/ \((?:waits-for-you|to-review)\)$/gm)?.length ?? 0)
@@ -211,6 +238,8 @@ function listedItems(note: string) {
 }
 
 interface Armed {
+  /** The coordinator wrote this plan itself, so it gets its fresh session whatever happens. */
+  readonly asked: boolean;
   /** Asked for by the agent or forced, so it is sent as a turn of its own. */
   readonly own: boolean;
   readonly token: string;
@@ -275,6 +304,13 @@ export const layer = Layer.effect(
       Effect.map(Option.filter((value: string) => value !== "")),
       Effect.orElseSucceed(() => Option.none<string>()),
     );
+    const rules = yield* Effect.serviceOption(WakeRules);
+    const work = yield* Effect.serviceOption(WorkReading.WorkReading);
+    // Captured here: a claimed run asks for its handover from a fiber without them.
+    const overviewServices = Context.mergeAll(
+      Option.isSome(rules) ? Context.make(WakeRules, rules.value) : Context.empty(),
+      Option.isSome(work) ? Context.make(WorkReading.WorkReading, work.value) : Context.empty(),
+    );
     let armed: Armed | null = null;
     let sequence = 0;
     let owner: ThreadId | null = null;
@@ -288,6 +324,7 @@ export const layer = Layer.effect(
     let boundaryMessageId: MessageId | null = null;
     let lastSentAt: number | null = null;
     let sentAtBefore: number | null = null;
+    let midTurnSent: MessageId | null = null;
     let memoryMark: { readonly threadId: ThreadId; readonly value: boolean | RunId } | null = null;
     const store = yield* Effect.serviceOption(CoordinatorStore.CoordinatorStore);
     const timer = yield* FiberHandle.make<void, never>();
@@ -467,6 +504,37 @@ export const layer = Layer.effect(
       ),
     );
 
+    const saveMidTurn = Effect.fn("CoordinatorHandover.saveMidTurn")(
+      function* (threadId: ThreadId, messageId: MessageId) {
+        midTurnSent = messageId;
+        if (Option.isNone(store)) return;
+        yield* store.value.putFact({
+          threadId,
+          factKey: MID_TURN_FACT,
+          value: messageId,
+          source: "coordinator",
+          observedAt: iso(yield* Clock.currentTimeMillis),
+          budgetSeconds: null,
+        });
+      },
+      Effect.catch((error) =>
+        Effect.logWarning("Could not save which handover was sent during a turn", { error }),
+      ),
+    );
+
+    const sentMidTurn = Effect.fn("CoordinatorHandover.sentMidTurn")(
+      function* (claim: { readonly threadId: ThreadId; readonly messageId: MessageId }) {
+        if (Option.isNone(store)) return midTurnSent === claim.messageId;
+        const facts = yield* store.value.getFacts(claim.threadId);
+        return facts.find((fact) => fact.factKey === MID_TURN_FACT)?.value === claim.messageId;
+      },
+      Effect.catch((error) =>
+        Effect.logWarning("Could not read which handover was sent during a turn", { error }).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+
     const readMark = Effect.fn("CoordinatorHandover.readMark")(
       function* (threadId: ThreadId) {
         if (Option.isNone(store)) {
@@ -550,6 +618,21 @@ export const layer = Layer.effect(
       ),
     );
 
+    /** Problems are null where they could not be read, so the message asks for the overview instead. */
+    const readPageProblems = (
+      service: CoordinatorService.CoordinatorService["Service"],
+      threadId: ThreadId,
+    ) =>
+      service.snapshot({ kind: "thread", threadId }).pipe(
+        Effect.flatMap(readProblems),
+        Effect.provide(overviewServices),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Could not read the problems for a handover", { cause }).pipe(
+            Effect.as({ problems: null, openPieces: 0 }),
+          ),
+        ),
+      );
+
     /** `idleSince` is null when the message goes out in the middle of a turn. */
     const send = Effect.fn("CoordinatorHandover.send")(function* (
       state: Armed,
@@ -566,9 +649,19 @@ export const layer = Layer.effect(
             ),
           ),
         );
+      // Read now: what was open when the note was armed may be answered since.
+      const page = yield* state.service
+        .handoverContext({ kind: "thread", threadId: state.threadId })
+        .pipe(
+          Effect.map(({ text }) => text),
+          // An automatic note is an older page; a written one is sent beside this either way.
+          Effect.orElseSucceed(() => (state.asked ? "" : state.note)),
+        );
       const message = renderHandoverMessage({
         log,
-        note: state.note,
+        note: state.asked ? state.note : "",
+        page,
+        ...(yield* readPageProblems(state.service, state.threadId)),
         compass: state.compass,
         exchanges,
         now: state.compass?.readAt ?? dateOf(yield* Clock.currentTimeMillis),
@@ -617,6 +710,9 @@ export const layer = Layer.effect(
       // The timer's own fiber can be running this, so clearing the timer here would interrupt the send.
       forget();
       if (result.success === null) return null;
+      if (!state.asked && idleSince === null) {
+        yield* saveMidTurn(state.threadId, result.success.messageId);
+      }
       // This session start serves any waiting one too.
       yield* setMark(state.threadId, false);
       handoverRun = result.success.runId ?? null;
@@ -684,6 +780,7 @@ export const layer = Layer.effect(
           yield* selectOwner(caller.threadId);
           yield* setMark(caller.threadId, false);
           return yield* schedule({
+            asked: true,
             own: true,
             token: `${nowMs}-${++sequence}`,
             threadId: caller.threadId,
@@ -761,7 +858,9 @@ export const layer = Layer.effect(
         );
         carriedOverItems = listedItems(note);
         return renderHandoverMessage({
-          note,
+          note: "",
+          page: note,
+          ...(yield* readPageProblems(service, threadId)),
           compass: null,
           exchanges,
           log,
@@ -777,6 +876,7 @@ export const layer = Layer.effect(
             return (yield* service.isCoordinatorThread(threadId)) && (yield* isPending(threadId));
           });
           freshStart.claim = ({ threadId }) => freshStart.pending(threadId);
+          freshStart.sentMidTurn = sentMidTurn;
           // A defect, so the caller logs it and the turn still starts.
           freshStart.text = ({ threadId, runId }) =>
             handoverText(threadId, runId).pipe(
@@ -809,6 +909,7 @@ export const layer = Layer.effect(
           {
             token: `${now}-${++sequence}`,
             threadId,
+            asked: false,
             own: false,
             scope: yield* scopeFor(threadId, shell.providerInstanceId, now),
             service,

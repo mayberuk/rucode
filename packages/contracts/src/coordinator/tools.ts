@@ -124,6 +124,8 @@ export const ReportStatusParameters = Schema.Struct({
   nextExpected: Schema.optionalKey(Schema.Struct({ label: Text(120), dueAt: IsoDateTime })),
   nextReportBy: Schema.optionalKey(IsoDateTime),
   spendCeilingUsd: Schema.optionalKey(Schema.Number),
+  /** Whose limit `spendCeilingUsd` sets, for a coordinator. */
+  spendCeilingFor: Schema.optionalKey(ThreadId),
   readyToTry: Schema.optionalKey(Schema.Union([ReadyToTryReport, ReadyToTryWithdrawal])),
 });
 export type ReportStatusParameters = typeof ReportStatusParameters.Type;
@@ -216,7 +218,8 @@ export type OverviewDetail = typeof OverviewDetail.Type;
 export const OverviewResult = Schema.Union([OverviewSummary, OverviewDetail]);
 export type OverviewResult = typeof OverviewResult.Type;
 
-const HANDOVER_CONTEXT_MAX_BYTES = 8000;
+// The page aims at 8,000; calls and questions are never cut, so the refusal sits well above.
+const HANDOVER_CONTEXT_MAX_BYTES = 32_000;
 
 export const HandoverContextParameters = NoResult;
 export const HandoverContextResult = Schema.Struct({
