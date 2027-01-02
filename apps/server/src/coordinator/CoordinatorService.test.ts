@@ -1831,14 +1831,18 @@ describe("who may call which tool", () => {
     }).pipe(Effect.provide(testLayer)),
   );
 
-  it.effect("lets the coordinator set its own limit and an overseen thread's", () =>
+  it.effect("lets the coordinator limit an overseen thread, and refuses a limit on itself", () =>
     Effect.gen(function* () {
       yield* begin;
       const service = yield* CoordinatorService;
       const rig = yield* Rig;
       const limit = { update: "Raised", needs: "nothing", spendCeilingUsd: 187 } as const;
 
-      yield* service.reportStatus(asCoordinator, coordinator, limit);
+      // Nothing reads a limit saved on the coordinator itself.
+      assert.strictEqual(
+        yield* refusalOf(service.reportStatus(asCoordinator, coordinator, limit)),
+        "grant_refused",
+      );
       yield* service.reportStatus(asCoordinator, coordinator, {
         ...limit,
         spendCeilingFor: worker,
@@ -1859,10 +1863,7 @@ describe("who may call which tool", () => {
         ),
         "grant_refused",
       );
-      assert.deepStrictEqual(yield* Ref.get(rig.reached), [
-        `ceiling:${coordinator}:187`,
-        `ceiling:${worker}:187`,
-      ]);
+      assert.deepStrictEqual(yield* Ref.get(rig.reached), [`ceiling:${worker}:187`]);
       const zero = { ...limit, spendCeilingUsd: 0 };
       assert.strictEqual(
         yield* refusalOf(service.reportStatus(asCoordinator, coordinator, zero)),
@@ -1872,7 +1873,7 @@ describe("who may call which tool", () => {
       yield* service.reportStatus(helper, worker, zero);
       assert.lengthOf(
         (yield* Ref.get(rig.reached)).filter((call) => call.startsWith("ceiling:")),
-        2,
+        1,
       );
     }).pipe(Effect.provide(testLayer)),
   );
