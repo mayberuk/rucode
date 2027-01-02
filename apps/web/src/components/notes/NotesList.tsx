@@ -29,6 +29,7 @@ import { readHoldingNote } from "~/state/notes";
 import { NoteAddLine } from "./NoteAddLine";
 import { NoteListFilters } from "./NoteListFilters";
 import { NOTE_LISTS, type NoteListName } from "./noteGrouping.logic";
+import { repositoryLabels } from "./noteRepositoryLabels.logic";
 import { NOTE_ROW_CLASS, NoteRowItem, type RowArrival } from "./NoteRowItem";
 import { useNoteListLabels, type NoteGroup, type useNoteSections } from "./useNoteSections";
 import { noteId, useAddNote, type ListedNote, type NoteRef, type NotesView } from "./useNotes";
@@ -166,9 +167,13 @@ export function NotesList(props: {
 
   const searched = messageSearchTokens(props.query);
   const finders = (searched.exact ? [props.query] : searched.words).map(messageMatcher);
+  // A note filed without an owner does not make the one repository of that name ambiguous.
+  const rowLabels = repositoryLabels(
+    [...labelsOfRepositories.keys()].filter((name) => name.includes("/")),
+  );
   // A searched word can match only the owner, which the short name leaves out.
   const repositoryShown = (repository: string) => {
-    const label = labelsOfRepositories.get(repository) ?? repository;
+    const label = rowLabels.get(repository) ?? repository;
     return finders.some((find) => find(repository) !== null && find(label) === null)
       ? repository
       : label;

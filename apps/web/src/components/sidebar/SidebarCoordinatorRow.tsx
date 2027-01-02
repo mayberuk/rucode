@@ -1,7 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { hasUnseenCompletion } from "@t3tools/client-runtime/state/thread-status";
-import { coordinatorNodeId } from "@t3tools/client-runtime/state/live-map/coordinator";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { withoutCallCards } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { CoordinatorThreadRecord } from "@t3tools/contracts/coordinator";
@@ -18,7 +15,6 @@ import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatDayAwareTimestamp } from "~/timestampFormat";
-import { useUiStateStore } from "~/uiStateStore";
 
 import type { CoordinatorHome, RunMark } from "../coordinator/coordinatorView.logic";
 import {
@@ -26,12 +22,7 @@ import {
   useCoordinatorHomes,
   useCoordinatorNow,
 } from "../coordinator/useCoordinator";
-import {
-  resolveSidebarRowStatus,
-  resolveSidebarThreadStatus,
-  resolveThreadLastVisitedAt,
-} from "../Sidebar.logic";
-import { mapWaitsAtom, neverWaitsAtom } from "../liveMap/liveMapAtoms";
+import { resolveSidebarThreadStatus } from "../Sidebar.logic";
 import { Button } from "../ui/button";
 import { PreviewCard, PreviewCardPopup, PreviewCardTrigger } from "../ui/preview-card";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
@@ -46,12 +37,8 @@ import {
   type CoordinatorRowState,
   type RunMarkSummary,
 } from "./coordinatorSidebar.logic";
+import { CoordinatorStatus, useCoordinatorStatus } from "./coordinatorStatus";
 import { SidebarCoordinatorCard } from "./SidebarCoordinatorCard";
-import {
-  resolveThreadStatusPresentation,
-  TopStatusIcon,
-  useThreadRunStatus,
-} from "./threadRunStatus";
 
 const RUN_MARK_CLASS: Record<RunMark, string> = {
   "needs-you": "bg-warning-foreground",
@@ -160,27 +147,7 @@ function PinnedRow({
     feed.kind === "live" &&
     shell !== null &&
     resolveSidebarThreadStatus(withoutCallCards(shell) ?? shell) === "working";
-  const localLastVisitedAt = useUiStateStore(
-    (state) =>
-      state.threadLastVisitedAtById[scopedThreadKey(scopeThreadRef(environmentId, threadId))],
-  );
-  const visited =
-    shell === null
-      ? null
-      : {
-          ...shell,
-          lastVisitedAt: resolveThreadLastVisitedAt(shell.lastVisitedAt, localLastVisitedAt),
-        };
-  const runStatus = useThreadRunStatus({
-    status: visited === null ? "ready" : resolveSidebarRowStatus(visited),
-    isWoke: false,
-    isUnread: visited !== null && hasUnseenCompletion(visited),
-    goalActive: false,
-  });
-  const ended = runStatus === null || runStatus.icon === "done";
-  const chatsUnfinished = useAtomValue(
-    feed.kind === "live" && ended ? mapWaitsAtom(coordinatorNodeId(environmentId)) : neverWaitsAtom,
-  );
+  const status = useCoordinatorStatus({ environmentId, threadId, feed, now });
 
   const lostAt = feed.kind === "lost" ? (feed.lostSince ?? feed.receivedAt).toISOString() : null;
   let state: CoordinatorRowState;
@@ -195,22 +162,8 @@ function PinnedRow({
     state = { kind: "runs", summary: runMarkSummary(feed, now) };
   }
 
-  let flag = feed.kind === "live" ? runStatus : null;
-  if (flag?.icon === "working") {
-    // The turning glyph already says so.
-    flag = null;
-  } else if (flag?.icon === "waiting" || chatsUnfinished) {
-    // A thread that needs the person outranks Waiting, and only the run marks show it.
-    flag =
-      state.kind === "runs" && state.summary.needsYou > 0
-        ? null
-        : resolveThreadStatusPresentation(gt, {
-            status: "waiting",
-            goal: false,
-            woke: false,
-            unread: false,
-          });
-  }
+  // The turning glyph already says Working.
+  const flag = status?.icon === "working" ? null : status;
 
   const openCoordinator = () =>
     void navigate({ to: "/coordinator/$environmentId", params: { environmentId } });
@@ -275,18 +228,7 @@ function PinnedRow({
               <TooltipPopup>{gt`Unknown since ${{ time: state.since }}`}</TooltipPopup>
             </Tooltip>
           )}
-          {flag === null ? null : (
-            <span
-              data-coordinator-status={flag.icon}
-              className={cn(
-                "inline-flex shrink-0 items-center gap-1 text-xs font-medium",
-                flag.className,
-              )}
-            >
-              <TopStatusIcon icon={flag.icon} className="size-3" />
-              {flag.label}
-            </span>
-          )}
+          {flag === null ? null : <CoordinatorStatus status={flag} />}
           {state.kind === "runs" && flag === null ? <RunMarks summary={state.summary} /> : null}
         </PreviewCardTrigger>
         <PreviewCardPopup side="right" align="start" sideOffset={12}>

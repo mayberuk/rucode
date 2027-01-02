@@ -509,6 +509,45 @@ it("shows a running coordinator with no drivers or question on one line", async 
   expect(tile()?.querySelector("button")).toBeNull();
 });
 
+it.each(WIDTHS)(
+  "reads Waiting while a driver works, unless one needs the person, at $width px",
+  async ({ width }) => {
+    const idle = chat("coordinator", "Coordinator", "cc-plugins", 2, { lastVisitedAt: at(20) });
+    const scene = await openScene(
+      { threads: [idle, running(groups), plant, spendChat], records: [groupsRecord, plantRecord] },
+      { width },
+    );
+    await using _scene = scene.disposal;
+    await vi.waitFor(() => expect(words(tile())).toEqual(["Coordinator", "Waiting"]));
+    await expect.element(row("coordinator")).toHaveAccessibleDescription("Waiting");
+    const height = tile()!.offsetHeight;
+    const fold = button("2 drivers");
+    await fold.click();
+    await expect.element(fold).toHaveAttribute("aria-expanded", "true");
+    expect(words(tile())).toEqual(["Coordinator", "Waiting"]);
+
+    scene.publish({
+      threads: [idle, running(groups), asks(plant, ["Install it now?", 3]), spendChat],
+      records: [groupsRecord, record("plant", forPerson("Install it now?", 3))],
+    });
+    await vi.waitFor(() => expect(words(tile())).toEqual(["Coordinator", "2 drivers"]));
+    await fold.click();
+    await expect
+      .element(page.elementLocator(tile()!).getByRole("img", { name: "Waiting on you" }))
+      .toBeVisible();
+
+    scene.publish({
+      threads: [idle, running(groups), plant, spendChat],
+      records: [groupsRecord, plantRecord],
+    });
+    await vi.waitFor(() => expect(words(tile())).toEqual(["Coordinator", "Waiting"]));
+
+    scene.publish({ threads: [idle, groups, plant, spendChat], records: [] });
+    await vi.waitFor(() => expect(words(tile())).toEqual(["Coordinator", "2 drivers"]));
+    expect(tile()!.offsetHeight).toBe(height);
+  },
+);
+
 it("says when a snoozed thread wakes, what it waits on, and what was proven finished today", async () => {
   const merged = finished("allow", "Livecheck allow-list", 60);
   const aside = settled(chat("aside", "Try a new font", "rucode", 70), 70);

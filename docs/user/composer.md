@@ -21,7 +21,7 @@ Open a file chip to preview. **Unlock** uses the password on your device. Save a
 
 ### Labels for links and names
 
-On web and desktop, what you write or paste turns into a short label with its state: GitLab merge requests, commits and pipelines, connected computers, tickets from a tracker you are signed in to, and Slack people and channels. The agent still gets the full link. Press `Backspace` right after a label to turn it back into text. Text in code stays as it is.
+On web and desktop, what you write or paste turns into a short label: GitLab merge requests and pipelines with their state, GitHub pull requests, commits, connected computers, tickets from a tracker you are signed in to, and Slack people and channels. The agent still gets the full link. Press `Backspace` right after a label to turn it back into text. Text in code stays as it is.
 
 ## Comment on an assistant response
 

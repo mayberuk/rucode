@@ -37,6 +37,7 @@ import {
   threadWithHistory,
   type FakeDriver,
 } from "../../../test/fakeEnvironment";
+import { useRightPanelStore } from "../../rightPanelStore";
 import { openApp } from "../../../test/openApp";
 import { act, fakeTimers, render } from "../../../test/render";
 import { ComposerCommandMenu, type ComposerCommandItem } from "./ComposerCommandMenu";
@@ -988,4 +989,71 @@ it("labels what is written in a GitLab chat and sends each label as the link it 
   await expect.element(page.getByRole("link", { name: "Pipeline failed" })).toBeVisible();
   expect(previews).toHaveBeenCalledOnce();
   expect(pipelines).toHaveBeenCalledOnce();
+});
+
+it("labels a pasted GitHub pull request and asks GitHub about it only when it is pointed at", async () => {
+  appAtomRegistry.reset();
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("github-label", 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    capabilities: { pullRequests: true },
+    repositoryIdentity: {
+      canonicalKey: "github.com/acme/shop",
+      locator: {
+        source: "git-remote",
+        remoteName: "origin",
+        remoteUrl: "https://github.com/acme/shop.git",
+      },
+      provider: SourceControlProviderKind.make("github"),
+      owner: "acme",
+      name: "shop",
+      displayName: "acme/shop",
+    },
+  });
+  const url = "https://github.com/acme/docs/pull/12";
+  const previews = vi.fn(() =>
+    Effect.succeed({
+      projectId: PROJECT_ID,
+      repository: "acme/docs",
+      number: 12,
+      title: "Explain the new cart",
+      url,
+      author: null,
+      state: "merged",
+      isDraft: false,
+      createdAt: today,
+    }),
+  );
+  using _previews = answerRpc(WS_METHODS.pullRequestsPreview, previews);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+  await userEvent.click(editor);
+  await act(async () => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", url);
+    editor
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, cancelable: true, bubbles: true }),
+      );
+  });
+  const label = { name: "docs#12", exact: true };
+  await expect.element(editor.getByRole("link", label)).toBeVisible();
+  await userEvent.keyboard("is ready{Enter}");
+  await expect.element(editor).toHaveTextContent("");
+  await vi.waitFor(() =>
+    expect(JSON.stringify(dispatchedCommands())).toContain(`[docs#12](${url}) is ready`),
+  );
+  const sent = page.getByRole("link", label);
+  await expect.element(sent).toBeVisible();
+  expect(previews).not.toHaveBeenCalled();
+
+  await sent.hover();
+  await expect.element(page.getByText("Explain the new cart")).toBeVisible();
+  expect(previews).toHaveBeenCalledOnce();
+
+  await sent.click({ button: "right" });
+  await expect.element(page.getByText("Link to thread", { exact: true })).toBeVisible();
+  expect(useRightPanelStore.getState().byThreadKey).toEqual({});
 });

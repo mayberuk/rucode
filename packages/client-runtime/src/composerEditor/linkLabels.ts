@@ -109,7 +109,7 @@ export function formatComposerLinkLabel(text: string, url: string): string {
     .replace(/[[\]\\\r\n]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return `[${label.slice(0, 120)}](${url.replace(/[()]/g, encodeURIComponent)})`;
+  return `[${label.slice(0, 120)}](${url.replaceAll("(", "%28").replaceAll(")", "%29")})`;
 }
 
 /** `identity` is the chat's own repository, which a change request label leaves unnamed. */
@@ -123,10 +123,15 @@ function linkLabelSource(
   if (changeRequest !== null) {
     const { definition, link } = changeRequest;
     const sigil = changeRequestSigil(definition.kind);
-    if (sigil !== "!") return null;
-    const own =
-      identity?.provider !== undefined &&
-      sourceControlClients.get(identity.provider).isChangeRequestInRepository(identity, link);
+    const project = identity?.provider ? sourceControlClients.get(identity.provider) : null;
+    if (sigil !== "!") {
+      // Any site can have a `/pull/12` page, so the host itself must be known as GitHub.
+      const known =
+        project?.kind === "github" && project.canReadChangeRequestOnHost(identity!, link);
+      if (definition.kind !== "github" || !definition.repositoryUrlFromPage?.(url, known))
+        return null;
+    }
+    const own = project?.isChangeRequestInRepository(identity!, link) ?? false;
     return formatComposerLinkLabel(
       `${own ? "" : lastSegment(link.repository)}${sigil}${link.number}`,
       href,
@@ -141,6 +146,18 @@ function linkLabelSource(
   return slack?.resource === "archives" ? formatComposerLinkLabel(`#${slack.id}`, href) : null;
 }
 
+/** Closing parentheses stay when the address opened them, as in `?path=cart(old)`. */
+function withoutTrailingPunctuation(address: string): string {
+  let url = address;
+  while (
+    TRAILING_PUNCTUATION.test(url) &&
+    !(url.endsWith(")") && url.split("(").length >= url.split(")").length)
+  ) {
+    url = url.slice(0, -1);
+  }
+  return url;
+}
+
 /** Only links become labels in pasted prose; `text` is the paste alone, never the whole draft. */
 export function labelPastedLinks(
   text: string,
@@ -149,7 +166,7 @@ export function labelPastedLinks(
   if (!text.includes("://")) return text;
   const links = Array.from(text.matchAll(BARE_LINK)).flatMap((match) => {
     if (text.slice(0, match.index).endsWith("](")) return [];
-    const url = match[0].replace(TRAILING_PUNCTUATION, "");
+    const url = withoutTrailingPunctuation(match[0]);
     const source = linkLabelSource(url, identity);
     return source === null ? [] : [{ source, start: match.index, end: match.index + url.length }];
   });

@@ -13,7 +13,9 @@ import { formatDayAwareTimestamp } from "~/timestampFormat";
 
 import type { CoordinatorFeed } from "../../coordinator/coordinatorView.logic";
 import { Button } from "../../ui/button";
+import { SharedTooltipTrigger } from "../../ui/shared-tooltip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../../ui/tooltip";
+import { CoordinatorStatus, type useCoordinatorStatus } from "../coordinatorStatus";
 import { AskMark, useAskLabel } from "./AskMark";
 
 export interface CoordinatorTileProps {
@@ -26,6 +28,7 @@ export interface CoordinatorTileProps {
       })
     | null;
   readonly ask: ThreadAsk | null;
+  readonly status?: ReturnType<typeof useCoordinatorStatus>;
   readonly driverCount: number;
   /** The ask that stands for the folded drivers. */
   readonly driverAsk?: ThreadAsk | null;
@@ -54,6 +57,7 @@ export function CoordinatorTile({
   feed,
   connection,
   ask,
+  status = null,
   driverCount,
   driverAsk = null,
   nowMs,
@@ -93,6 +97,9 @@ export function CoordinatorTile({
   const driverMark = question === null && count > 0 && !expanded ? driverAsk : null;
   const driverWords = driverMark === null ? undefined : gt`Waiting on you`;
   const marked = question ?? driverMark;
+  // An ask, also one that an unfolded driver shows itself, outranks Waiting.
+  const waiting = status?.icon === "waiting" && ask === null && driverAsk === null ? status : null;
+  const drivers = gt`${plural({ count }, { one: part`${{ count }} driver`, other: part`${{ count }} drivers` })}`;
   const link = (
     <Link
       to="/coordinator/$environmentId"
@@ -101,7 +108,9 @@ export function CoordinatorTile({
       onClick={onOpen}
       draggable={false}
       aria-labelledby={`${id}-name`}
-      aria-describedby={offlineText !== null || question !== null ? `${id}-detail` : undefined}
+      aria-describedby={
+        offlineText !== null || question !== null || waiting !== null ? `${id}-detail` : undefined
+      }
       className="absolute inset-0 rounded-md outline-none hover:bg-sidebar-row-hover focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-[status=active]:bg-sidebar-row-active"
     />
   );
@@ -128,19 +137,30 @@ export function CoordinatorTile({
           </span>
         ) : driverMark !== null ? (
           <AskMark ask={driverMark} words={driverWords} tooltip={false} />
+        ) : waiting !== null ? (
+          <span id={`${id}-detail`} className="contents">
+            <CoordinatorStatus status={waiting} />
+          </span>
         ) : null}
         {count > 0 ? (
-          <div className="pointer-events-auto shrink-0">
-            <Button
-              variant="ghost-muted"
-              size="micro"
-              aria-expanded={expanded}
-              aria-controls={driverListId}
-              onClick={onToggleDrivers}
+          <div className="pointer-events-auto flex shrink-0">
+            <SharedTooltipTrigger
+              label={drivers}
+              disabled={waiting === null}
+              render={
+                <Button
+                  variant="ghost-muted"
+                  size="micro"
+                  aria-label={drivers}
+                  aria-expanded={expanded}
+                  aria-controls={driverListId}
+                  onClick={onToggleDrivers}
+                />
+              }
             >
-              {gt`${plural({ count }, { one: part`${{ count }} driver`, other: part`${{ count }} drivers` })}`}
+              {waiting === null ? drivers : null}
               <ChevronDownIcon aria-hidden className={cn(!expanded && "-rotate-90")} />
-            </Button>
+            </SharedTooltipTrigger>
           </div>
         ) : null}
       </div>

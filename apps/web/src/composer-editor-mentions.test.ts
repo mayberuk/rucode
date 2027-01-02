@@ -163,6 +163,7 @@ describe("link labels", () => {
   it.each([
     ["https://gitlab.com/acme/shop/-/merge_requests/546", "!546"],
     ["https://gitlab.com/acme/docs/-/merge_requests/546", "docs!546"],
+    ["https://github.com/acme/shop/pull/546", "shop#546"],
     [`https://gitlab.com/acme/shop/-/commit/${sha}`, "a1b2c3d"],
     [`https://github.com/acme/shop/commit/${sha}`, "a1b2c3d"],
     ["https://gitlab.com/acme/shop/-/pipelines/31", "Pipeline 31"],
@@ -178,13 +179,38 @@ describe("link labels", () => {
   });
 
   it.each([
-    "https://github.com/acme/shop/pull/546",
+    "https://github.com/acme/shop/issues/546",
+    "https://github.com/acme/shop/pulls",
+    "https://example.com/acme/shop/pull/546",
     "`https://gitlab.com/acme/shop/-/merge_requests/546`",
     "[the fix](https://gitlab.com/acme/shop/-/merge_requests/546)",
     "curl 'https://gitlab.com/acme/shop/-/merge_requests/546'",
     "https://example.com/docs",
   ])("leaves a pasted %s alone", (text) => {
     expect(labelPastedLinks(text, gitlab)).toBe(text);
+  });
+
+  it("names the repository of a pasted GitHub pull request only when it is another one", () => {
+    const own = "https://github.com/acme/shop/pull/546";
+    const other = "https://github.com/acme/docs/pull/12";
+    expect(labelPastedLinks(`${own} ${other}`, github)).toBe(`[#546](${own}) [docs#12](${other})`);
+  });
+
+  it("labels a pull request on the GitHub Enterprise host of the chat's own repository", () => {
+    const url = "https://code.acme.test/acme/docs/pull/12";
+    expect(labelPastedLinks(url, repository("code.acme.test", "github"))).toBe(`[docs#12](${url})`);
+  });
+
+  it("labels a pasted link with parentheses in its address", () => {
+    const pull = "https://github.com/acme/docs/pull/12";
+    for (const query of ["?path=cart(old)&w=1", "?path=cart(old)", "?path=cart(old!)"]) {
+      const encoded = query.replace("(", "%28").replace(")", "%29");
+      const labelled = `(see [docs#12](${pull}${encoded})).`;
+      expect(labelPastedLinks(`(see ${pull}${query}).`, gitlab)).toBe(labelled);
+      expect(splitPromptIntoComposerSegments(labelled)).toContainEqual(
+        expect.objectContaining({ type: "link-label" }),
+      );
+    }
   });
 
   it("reads a typed merge request number only where the repository is on GitLab", () => {

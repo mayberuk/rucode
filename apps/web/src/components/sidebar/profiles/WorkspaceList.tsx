@@ -28,12 +28,13 @@ import { textDirection } from "~/textDirection";
 import { formatElapsedDurationLabel } from "~/timestampFormat";
 
 import { serverNow } from "../../coordinator/coordinatorView.logic";
-import { useCoordinatorFeed } from "../../coordinator/useCoordinator";
+import { useCoordinatorFeed, useCoordinatorNow } from "../../coordinator/useCoordinator";
 import type { SidebarSection } from "../../Sidebar.logic";
 import { useSidebarMobile } from "../../ui/sidebar";
+import { useCoordinatorStatus } from "../coordinatorStatus";
 import { watcherLabel } from "../rowLabels.logic";
 import { AskMark } from "./AskMark";
-import { CoordinatorTile } from "./CoordinatorTile";
+import { CoordinatorTile, type CoordinatorTileProps } from "./CoordinatorTile";
 import { DockedShelves, type DockedShelvesProps } from "./DockedShelves";
 import { DriverFoldList } from "./DriverRow";
 import { LivePillBadge } from "./LivePillBadge";
@@ -205,7 +206,7 @@ export function WorkspaceList({
   const rows = [
     <li key="workspace-coordinator" className="contents">
       <div className="sticky top-0 z-[2] bg-sidebar surface-grain empty:hidden">
-        <CoordinatorTile
+        <WorkspaceCoordinator
           environmentId={environmentId}
           name={
             feed.kind === "live" || feed.kind === "lost"
@@ -270,6 +271,24 @@ export function WorkspaceList({
       {shelvesInline || dock === null ? null : createPortal(shelves, dock)}
     </>
   );
+}
+
+function WorkspaceCoordinator(props: CoordinatorTileProps) {
+  const { environmentId } = props;
+  return environmentId === null ? null : (
+    <ReportedCoordinator {...props} environmentId={environmentId} />
+  );
+}
+
+/** Apart from the list, so the coordinator's clock and status redraw only its own row. */
+function ReportedCoordinator(
+  props: CoordinatorTileProps & { readonly environmentId: EnvironmentId },
+) {
+  const { environmentId, feed } = props;
+  const now = useCoordinatorNow(environmentId);
+  const threadId = feed.kind === "live" ? feed.snapshot.coordinatorThreadId : null;
+  const status = useCoordinatorStatus({ environmentId, threadId, feed, now });
+  return <CoordinatorTile {...props} status={status} />;
 }
 
 function SnoozeBlocker({ label }: { label: string }) {
