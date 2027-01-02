@@ -27,6 +27,7 @@ import type {
 } from "../composerContextPresentation";
 import { ContextChip, ContextChipLabel } from "../ContextChip";
 import { ContextChipShell } from "../contextChipParts";
+import { LinkLabelShell } from "./LinkLabelChip";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { SavedSecretChip } from "./SavedSecretChip";
 import { SkillChipIcon } from "./SkillInlineText";
@@ -107,6 +108,8 @@ function renderSegments(
             label={fileDisplayName(segment.path)}
           />
         );
+      case "link-label":
+        return <LinkLabelShell key={key} label={segment.label} />;
       case "context-reference": {
         const entry = resolvedContextRecord(props.contextRecords, segment.kind, segment.contextId);
         return entry ? (

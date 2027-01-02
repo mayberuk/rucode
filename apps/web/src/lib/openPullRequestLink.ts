@@ -38,6 +38,7 @@ export function usePullRequestPreviewTarget(
   environmentId: EnvironmentId | null,
   url: string,
   projectId: ProjectId | undefined,
+  lendHostProject = false,
 ) {
   const projects = useProjects();
   const pullRequestsEnabled = useAtomValue(
@@ -50,6 +51,7 @@ export function usePullRequestPreviewTarget(
     pullRequestsEnabled,
     url,
     projectId,
+    lendHostProject,
   });
 }
 

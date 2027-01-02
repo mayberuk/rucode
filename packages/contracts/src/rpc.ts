@@ -265,6 +265,8 @@ import {
   PullRequestCommentInput,
   PullRequestCommentUpdateInput,
   PullRequestDetail,
+  PipelineRef,
+  PipelineStatusResult,
   PullRequestPreview,
   PullRequestChecks,
   PullRequestDiffFileContentsInput,
@@ -946,6 +948,7 @@ export const WS_METHODS = {
   pullRequestsLinkedThreads: "pullRequests.linkedThreads",
   pullRequestsDetail: "pullRequests.detail",
   pullRequestsPreview: "pullRequests.preview",
+  pullRequestsPipelineStatus: "pullRequests.pipelineStatus",
   pullRequestsChecks: "pullRequests.checks",
   pullRequestsActivity: "pullRequests.activity",
   pullRequestsArtifacts: "pullRequests.artifacts",
@@ -1794,6 +1797,12 @@ const WsPullRequestsDetailRpc = Rpc.make(WS_METHODS.pullRequestsDetail, {
 const WsPullRequestsPreviewRpc = Rpc.make(WS_METHODS.pullRequestsPreview, {
   payload: PullRequestRef,
   success: PullRequestPreview,
+  error: PullRequestRpcError,
+});
+
+const WsPullRequestsPipelineStatusRpc = Rpc.make(WS_METHODS.pullRequestsPipelineStatus, {
+  payload: PipelineRef,
+  success: PipelineStatusResult,
   error: PullRequestRpcError,
 });
 
@@ -3926,6 +3935,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsPullRequestsLinkedThreadsRpc,
   WsPullRequestsDetailRpc,
   WsPullRequestsPreviewRpc,
+  WsPullRequestsPipelineStatusRpc,
   WsPullRequestsChecksRpc,
   WsPullRequestsActivityRpc,
   WsPullRequestsArtifactsRpc,

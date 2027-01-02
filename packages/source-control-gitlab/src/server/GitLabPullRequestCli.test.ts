@@ -1479,6 +1479,26 @@ layer("GitLabPullRequestCli.layer", (it) => {
     }),
   );
 
+  it.effect("reads one pipeline's state with a single request", () =>
+    Effect.gen(function* () {
+      mockedExecute.mockReturnValue(
+        Effect.succeed(output(JSON.stringify({ id: 31, status: "failed" }))),
+      );
+      const cli = yield* GitLabPullRequestCli.GitLabPullRequestCli;
+      const status = yield* cli.getPipelineStatus({
+        cwd: "/w",
+        repository: "acme/web",
+        host: "gitlab.com",
+        pipelineId: 31,
+      });
+
+      expect(status).toBe("failure");
+      expect(mockedExecute.mock.calls.map((_, index) => argsOfCall(index)[1])).toEqual([
+        "projects/acme%2Fweb/pipelines/31",
+      ]);
+    }),
+  );
+
   it.effect("does not read the old child pipeline when stages are unavailable", () =>
     Effect.gen(function* () {
       mockedExecute.mockImplementation((request) => {

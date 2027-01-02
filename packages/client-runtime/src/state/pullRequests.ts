@@ -1893,6 +1893,11 @@ export function createPullRequestEnvironmentAtoms<R, E>(
       );
     }
   });
+  const pipelineStatus = createEnvironmentRpcQueryAtomFamily(runtime, {
+    label: "environment-data:pull-requests:pipeline-status",
+    tag: WS_METHODS.pullRequestsPipelineStatus,
+    staleTimeMs: 60_000,
+  });
   const checksLabel = "environment-data:pull-requests:checks";
   const checksPersistence = persistQuery(Schema.NullOr(PullRequestChecks));
   // Panels take the state from the newest of detail and checks, so checks show writes too.
@@ -2017,6 +2022,7 @@ export function createPullRequestEnvironmentAtoms<R, E>(
     detailReadVersion,
     preview,
     previewCard,
+    pipelineStatus,
     checks,
     activity,
     artifacts: createEnvironmentRpcQueryAtomFamily(runtime, {

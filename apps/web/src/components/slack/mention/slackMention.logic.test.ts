@@ -17,7 +17,9 @@ import {
   isAnsweringQuestion,
   latestMentionTargetThread,
   mentionComposerTarget,
+  matchSlackMentionables,
   mentionRouteTargetOnEnvironment,
+  slackMentionables,
   slackMentionLabel,
 } from "./slackMention.logic";
 import { projectionWithRequest } from "./slackMention.fixtures";
@@ -256,4 +258,46 @@ it("drops a draft the store has no record of", () => {
   expect(
     mentionRouteTargetOnEnvironment(draftTarget(DraftId.make("draft-unknown")), sameEnvironment),
   ).toBeNull();
+});
+
+it("offers the people and named channels of the cached Slack lists, without apps or repeats", () => {
+  const row = (over: {
+    readonly channel: string | null;
+    readonly author: { readonly id: string; readonly name: string; readonly isBot: boolean };
+  }) => ({
+    key: "row",
+    ref: { channelId },
+    conversation: { id: channelId, kind: "channel" as const, name: over.channel },
+    author: over.author,
+    ts: threadTs,
+    preview: "Ready to try",
+    unread: false,
+    unreadCount: null,
+    readable: true,
+    permalink: `https://acme.slack.com/archives/${channelId}/p1764400000123456`,
+  });
+  const ada = { id: "U0000000001", name: "Ada Park", isBot: false };
+  const rows = [
+    row({ channel: "checkout", author: ada }),
+    row({ channel: "checkout", author: ada }),
+    row({ channel: null, author: { id: "U0000000002", name: "Parker Bot", isBot: true } }),
+  ] as unknown as Parameters<typeof slackMentionables>[0];
+  const person = {
+    kind: "person",
+    id: "U0000000001",
+    name: "Ada Park",
+    url: "https://acme.slack.com/team/U0000000001",
+  };
+  const channel = {
+    kind: "channel",
+    id: "C0000000001",
+    name: "checkout",
+    url: "https://acme.slack.com/archives/C0000000001",
+  };
+  const mentionables = slackMentionables(rows);
+  expect(mentionables).toEqual(expect.arrayContaining([person, channel]));
+  expect(mentionables).toHaveLength(2);
+  expect(matchSlackMentionables(mentionables, "person", "par")).toEqual([person]);
+  expect(matchSlackMentionables(mentionables, "person", "ark")).toEqual([]);
+  expect(matchSlackMentionables(mentionables, "channel", "#check")).toEqual([channel]);
 });

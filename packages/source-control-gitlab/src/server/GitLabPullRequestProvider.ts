@@ -471,6 +471,9 @@ export const make = Effect.gen(function* () {
       );
     },
 
+    getPipelineStatus: (input) =>
+      cli.getPipelineStatus(input).pipe(Effect.mapError(fail("getPipelineStatus"))),
+
     getChangeRequestPreview: (input) =>
       cli.getMergeRequestPreview(input).pipe(Effect.mapError(fail("getChangeRequestPreview"))),
 

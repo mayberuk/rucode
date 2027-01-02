@@ -6,7 +6,11 @@ import { sortThreads } from "@t3tools/client-runtime/state/thread-sort";
 import { isHeldForInput } from "@t3tools/client-runtime/state/threads";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { COMPOSER_CONTEXT_LABEL_MAX_CHARS } from "@t3tools/contracts/composerContext";
-import type { SlackConversationRef, SlackConversationSummary } from "@t3tools/contracts/slack";
+import type {
+  SlackConversationRef,
+  SlackConversationSummary,
+  SlackRow,
+} from "@t3tools/contracts/slack";
 import {
   useComposerDraftStore,
   type ComposerThreadTarget,
@@ -15,6 +19,7 @@ import {
 import type { ThreadRouteTarget } from "~/threadRoutes";
 import type { SidebarThreadSortOrder } from "@t3tools/contracts/settings";
 import { sanitizeComposerContextLabel } from "@t3tools/shared/composerContextReferences";
+import { foldSearchQuery } from "@t3tools/shared/paletteSearch";
 
 interface SlackMentionCopy {
   readonly thread: string;
@@ -107,4 +112,70 @@ export function isAnsweringQuestion(
     (shell !== null && isHeldForInput(shell.source)) ||
     (projection !== null && derivePendingThreadRequests(projection).userInputs.length > 0)
   );
+}
+
+export interface SlackMentionable {
+  readonly kind: "person" | "channel";
+  readonly id: string;
+  readonly name: string;
+  readonly url: string;
+}
+
+/** A row's link names the workspace, which a person's own link needs. */
+function slackWorkspaceOrigin(permalink: string): string | null {
+  if (!URL.canParse(permalink)) return null;
+  const { hostname, origin } = new URL(permalink);
+  return hostname.endsWith(".slack.com") && hostname !== "app.slack.com" ? origin : null;
+}
+
+export function slackMentionables(rows: ReadonlyArray<SlackRow>): SlackMentionable[] {
+  const found = new Map<string, SlackMentionable>();
+  for (const { author, conversation, permalink } of rows) {
+    const origin = slackWorkspaceOrigin(permalink);
+    if (origin === null) continue;
+    const person = author?.name?.trim();
+    if (author?.id && person && !author.isBot && !found.has(author.id)) {
+      found.set(author.id, {
+        kind: "person",
+        id: author.id,
+        name: person,
+        url: `${origin}/team/${author.id}`,
+      });
+    }
+    const channel = conversation.name?.trim();
+    if (
+      channel &&
+      (conversation.kind === "channel" || conversation.kind === "private-channel") &&
+      !found.has(conversation.id)
+    ) {
+      found.set(conversation.id, {
+        kind: "channel",
+        id: conversation.id,
+        name: channel,
+        url: `${origin}/archives/${conversation.id}`,
+      });
+    }
+  }
+  return [...found.values()];
+}
+
+const MAX_MENTION_MATCHES = 5;
+
+/** Names match at the start of a word, so a file search does not turn up people by chance. */
+export function matchSlackMentionables(
+  mentionables: ReadonlyArray<SlackMentionable>,
+  kind: SlackMentionable["kind"],
+  search: string,
+): SlackMentionable[] {
+  const query = foldSearchQuery(search.replace(/^#/, ""));
+  if (query === "") return [];
+  return mentionables
+    .filter(
+      (mentionable) =>
+        mentionable.kind === kind &&
+        ` ${foldSearchQuery(mentionable.name).replace(/[-_.]/g, " ")}`.includes(
+          ` ${query.replace(/[-_.]/g, " ")}`,
+        ),
+    )
+    .slice(0, MAX_MENTION_MATCHES);
 }

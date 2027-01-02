@@ -36,6 +36,7 @@ import type {
   PullRequestReviewerKind,
   PullRequestLabelCandidateList,
   PullRequestState,
+  PullRequestCheckStatus,
   PullRequestPreview,
   PullRequestUpdateMethod,
   PullRequestViewerPermissions,
@@ -505,6 +506,11 @@ export interface PullRequestProviderApi {
       readonly number: number;
     }>;
   }) => Effect.Effect<ReadonlyArray<ProviderChangeRequestStat>, PullRequestProviderError>;
+
+  /** One CI run by its own id, for a link that names no change request. */
+  readonly getPipelineStatus?: (
+    input: ProviderRepositoryRef & { readonly pipelineId: number },
+  ) => Effect.Effect<PullRequestCheckStatus, PullRequestProviderError>;
 
   readonly getChangeRequestChecks?: (
     input: ProviderRepositoryRef & { readonly number: number },

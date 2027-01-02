@@ -584,11 +584,29 @@ export const PullRequestPreview = Schema.Struct({
   author: Schema.NullOr(PullRequestActor),
   state: PullRequestState,
   isDraft: Schema.Boolean,
+  /** Absent from older servers. */
+  headBranch: Schema.optional(GitRefName),
+  baseBranch: Schema.optional(GitRefName),
   createdAt: IsoDateTime,
   updatedAt: Schema.optional(IsoDateTime),
   observedAt: Schema.optional(Schema.Finite),
 });
 export type PullRequestPreview = typeof PullRequestPreview.Type;
+
+/** A CI run named by its own link rather than through a change request. */
+export const PipelineRef = Schema.Struct({
+  projectId: ProjectId,
+  host: TrimmedNonEmptyString,
+  repository: TrimmedNonEmptyString,
+  pipelineId: PositiveInt,
+});
+export type PipelineRef = typeof PipelineRef.Type;
+
+/** Null where the host has no such runs. */
+export const PipelineStatusResult = Schema.Struct({
+  status: Schema.NullOr(PullRequestCheckStatus),
+});
+export type PipelineStatusResult = typeof PipelineStatusResult.Type;
 
 export const PullRequestMergeQueueEntry = Schema.Struct({
   state: Schema.Literals(["queued", "awaiting-checks", "mergeable", "unmergeable", "locked"]),

@@ -41,6 +41,7 @@ function setup(
     promptRef: { current: prompt },
     composerEditorRef: {
       current: {
+        finishWord: vi.fn(),
         focus: vi.fn(),
         showDictationPreview: vi.fn(),
         focusAt: vi.fn(),
