@@ -9,6 +9,7 @@ import {
 } from "@t3tools/contracts/issue";
 import type { ProjectSearchEntriesInput } from "@t3tools/contracts/project";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type { ServerConfig } from "@t3tools/contracts/server";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -920,3 +921,71 @@ it.each([
     await expect.element(empty).not.toBeInTheDocument();
   },
 );
+
+it("labels what is written in a GitLab chat and sends each label as the link it stands for", async () => {
+  appAtomRegistry.reset();
+  await page.viewport(1400, 900);
+  const thread = threadWithHistory("link-labels", 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    capabilities: { pullRequests: true },
+    repositoryIdentity: {
+      canonicalKey: "gitlab.com/acme/shop",
+      locator: {
+        source: "git-remote",
+        remoteName: "origin",
+        remoteUrl: "https://gitlab.com/acme/shop.git",
+      },
+      provider: SourceControlProviderKind.make("gitlab"),
+      owner: "acme",
+      name: "shop",
+      displayName: "acme/shop",
+    },
+  });
+  const project = "https://gitlab.com/acme/shop/-";
+  const previews = vi.fn(({ number }: { readonly number: number }) =>
+    Effect.succeed({
+      projectId: PROJECT_ID,
+      repository: "acme/shop",
+      number,
+      title: "Keep the cart after sign-in",
+      url: `${project}/merge_requests/${number}`,
+      author: null,
+      state: "merged",
+      isDraft: false,
+      createdAt: today,
+    }),
+  );
+  using _previews = answerRpc(WS_METHODS.pullRequestsPreview, previews);
+  const pipelines = vi.fn(() => Effect.succeed({ status: "failure" }));
+  using _pipelines = answerRpc(WS_METHODS.pullRequestsPipelineStatus, pipelines);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByRole("textbox", { name: `Message ${thread.title}`, exact: true });
+  await userEvent.click(editor);
+
+  await userEvent.keyboard("Why did !546 end with ");
+  await act(async () => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", `${project}/pipelines/31`);
+    editor
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, cancelable: true, bubbles: true }),
+      );
+  });
+  const mergeRequest = { name: "!546, Merged: Keep the cart after sign-in", exact: true };
+  await expect.element(editor.getByRole("link", mergeRequest)).toBeVisible();
+  await expect.element(editor.getByRole("link", { name: "Pipeline failed" })).toBeVisible();
+
+  await userEvent.keyboard("{Enter}");
+  await expect.element(editor).toHaveTextContent("");
+  await vi.waitFor(() =>
+    expect(JSON.stringify(dispatchedCommands())).toContain(
+      `Why did [!546](${project}/merge_requests/546) end with [Pipeline 31](${project}/pipelines/31)`,
+    ),
+  );
+  await expect.element(page.getByRole("link", mergeRequest)).toBeVisible();
+  await expect.element(page.getByRole("link", { name: "Pipeline failed" })).toBeVisible();
+  expect(previews).toHaveBeenCalledOnce();
+  expect(pipelines).toHaveBeenCalledOnce();
+});

@@ -17,6 +17,7 @@ import {
   MessagesSquareIcon,
   PackageIcon,
   SettingsIcon,
+  Slack,
   UserRoundIcon,
   type LucideIcon,
   NotebookPenIcon,
@@ -44,6 +45,7 @@ import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 import type { NoteChipRef } from "../../lib/noteContext";
+import type { SlackMentionable } from "../slack/mention/slackMention.logic";
 import { NoteTitleText } from "../issue/NoteTitleText";
 
 export type ComposerCommandItem =
@@ -109,6 +111,13 @@ export type ComposerCommandItem =
     }
   | {
       id: string;
+      type: "slack";
+      mentionable: SlackMentionable;
+      label: string;
+      description: string;
+    }
+  | {
+      id: string;
       type: "environment";
       environmentId: EnvironmentId;
       machine: EnvironmentMachineKind;
@@ -131,6 +140,35 @@ export type ComposerCommandItem =
 
 // Mounting every row only gets slow well past this; below it, plain rows cost less than a list.
 const MAX_PLAIN_ROWS = 50;
+
+type MenuGroupName = "people" | "channels" | "machines" | "notes" | "files";
+
+function menuGroupName(item: ComposerCommandItem): MenuGroupName | null {
+  switch (item.type) {
+    case "slack":
+      return item.mentionable.kind === "person" ? "people" : "channels";
+    case "environment":
+      return "machines";
+    case "note":
+      return "notes";
+    case "path":
+      return "files";
+    default:
+      return null;
+  }
+}
+
+/** Null for a menu of files alone or of kinds without a name, which needs no headings. */
+function composerMenuGroups(items: ReadonlyArray<ComposerCommandItem>) {
+  const groups: { name: MenuGroupName | null; start: number; end: number }[] = [];
+  items.forEach((item, index) => {
+    const name = menuGroupName(item);
+    const last = groups.at(-1);
+    if (last?.name === name) last.end = index + 1;
+    else groups.push({ name, start: index, end: index + 1 });
+  });
+  return groups.some(({ name }) => name !== null && name !== "files") ? groups : null;
+}
 
 const HIDDEN_BY_MODAL = '[aria-hidden="true"], [inert]';
 
@@ -164,11 +202,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   const previousListIdRef = useRef<string | null>(null);
   const [descriptionDismissed, setDescriptionDismissed] = useState(false);
   const [highlightedItemId, setHighlightedItemId] = useState(props.activeItemId);
-  const firstNoteIndex = props.items.findIndex((item) => item.type === "note");
-  const afterNotesIndex = props.items.findIndex(
-    (item, index) => index > firstNoteIndex && item.type !== "note",
-  );
-  const noteGroupEnd = afterNotesIndex === -1 ? props.items.length : afterNotesIndex;
+  const groups = composerMenuGroups(props.items);
   if (highlightedItemId !== props.activeItemId) {
     setHighlightedItemId(props.activeItemId);
     setDescriptionDismissed(false);
@@ -243,8 +277,15 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
     };
   }, [props.listId]);
 
-  // Note groups render plainly: the virtual list takes one flat run of rows.
-  const virtualized = firstNoteIndex === -1 && props.items.length > MAX_PLAIN_ROWS;
+  const groupLabels = {
+    people: gt`People`,
+    channels: gt`Channels`,
+    machines: gt`Machines`,
+    notes: gt`Notes`,
+    files: gt`Files`,
+  };
+  // Named groups render plainly: the virtual list takes one flat run of rows.
+  const virtualized = groups === null && props.items.length > MAX_PLAIN_ROWS;
   const pinnedIndices = () =>
     [
       // aria-activedescendant names the highlighted row even when it is scrolled away.
@@ -311,7 +352,7 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
             className="min-h-0 scroll-pb-6"
             scrollAreaClassName="max-h-72"
           >
-            {firstNoteIndex === -1 ? (
+            {groups === null ? (
               <CommandGroup
                 ref={
                   virtualized
@@ -338,21 +379,12 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
                 )}
               </CommandGroup>
             ) : (
-              <>
-                {firstNoteIndex > 0 && <CommandGroup>{renderRows(0, firstNoteIndex)}</CommandGroup>}
-                <CommandGroup>
-                  <CommandGroupLabel>{gt`Notes`}</CommandGroupLabel>
-                  {renderRows(firstNoteIndex, noteGroupEnd)}
+              groups.map(({ name, start, end }) => (
+                <CommandGroup key={start}>
+                  {name !== null && <CommandGroupLabel>{groupLabels[name]}</CommandGroupLabel>}
+                  {renderRows(start, end)}
                 </CommandGroup>
-                {noteGroupEnd < props.items.length && (
-                  <CommandGroup>
-                    {props.items[noteGroupEnd]?.type === "path" && (
-                      <CommandGroupLabel>{gt`Files`}</CommandGroupLabel>
-                    )}
-                    {renderRows(noteGroupEnd, props.items.length)}
-                  </CommandGroup>
-                )}
-              </>
+              ))
             )}
           </CommandList>
         ) : (
@@ -466,6 +498,9 @@ const ComposerCommandMenuItem = memo(function ComposerCommandMenuItem(props: {
       ) : null}
       {props.item.type === "note" ? (
         <NotebookPenIcon aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
+      ) : null}
+      {props.item.type === "slack" ? (
+        <Slack aria-hidden="true" className="size-4 shrink-0 text-secondary-label" />
       ) : null}
       {props.item.type === "environment" ? (
         <EnvironmentMachineIcon

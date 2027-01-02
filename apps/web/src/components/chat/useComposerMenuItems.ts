@@ -38,6 +38,7 @@ import {
 } from "@t3tools/client-runtime/providerSkills";
 import { searchProviderSkills } from "../../providerSkillSearch";
 import { useProjects, useVisibleThreadShells, useServerConfigs } from "~/state/entities";
+import { ENVIRONMENT_MACHINE_KIND_LABELS } from "@t3tools/client-runtime/environment-identity";
 import { useEnvironmentIdentities, useEnvironmentMachines } from "~/state/environments";
 import { offersLinkedEnvironmentsAtom } from "~/state/peerLinks";
 import {
@@ -64,6 +65,8 @@ import { noteDayKey } from "../notes/noteGrouping.logic";
 import { useNowMinute } from "~/hooks/useNowMinute";
 import { useIssueList, type IssueListTarget } from "~/state/issues";
 import { noteQueryWords, noteTitleMatches } from "./notePicker/noteSearch";
+import { matchSlackMentionables, type SlackMentionable } from "../slack/mention/slackMention.logic";
+import { useSlackMentionables } from "../slack/mention/useSlackMentionables";
 
 const COMPOSER_PULL_REQUEST_LIST_LIMIT = 99;
 const COMPOSER_PULL_REQUEST_RESULT_LIMIT = 12;
@@ -337,6 +340,17 @@ export function useComposerMenuItems({
     machine: environmentMachines.get(identity.environmentId) ?? ("server" as const),
   }));
 
+  // Empty-query menus stay as they are, so nothing is asked of Slack before a name is typed.
+  const slackMentionables = useSlackMentionables(pathTriggerQuery === "" ? null : environmentId);
+  const matchSlack = (kind: SlackMentionable["kind"]) =>
+    matchSlackMentionables(slackMentionables, kind, pathTriggerQuery).map((mentionable) => ({
+      id: `slack:${mentionable.id}`,
+      type: "slack" as const,
+      mentionable,
+      label: kind === "channel" ? `#${mentionable.name}` : mentionable.name,
+      description: gt`Slack`,
+    }));
+
   const matchChief = (query: string) =>
     // An answer to an agent's question is not a message, so Chief could not get a copy of it.
     questionAttachmentTarget !== null
@@ -379,6 +393,8 @@ export function useComposerMenuItems({
             chief?.thread.threadId !== thread.threadId ||
             chief.thread.environmentId !== thread.environmentId,
         ),
+        ...matchSlack("person"),
+        ...matchSlack("channel"),
         // An answer to an agent's question carries thread links, not machines.
         ...(questionAttachmentTarget === null && offersMachines
           ? matchComposerEnvironmentItems(
@@ -389,7 +405,10 @@ export function useComposerMenuItems({
                 query: pathTriggerQuery,
               },
               messages,
-            )
+            ).map((item) => ({
+              ...item,
+              description: messages(ENVIRONMENT_MACHINE_KIND_LABELS[item.machine]),
+            }))
           : []),
         ...notes,
         ...matchComposerModelItems({

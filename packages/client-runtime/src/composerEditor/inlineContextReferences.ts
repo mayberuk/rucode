@@ -9,6 +9,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { composerFileLinksToPlainText } from "@t3tools/shared/composerInlineTokens";
 import { composerModelMentionsToPlainText } from "../composerModelMentions.ts";
+import { composerLinkLabelsToPlainText } from "./linkLabels.ts";
 import { flanksPunctuation, inlineMarkdownUnitMarks, RULE_LINE } from "./richText.ts";
 
 export interface ComposerContextReference {
@@ -71,7 +72,7 @@ export function draftPromptPreview(
   return firstLine(
     assistantCitationsToPlainText(
       composerModelMentionsToPlainText(
-        firstLine(composerFileLinksToPlainText(prose)),
+        firstLine(composerLinkLabelsToPlainText(composerFileLinksToPlainText(prose))),
         (_source, { model }) => model,
       ).replaceAll(HIDDEN_MODEL_PREFIX, "model:"),
     ),

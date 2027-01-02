@@ -1,4 +1,8 @@
 import { appLinkIcon } from "@t3tools/client-runtime/app-links";
+import {
+  formatComposerLinkLabel,
+  parseComposerLinkLabel,
+} from "@t3tools/client-runtime/composer-editor/link-labels";
 import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import type { ProviderMentionSkill } from "@t3tools/client-runtime/providerSkills";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
@@ -76,6 +80,7 @@ import {
 } from "@t3tools/client-runtime/markdown-images";
 import { mediaUrlReference } from "@t3tools/client-runtime/media-reference";
 import { mediaKindFromPath, mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
+import { LinkLabelChip } from "./chat/LinkLabelChip";
 import { InlineAudioPreview } from "./files/InlineAudioPreview";
 import { AttachedImagesContext, HostImageUrlContext } from "./chat/hostImageUrl";
 import * as Cause from "effect/Cause";
@@ -802,6 +807,7 @@ function useChatMarkdownState(
     mediaSizes,
     workspaceMutationId,
     onImageExpand,
+    extensions,
     renderContextReference,
     headingLevelOffset = 0,
     sourceControlContent = false,
@@ -1411,6 +1417,7 @@ function useChatMarkdownState(
     sourceControlContent,
     sourceControlMediaRepository,
     renderContextReference,
+    labelsLinks: extensions?.userMessage === true,
     headingLevelOffset,
     homeDirectory,
     imageBaseDir,
@@ -1685,6 +1692,7 @@ const CHAT_MARKDOWN_COMPONENTS = {
       updateThreadPullRequestLink,
       fileLinkChip,
       renderContextReference,
+      labelsLinks,
       windowsDrivePaths,
     } = use(ChatMarkdownRendererContext);
     const citations = use(ChatMarkdownCitationsContext);
@@ -1749,6 +1757,22 @@ const CHAT_MARKDOWN_COMPONENTS = {
         })
       ) : (
         <span>{label}</span>
+      );
+    }
+    const linkLabel =
+      labelsLinks && href ? parseComposerLinkLabel(hastPlainTextDeep(node), href) : null;
+    if (linkLabel !== null) {
+      return (
+        <LinkLabelChip
+          label={linkLabel}
+          environmentId={environmentId}
+          projectId={projectId ?? (threadRef ? readThreadShell(threadRef)?.projectId : undefined)}
+          copyMarkdown={formatComposerLinkLabel(linkLabel.text, linkLabel.url)}
+          onOpen={(event, url) => {
+            if (!openChangeRequestLink(event, url, undefined, environmentId ?? undefined))
+              openIssueLink(event, url, environmentId ?? undefined, issueTrackers);
+          }}
+        />
       );
     }
     const workflowRun = href ? parseWorkflowRunHref(href) : null;
@@ -2811,7 +2835,7 @@ function ChatMarkdown({
   const streamingBlocks = canSplitStreamingBlocks ? splitMarkdownStreamBlocks(shownText) : null;
   const { componentState, handleCopy, markdownRef, localMediaPreview, closeLocalMediaPreview } =
     useChatMarkdownState(
-      { text, tree, inline, ...props },
+      { text, tree, inline, extensions, ...props },
       canSplitStreamingBlocks ? streamingBlocks : undefined,
     );
   const searching = use(MarkdownFindContext);

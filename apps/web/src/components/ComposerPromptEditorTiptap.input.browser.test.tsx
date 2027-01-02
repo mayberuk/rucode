@@ -1,5 +1,6 @@
 import type { ComposerFileAttachment } from "../composerDraftStore";
 import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { labelPastedLinks, lastWord } from "@t3tools/client-runtime/composer-editor/link-labels";
 import { fileContextReference } from "../lib/composerContextRecords";
 import {
   reconcileAttachmentContextReferences,
@@ -89,6 +90,8 @@ function Composer({
   placeholder = "",
   placeholderSuffix,
   noteContexts,
+  recognizeLabel,
+  labelPastedText,
 }: {
   value: string;
   richTextEnabled: boolean;
@@ -102,6 +105,8 @@ function Composer({
   editorRef?: ComposerPromptEditorProps["editorRef"];
   placeholder?: string;
   placeholderSuffix?: ComposerPromptEditorProps["placeholderSuffix"];
+  recognizeLabel?: ComposerPromptEditorProps["recognizeLabel"];
+  labelPastedText?: ComposerPromptEditorProps["labelPastedText"];
 }) {
   const [prompt, setPrompt] = useState({ value, cursor: value.length });
   return (
@@ -124,6 +129,8 @@ function Composer({
       onCommandKeyDown={onCommandKeyDown}
       importContextFragment={importContextFragment}
       literalText={literalText}
+      recognizeLabel={recognizeLabel}
+      labelPastedText={labelPastedText}
     />
   );
 }
@@ -1608,4 +1615,121 @@ it.each([
   await userEvent.keyboard("X");
 
   await vi.waitFor(() => expect(serializeEditorDoc(editor.state.doc).value).toBe(expected));
+});
+
+const MERGE_REQUEST = "[!546](https://gitlab.com/acme/shop/-/merge_requests/546)";
+const TICKET = "[SHOP-1234](https://acme.atlassian.net/browse/SHOP-1234)";
+
+async function mountLabelEditor(value = "") {
+  await using stack = new AsyncDisposableStack();
+  const ticket = Promise.withResolvers<string | null>();
+  const editorRef = createRef<ComposerPromptEditorHandle>();
+  const screen = stack.use(
+    await render(
+      <Composer
+        value={value}
+        richTextEnabled
+        skills={[]}
+        editorRef={editorRef}
+        recognizeLabel={({ before }) => {
+          const word = lastWord(before);
+          if (word === "!546") return { length: word.length, source: MERGE_REQUEST };
+          return word === "SHOP-1234" ? { length: word.length, source: ticket.promise } : null;
+        }}
+        labelPastedText={(text) => labelPastedLinks(text, null)}
+      />,
+    ),
+  );
+  const editor = editorIn(screen.container);
+  await act(() => void editor.commands.focus("end"));
+  await vi.waitFor(() => expect(editor.view.hasFocus()).toBe(true));
+  const owned = stack.move();
+  return {
+    editor,
+    editorRef,
+    ticket,
+    text: () => serializeEditorDoc(editor.state.doc).value,
+    chips: () =>
+      Array.from(screen.container.querySelectorAll('[data-slot="context-chip-label"]'), (chip) =>
+        chip.textContent.trim(),
+      ),
+    paste: (text: string) =>
+      act(async () => {
+        const clipboardData = new DataTransfer();
+        clipboardData.setData("text/plain", text);
+        editor.view.dom.dispatchEvent(
+          new ClipboardEvent("paste", { clipboardData, cancelable: true }),
+        );
+      }),
+    [Symbol.asyncDispose]: () => owned.disposeAsync(),
+  };
+}
+
+describe("labels", () => {
+  it("labels a word once it is finished, and Backspace right after keeps it as typed", async () => {
+    await using screen = await mountLabelEditor();
+    await userEvent.keyboard("See !546");
+    expect(screen.chips()).toEqual([]);
+    await userEvent.keyboard(" ");
+    await vi.waitFor(() => expect(screen.chips()).toEqual(["!546"]));
+    expect(screen.text()).toBe(`See ${MERGE_REQUEST} `);
+
+    await userEvent.keyboard("{Backspace}");
+    expect(screen.text()).toBe("See !546 ");
+    await userEvent.keyboard("and !546, ok");
+    expect(screen.text()).toBe("See !546 and !546, ok");
+    expect(screen.chips()).toEqual([]);
+  });
+
+  it("undoes the label before the typing", async () => {
+    await using screen = await mountLabelEditor();
+    await userEvent.keyboard("See !546,");
+    expect(screen.text()).toBe(`See ${MERGE_REQUEST},`);
+    await act(() => void screen.editor.commands.undo());
+    expect(screen.text()).toBe("See !546,");
+    await act(() => void screen.editor.commands.redo());
+    expect(screen.text()).toBe(`See ${MERGE_REQUEST},`);
+  });
+
+  it("finishes the last word when the message is sent", async () => {
+    await using screen = await mountLabelEditor();
+    await userEvent.keyboard("See !546");
+    await act(() => screen.editorRef.current?.finishWord());
+    expect(screen.text()).toBe(`See ${MERGE_REQUEST}`);
+  });
+
+  it.each(["run `!546 now` ok", "```\n!546 \n```"])("leaves %j in code alone", async (code) => {
+    await using screen = await mountLabelEditor(code.replace("!546 ", "!546"));
+    await act(() => {
+      let at = 0;
+      screen.editor.state.doc.descendants((node, pos) => {
+        const index = node.text?.indexOf("!546") ?? -1;
+        if (index >= 0) at = pos + index + "!546".length;
+      });
+      screen.editor.commands.setTextSelection(at);
+    });
+    await userEvent.keyboard(" ");
+    expect(screen.text()).toBe(code);
+    expect(screen.chips()).toEqual([]);
+  });
+
+  it("labels a word whose answer comes after more typing, where it still stands", async () => {
+    await using screen = await mountLabelEditor();
+    await userEvent.keyboard("SHOP-1234 and more");
+    expect(screen.text()).toBe("SHOP-1234 and more");
+    await act(() => screen.ticket.resolve(TICKET));
+    await vi.waitFor(() => expect(screen.text()).toBe(`${TICKET} and more`));
+    await userEvent.keyboard("!");
+    expect(screen.text()).toBe(`${TICKET} and more!`);
+  });
+
+  it("labels a pasted link, which Backspace right after turns back into the link", async () => {
+    const url = "https://gitlab.com/acme/docs/-/merge_requests/12";
+    await using screen = await mountLabelEditor("See ");
+    await screen.paste(url);
+    expect(screen.text()).toBe(`See [docs!12](${url}) `);
+    await vi.waitFor(() => expect(screen.chips()).toEqual(["docs!12"]));
+    await userEvent.keyboard("{Backspace}");
+    expect(screen.text()).toBe(`See ${url} `);
+  });
 });

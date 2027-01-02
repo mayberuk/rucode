@@ -12,6 +12,7 @@ import {
   excludeOverlappingRanges,
   type ComposerInlineToken,
 } from "@t3tools/shared/composerInlineTokens";
+import { collectComposerLinkLabels, type ComposerLinkLabel } from "./linkLabels.ts";
 import { markdownMathRanges } from "./markdownMath.ts";
 
 export type ComposerPromptSegment =
@@ -50,6 +51,11 @@ export type ComposerPromptSegment =
       kind: string;
       contextId: string;
       label: string;
+      source: string;
+    }
+  | {
+      type: "link-label";
+      label: ComposerLinkLabel;
       source: string;
     };
 
@@ -149,12 +155,14 @@ export function collectComposerPromptInlineTokens(
       ? inlineTokens
       : [...inlineTokens, ...models].sort((left, right) => left.start - right.start);
   const citations = collectAssistantCitations(text);
-  if (citations.length === 0 && references.length === 0) return tokens;
+  const linkLabels = collectComposerLinkLabels(text);
+  if (citations.length === 0 && references.length === 0 && linkLabels.length === 0) return tokens;
 
   // An unfinished @ mention can otherwise consume the start of a link label.
   const links = [
     ...citations.map((match) => ({ ...match, type: "citation" as const })),
     ...references.map((match) => ({ ...match, type: "context-reference" as const })),
+    ...linkLabels.map((match) => ({ ...match, type: "link-label" as const })),
   ];
   return [...excludeOverlappingRanges(tokens, links), ...links].sort(
     (left, right) => left.start - right.start,
@@ -191,6 +199,8 @@ function splitPromptTextIntoComposerSegments(
         label: match.label,
         source: match.source,
       });
+    } else if (match.type === "link-label") {
+      segments.push({ type: "link-label", label: match.label, source: match.source });
     } else if (match.type === "mention") {
       segments.push({
         type: "mention",

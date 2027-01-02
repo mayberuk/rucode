@@ -7,7 +7,7 @@ import { ContextChip, ContextChipLabel } from "~/components/ContextChip";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 
 export function SlackContextChip(props: {
-  readonly record: Pick<SlackContextRecord, "label" | "channelId" | "threadTs" | "permalink">;
+  readonly record: Pick<SlackContextRecord, "label" | "permalink">;
   readonly copyMarkdown?: string | undefined;
   readonly onOpen?: (() => void) | undefined;
 }): JSX.Element {
