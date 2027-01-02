@@ -154,7 +154,7 @@ const looseSpans = Effect.fnUntraced(function* (jobs: Jobs) {
  */
 export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (jobs: Jobs) {
   const ledger = yield* UsageLedgerStore;
-  const totals = jobs.map(() => ({ usd: 0, unpriced: 0, ownUsd: 0, dispatchUsd: 0 }));
+  const totals = jobs.map(() => ({ usd: 0, unpriced: 0, ownUsd: 0 }));
   const add = (job: number, cost: { readonly usd: number; readonly unpriced: number }) => {
     totals[job]!.usd += cost.usd;
     totals[job]!.unpriced += cost.unpriced;
@@ -172,35 +172,43 @@ export const ledgerCosts = Effect.fn("coordinator.ledgerCosts")(function* (jobs:
 
   const spans = yield* looseSpans(jobs);
   if (spans.length > 0) {
-    for (const cost of yield* ledger.looseCosts(spans)) {
-      add(Number(cost.key), cost);
-      totals[Number(cost.key)]!.dispatchUsd += cost.dispatchUsd;
-    }
+    for (const cost of yield* ledger.looseCosts(spans)) add(Number(cost.key), cost);
   }
 
   return totals;
 });
 
-/** What dispatch spent from `since` on that no job's total holds. */
-export const unassignedDispatch = Effect.fn("coordinator.unassignedDispatch")(function* (
-  since: number,
-) {
+/** What dispatch spent from `since` on: inside jobs' totals, and in none of them. */
+export const dispatchSpend = Effect.fn("coordinator.dispatchSpend")(function* (since: number) {
   const store = yield* CoordinatorStore;
   const ledger = yield* UsageLedgerStore;
   const folders = yield* ledger.looseFolders(since);
-  if (folders.length === 0) return 0;
-  const [all] = yield* ledger.looseCosts(
+  if (folders.length === 0) return { inJobs: 0, notAssigned: 0 };
+  const dispatchUsd = (spans: ReadonlyArray<LooseSpan>) =>
+    ledger
+      .looseCosts(spans)
+      .pipe(Effect.map((costs) => costs.reduce((sum, cost) => sum + cost.dispatchUsd, 0)));
+  const all = yield* dispatchUsd(
     folders.map((folder) => ({ key: "", folder, since, dispatchOnly: true })),
   );
   const jobs = yield* store.listJobs();
-  // A job inside another is already in the outer one.
-  const inner = new Set(
-    jobs.flatMap((job) => job.threadIds.filter((threadId) => threadId !== job.jobThreadId)),
+  const spans = yield* looseSpans(jobs.map((job) => ({ ...job, since })));
+  // A job and one inside it can both hold a record, which still counts once.
+  const inJobs = yield* dispatchUsd(
+    [...Map.groupBy(spans, (span) => span.folder)].flatMap(([folder, held]) =>
+      without(
+        held.map((span) => [span.since, span.until ?? Number.MAX_SAFE_INTEGER] as const),
+        [],
+      ).map(([from, until]) => ({
+        key: "",
+        folder,
+        since: from,
+        until,
+        dispatchOnly: held[0]!.dispatchOnly === true,
+      })),
+    ),
   );
-  const assigned = yield* ledgerCosts(
-    jobs.filter((job) => !inner.has(job.jobThreadId)).map((job) => ({ ...job, since })),
-  );
-  return Math.max(0, (all?.usd ?? 0) - assigned.reduce((sum, job) => sum + job.dispatchUsd, 0));
+  return { inJobs, notAssigned: Math.max(0, all - inJobs) };
 });
 
 /** Every job with a limit whose records the ledger still holds, and what it cost. */

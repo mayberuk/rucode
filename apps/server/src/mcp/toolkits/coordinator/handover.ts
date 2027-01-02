@@ -121,6 +121,7 @@ export function renderHandoverMessage(parts: {
   /** What is open now; without it the message says which tools hold it. */
   readonly page?: string;
   readonly problems?: ReadonlyArray<string> | null;
+  readonly openPieces?: number;
   readonly compass: {
     readonly path: string;
     readonly text: string;
@@ -157,7 +158,11 @@ export function renderHandoverMessage(parts: {
   if (problems.length > 0) {
     sections.push(`## Problems\n${problems.map((problem) => `- ${problem}`).join("\n")}`);
   }
-  if (page !== "") sections.push(`## Open now\n${page}`);
+  const pieces = parts.openPieces ?? 0;
+  if (page !== "")
+    sections.push(
+      `## Open now\n${page}${pieces === 0 ? "" : `\nOpen initiative pieces: ${pieces}, in coordinator_overview part pieces.`}`,
+    );
   const log = parts.log === null ? UNREADABLE_LOG : (parts.log ?? "");
   if (log !== "") sections.push(log);
   if (parts.compass !== null && parts.compass.text.trim() !== "") {
@@ -613,7 +618,7 @@ export const layer = Layer.effect(
       ),
     );
 
-    /** Null where they could not be read, so the message asks for the overview instead. */
+    /** Problems are null where they could not be read, so the message asks for the overview instead. */
     const readPageProblems = (
       service: CoordinatorService.CoordinatorService["Service"],
       threadId: ThreadId,
@@ -623,7 +628,7 @@ export const layer = Layer.effect(
         Effect.provide(overviewServices),
         Effect.catchCause((cause) =>
           Effect.logWarning("Could not read the problems for a handover", { cause }).pipe(
-            Effect.as(null),
+            Effect.as({ problems: null, openPieces: 0 }),
           ),
         ),
       );
@@ -644,18 +649,19 @@ export const layer = Layer.effect(
             ),
           ),
         );
-      // A note the coordinator wrote comes with what is open; an automatic one already is that.
-      const page = state.asked
-        ? yield* state.service.handoverContext({ kind: "thread", threadId: state.threadId }).pipe(
-            Effect.map(({ text }) => text),
-            Effect.orElseSucceed(() => ""),
-          )
-        : state.note;
+      // Read now: what was open when the note was armed may be answered since.
+      const page = yield* state.service
+        .handoverContext({ kind: "thread", threadId: state.threadId })
+        .pipe(
+          Effect.map(({ text }) => text),
+          // An automatic note is an older page; a written one is sent beside this either way.
+          Effect.orElseSucceed(() => (state.asked ? "" : state.note)),
+        );
       const message = renderHandoverMessage({
         log,
         note: state.asked ? state.note : "",
         page,
-        problems: yield* readPageProblems(state.service, state.threadId),
+        ...(yield* readPageProblems(state.service, state.threadId)),
         compass: state.compass,
         exchanges,
         now: state.compass?.readAt ?? dateOf(yield* Clock.currentTimeMillis),
@@ -854,7 +860,7 @@ export const layer = Layer.effect(
         return renderHandoverMessage({
           note: "",
           page: note,
-          problems: yield* readPageProblems(service, threadId),
+          ...(yield* readPageProblems(service, threadId)),
           compass: null,
           exchanges,
           log,

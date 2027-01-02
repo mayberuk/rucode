@@ -119,7 +119,7 @@ import { dayTime, writtenForm } from "./questionBlock.ts";
 import { readDelegateRegistration } from "./readers/DelegateRegistration.ts";
 import { UsageLedgerStore } from "../usage/ledger/UsageLedgerStore.ts";
 import { turnPricingInput } from "./readers/SpendMeter.ts";
-import { unassignedDispatch } from "./usualCost.ts";
+import { dispatchSpend } from "./usualCost.ts";
 import {
   findFlagsFile,
   flagOverlayKey,
@@ -1500,17 +1500,22 @@ const make = Effect.gen(function* () {
       `Overseen threads: ${openThreadCount}.`,
       ...(closedThreadCount > 0 ? [`Closed threads not listed: ${closedThreadCount}.`] : []),
     ];
+    const asks = (thread: (typeof unfinished)[number]) =>
+      thread.group === "needs-you" ||
+      thread.waitingOn.value?.kind === "coordinator" ||
+      thread.waitingOn.value?.kind === "person";
     const chats = unfinished.map((thread) => {
       // A helper of this chat that stopped is not on track, whatever its record last said.
       if (thread.helper?.parentThreadId === coordinator && !thread.helper.running) {
-        const asks = thread.group === "needs-you" ? "needs-you, " : "";
-        return `- ${thread.title} (${thread.threadId}): ${asks}your helper, not running`;
+        const needsYou = thread.group === "needs-you" ? "needs-you, " : "";
+        return `- ${thread.title} (${thread.threadId}): ${needsYou}your helper, not running`;
       }
       const stage = thread.stage.value?.stage;
       // An open run with a done stage has only merged a part, so neither word may say "done".
       const group = thread.group === "done" ? "" : `${thread.group}, `;
       const shown = stage === "done" ? "part merged" : (stage ?? "stage unknown");
-      return `- ${thread.title} (${thread.threadId}): ${group}${shown}`;
+      const waits = asks(thread) ? thread.waitingOn.value?.label : undefined;
+      return `- ${thread.title} (${thread.threadId}): ${group}${shown}${waits === undefined ? "" : `; waits: ${waits}`}`;
     });
     const orders = snapshot.standingOrders.length;
     const rest = [
@@ -1526,16 +1531,22 @@ const make = Effect.gen(function* () {
           ]
         : []),
     ];
-    // Calls waiting for the person are never cut; chat lines give up the room.
+    // Calls and chats that ask something are never cut; the other chat lines give up the room.
     const encoder = new TextEncoder();
     const bytes = (lines: ReadonlyArray<string>) => encoder.encode(lines.join("\n")).length;
-    const room = HANDOVER_MAX_BYTES - bytes([...head, ...rest]) - 100;
-    let shownChats = 0;
-    while (shownChats < chats.length && bytes(chats.slice(0, shownChats + 1)) <= room) shownChats++;
-    const leftOut = chats.length - shownChats;
+    const asking = chats.filter((_, index) => asks(unfinished[index]!));
+    let room = HANDOVER_MAX_BYTES - bytes([...head, ...rest, ...asking]) - 100;
+    const shown = chats.filter((line, index) => {
+      if (asks(unfinished[index]!)) return true;
+      const size = bytes([line]) + 1;
+      if (size > room) return false;
+      room -= size;
+      return true;
+    });
+    const leftOut = chats.length - shown.length;
     const text = [
       ...head,
-      ...chats.slice(0, shownChats),
+      ...shown,
       ...(leftOut > 0 ? [`- ${leftOut} more chats: coordinator_overview part chats.`] : []),
       ...rest,
     ].join("\n");
@@ -1691,6 +1702,10 @@ const make = Effect.gen(function* () {
       return yield* refuse("A thread reports only its own status.");
     }
     const { spendCeilingFor: limitOf, ...own } = report;
+    const limit = own.spendCeilingUsd;
+    if (limit !== undefined && !(Number.isFinite(limit) && limit > 0)) {
+      return yield* refuse("A spend limit must be above zero.");
+    }
     // A coordinator has no status to report here, only limits to set.
     if (
       own.spendCeilingUsd !== undefined &&
@@ -2910,7 +2925,7 @@ export const inputsLayer = Layer.effect(
             usd += own.usd;
             unpricedTurns += own.unpriced;
           }
-          const notAssignedUsd = yield* unassignedDispatch(startOfDay).pipe(
+          const dispatched = yield* dispatchSpend(startOfDay).pipe(
             Effect.provideService(CoordinatorStore.CoordinatorStore, jobStore),
             Effect.provideService(UsageLedgerStore, ledger),
             Effect.provideService(Path.Path, path),
@@ -2923,7 +2938,12 @@ export const inputsLayer = Layer.effect(
           );
           return {
             value: {
-              ...(notAssignedUsd === undefined ? {} : { notAssignedUsd }),
+              ...(dispatched === undefined
+                ? {}
+                : {
+                    jobDispatchUsd: dispatched.inJobs,
+                    notAssignedUsd: dispatched.notAssigned,
+                  }),
               day: DateTime.formatIsoDate(local),
               usd,
               dailyBudgetUsd,

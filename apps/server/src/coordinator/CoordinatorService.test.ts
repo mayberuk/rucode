@@ -754,9 +754,16 @@ describe("the snapshot a person sees", () => {
         [other, unlisted],
       );
 
-      yield* Ref.set(rig.records, open(101));
+      // Long titles fill the page, and the one that asks is last, where the size limit cuts.
+      const asking = record(ThreadId.make("live:asking"), {
+        waitingOn: fact({ kind: "coordinator", label: "Which tag do we publish?", since: at(0) }),
+      });
+      const long = open(99).map((chat) => ({ ...chat, title: "t".repeat(150) }));
+      yield* Ref.set(rig.records, [...long, asking]);
       const { text } = yield* service.handoverContext(person);
-      assert.include(text.split("\n"), "Overseen threads: 101.");
+      assert.include(text.split("\n"), "Overseen threads: 100.");
+      assert.include(text, "(live:asking): on-track, building; waits: Which tag do we publish?");
+      assert.match(text, /- \d+ more chats/);
     }).pipe(Effect.provide(testLayer)),
   );
 

@@ -1718,6 +1718,19 @@ it.effect.each([null, "bad date"])(
     ),
 );
 
+it.effect("reads what is open again when an armed handover is forced out", () =>
+  scenario({}, (h) =>
+    Effect.gen(function* () {
+      h.current.activeRunId = turn;
+      yield* h.usage(225000);
+      h.current.note = "- Raised after the note was armed";
+      yield* h.usage(285000);
+      const call = yield* Queue.take(h.attempts);
+      expect(call.input.message).toContain("Raised after the note was armed");
+    }),
+  ),
+);
+
 it.effect("sends once for three concurrent threshold updates and ignores a stale turn", () =>
   scenario({}, (h) =>
     Effect.gen(function* () {

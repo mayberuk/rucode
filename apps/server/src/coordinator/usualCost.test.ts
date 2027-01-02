@@ -17,12 +17,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageLedgerStore from "../usage/ledger/UsageLedgerStore.ts";
 import { recordUsage } from "./CoordinatorUsage.testkit.ts";
-import {
-  jobCosts,
-  unassignedDispatch,
-  USUAL_COST_FACT_KEY,
-  usualCostAtStart,
-} from "./usualCost.ts";
+import { dispatchSpend, jobCosts, USUAL_COST_FACT_KEY, usualCostAtStart } from "./usualCost.ts";
 
 const AT = "2026-11-01T09:00:00.000Z";
 const LATER = "2026-11-01T10:00:00.000Z";
@@ -256,7 +251,12 @@ it.effect("adds dispatch runs the job's chats drove, and reports the rest as not
     // The job's own $1, $7 in the run folder and $2 in its copy.
     expect(yield* jobCosts).toMatchObject([{ limitUsd: 30, spentUsd: 10 }]);
     // $5 shared with the other chat's run and $3 after every run.
-    expect(yield* unassignedDispatch(Date.parse(AT))).toBe(8);
+    expect(yield* dispatchSpend(Date.parse(AT))).toEqual({ inJobs: 9, notAssigned: 8 });
+    // A job inside another shares its records, which still count once.
+    yield* job("inner", 30, 1, { worktreePath: "/home/u/w/inner" });
+    yield* helper("job", "inner");
+    yield* record(4, { folder: "~/w/inner" });
+    expect(yield* dispatchSpend(Date.parse(AT))).toEqual({ inJobs: 13, notAssigned: 8 });
   }).pipe(Effect.provide(testLayer)),
 );
 
