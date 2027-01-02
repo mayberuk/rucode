@@ -1,6 +1,7 @@
 import { deadlineStore } from "@t3tools/client-runtime/clock";
 import { presentConnectionState } from "@t3tools/client-runtime/connection";
 import {
+  parseScopedThreadKey,
   scopedProjectKey,
   scopedThreadKey,
   scopeProjectRef,
@@ -8,19 +9,23 @@ import {
 } from "@t3tools/client-runtime/environment";
 import { isAuthorizationFailure } from "@t3tools/client-runtime/rpc";
 import { enabledEnvironmentIds } from "@t3tools/client-runtime/state/connections";
+import { type LiveMapHelpers, liveHelpers } from "@t3tools/client-runtime/state/live-map/helper";
 import type {
   LiveMapChief,
   LiveMapCoordinator,
   LiveMapServer,
   LiveMapState,
 } from "@t3tools/client-runtime/state/live-map/state";
+import { isUnfinishedChat } from "@t3tools/client-runtime/state/live-map/waiting";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { ThreadAsk } from "@t3tools/client-runtime/state/sidebar-profiles/attention";
 import { splitThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
-import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
+import { effectiveSnoozed, threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import * as Cause from "effect/Cause";
+import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
@@ -36,16 +41,17 @@ import { coordinatorSnapshotAtomFamily } from "../../rpc/coordinator";
 import { environmentPresentations } from "../../state/presentation";
 import { environmentProjects } from "../../state/projects";
 import { environmentShell } from "../../state/shell";
-import { environmentThreadShells, olderSettledThreads } from "../../state/threads";
+import { environmentThreadShells } from "../../state/threads";
 import { useUiStateStore } from "../../uiStateStore";
 import { chiefStateAtom } from "../chief/useChief";
 import { classifyCoordinatorFailure } from "../coordinator/coordinatorView.logic";
 import { coordinatorHomesAtom, coordinatorThreadIdsAtom } from "../coordinator/useCoordinator";
+import { resolveThreadLastVisitedAt } from "../Sidebar.logic";
+import { watcherLabel } from "../sidebar/rowLabels.logic";
 import { resolveAsks } from "../sidebar/profiles/threadAsks.logic";
 import {
   coordinatorRows,
   questionsWithChiefAtom,
-  settledGroup,
 } from "../sidebar/profiles/useWorkspaceArrangement";
 import { sidebarProfilesAtom } from "../sidebar/profiles/useSidebarProfiles";
 
@@ -70,9 +76,6 @@ export interface MapFooter {
   readonly loading: boolean;
   readonly snoozed: number;
   readonly hiddenByTags: number;
-  readonly finishedToday: Threads;
-  /** A server left out older settled chats, so there may be more from today. */
-  readonly finishedTodayMore: boolean;
   /** One entry per thing to say; a server can have several. */
   readonly servers: ReadonlyArray<MapFooterServer>;
 }
@@ -143,6 +146,7 @@ const serverAtom = Atom.family((environmentId: EnvironmentId) =>
     return {
       environmentId,
       label: login ? `${machine} · ${login}` : machine,
+      machine: resolveEnvironmentMachineKind(config),
       contact,
       since,
       sendsFollowers: config?.environment.capabilities.threadFollowers === true,
@@ -281,6 +285,79 @@ const asksAtom = Atom.make((get): ReadonlySet<string> => {
   return previous !== null && sameSet(previous, next) ? previous : next;
 }).pipe(Atom.withLabel("web-live-map-asks"));
 
+const doneAtom = Atom.make((get): ReadonlySet<string> => {
+  const live = get(serversAtom)
+    .filter((server) => server.contact === "live")
+    .map((server) => server.environmentId);
+  const liveIds = new Set(live);
+  const decisions = get(dispatchDecisionThreadKeysAtom(environmentIdsKey(live)));
+  const asks = get(asksAtom);
+  const visits = get(lastVisitsAtom);
+  const now = new Date().toISOString();
+  const next = new Set<string>();
+  for (const chat of get(chatsAtom)) {
+    if (!liveIds.has(chat.environmentId)) continue;
+    // A failure the person has read counts as settled in the sidebar, but it is not done.
+    if (chat.latestRun === null || chat.latestRun.status === "failed") continue;
+    const key = keyOf(chat);
+    const lastVisitedAt = resolveThreadLastVisitedAt(chat.lastVisitedAt, visits[key]);
+    const wokeAt = threadWokeAt(chat, { now });
+    const woke = wokeAt !== null && !(Date.parse(lastVisitedAt ?? "") >= Date.parse(wokeAt));
+    if (
+      !woke &&
+      watcherLabel(chat) === null &&
+      !isUnfinishedChat({
+        chat: { ...chat, lastVisitedAt },
+        contact: "live",
+        asks: asks.has(key) || decisions.has(key),
+      })
+    ) {
+      next.add(key);
+    }
+  }
+  const previous = Option.getOrNull(get.self<ReadonlySet<string>>());
+  return previous !== null && sameSet(previous, next) ? previous : next;
+}).pipe(Atom.withLabel("web-live-map-done"));
+
+const delegatedHelpersAtom = Atom.make((get) => {
+  const byOwner = new Map<string, Array<EnvironmentThreadShell>>();
+  for (const key of get(environmentThreadShells.delegatedUnderParentAtom)) {
+    const ref = parseScopedThreadKey(key);
+    const shell = ref === null ? null : get(environmentThreadShells.quietThreadShellAtom(ref));
+    if (!shell?.delegatedFrom) continue;
+    const { environmentId, threadId } = shell.delegatedFrom;
+    const owner = scopedThreadKey(scopeThreadRef(environmentId, threadId));
+    byOwner.set(owner, [...(byOwner.get(owner) ?? []), shell]);
+  }
+  return byOwner;
+}).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("web-live-map-delegated-helpers"));
+
+const helpersAtom = Atom.make((get): ReadonlyMap<string, LiveMapHelpers> => {
+  const liveIds = new Set(
+    get(serversAtom).flatMap((server) => (server.contact === "live" ? [server.environmentId] : [])),
+  );
+  const delegated = get(delegatedHelpersAtom);
+  const next = new Map<string, LiveMapHelpers>();
+  for (const chat of get(chatsAtom)) {
+    const { environmentId } = chat;
+    if (!liveIds.has(environmentId)) continue;
+    const own = get(
+      environmentThreadShells.descendantSubagentsAtom(scopeThreadRef(environmentId, chat.id)),
+    );
+    const key = keyOf(chat);
+    const helpers = liveHelpers(chat, [
+      ...own.map((shell) => ({ environmentId, shell })),
+      ...(delegated.get(key) ?? []).flatMap((shell) =>
+        liveIds.has(shell.environmentId)
+          ? [{ environmentId: shell.environmentId, shell: shell.source }]
+          : [],
+      ),
+    ]);
+    if (helpers !== null) next.set(key, helpers);
+  }
+  return next;
+}).pipe(Atom.withEquality(Equal.equals), Atom.withLabel("web-live-map-helpers"));
+
 const projectsAtom = Atom.make((get): ReadonlyMap<string, string> => {
   const next = new Map(
     get(environmentProjects.projectsAtom).map((project) => [
@@ -313,6 +390,8 @@ export const liveMapStateAtom = Atom.make((get): LiveMapState => ({
   projects: get(projectsAtom),
   workspaceNames: get(workspaceNamesAtom),
   asks: get(asksAtom),
+  done: get(doneAtom),
+  helpers: get(helpersAtom),
 })).pipe(Atom.withEquality(shallow), Atom.withLabel("web-live-map-state"));
 
 const hiddenByTagsAtom = Atom.make((get) => {
@@ -327,31 +406,6 @@ const hiddenByTagsAtom = Atom.make((get) => {
   );
   return [...visibleThreads, ...coordinatedThreads].filter((thread) => !isSettled(thread)).length;
 });
-
-const todayStartAtom = Atom.make((get) => {
-  const midnightMs = new Date().setHours(0, 0, 0, 0);
-  const tomorrow = deadlineStore(new Date(midnightMs).setHours(24));
-  get.addFinalizer(tomorrow.subscribe(() => get.refreshSelf()));
-  return midnightMs;
-}).pipe(Atom.withLabel("web-live-map-today"));
-
-const finishedTodayAtom = Atom.make((get) => {
-  const midnightMs = get(todayStartAtom);
-  const settled = get(listedAtom).filter(isSettled);
-  const threads = settled.filter((thread) => settledGroup(thread, null, midnightMs) !== "earlier");
-  const more = get(environmentIdsAtom).some((environmentId) => {
-    const before = get(olderSettledThreads.olderSettledAtom(environmentId))?.before ?? null;
-    if (before === null) return false;
-    const sent = settled.filter((thread) => thread.environmentId === environmentId);
-    return sent.length > 0 && sent.every((thread) => threads.includes(thread));
-  });
-  return { threads, more };
-}).pipe(
-  Atom.withEquality(
-    (left: { threads: Threads; more: boolean }, right: { threads: Threads; more: boolean }) =>
-      left.more === right.more && shallow(left.threads, right.threads),
-  ),
-);
 
 function footerServers(servers: ReadonlyArray<Server>): ReadonlyArray<MapFooterServer> {
   return servers.flatMap((server) => {
@@ -382,7 +436,6 @@ const footerServersAtom = Atom.make((get) => footerServers(get(serversAtom))).pi
 
 export const mapFooterAtom = Atom.make((get): MapFooter => {
   const servers = get(serversAtom);
-  const finished = get(finishedTodayAtom);
   return {
     loading:
       !get(environmentCatalog.catalogValueAtom).isReady ||
@@ -390,8 +443,6 @@ export const mapFooterAtom = Atom.make((get): MapFooter => {
         servers.some((server) => server.contact !== "offline")),
     snoozed: get(snoozedKeysAtom).size,
     hiddenByTags: get(hiddenByTagsAtom),
-    finishedToday: finished.threads,
-    finishedTodayMore: finished.more,
     servers: get(footerServersAtom),
   };
 }).pipe(Atom.withEquality(shallow), Atom.withLabel("web-live-map-footer"));

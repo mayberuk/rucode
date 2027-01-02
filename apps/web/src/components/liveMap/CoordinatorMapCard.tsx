@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
-import { OrbitIcon } from "lucide-react";
+import { EyeIcon, OrbitIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
@@ -11,23 +11,24 @@ import { useQuietThreadShell } from "~/state/entities";
 import { PROFILE_ICON_COLORS, PROFILE_ICONS } from "../sidebar/profiles/profileLook";
 import { sidebarProfilesAtom } from "../sidebar/profiles/useSidebarProfiles";
 import {
+  headerTone,
   MAP_ASK_CLASS,
-  MAP_ROW_CLASS,
-  MapFollowsRow,
-  MapHelpers,
+  MapCorner,
   MapSlot,
   MapStatusWords,
   MapTitle,
+  useMapAwayClass,
   useMapHeaderStatus,
   useMapThreadStatus,
 } from "./ChatMapCard";
+import { mapCoordinatorThreadAtom, mapFollowsAtom, mapNodeWordsAtom } from "./liveMapAtoms";
 import {
-  mapCoordinatorThreadAtom,
-  mapCutAtom,
-  mapLinksFromAtom,
-  mapNodeWordsAtom,
-} from "./liveMapAtoms";
-import { MAP_TARGET, type MapCard, type MapCardProps, useMapAnchor } from "./mapCard";
+  MAP_ROW_CLASS,
+  MAP_TARGET,
+  type MapCard,
+  type MapCardProps,
+  useMapAnchor,
+} from "./mapCard";
 
 /** The sidebar workspace's look for a coordinator, or its own name under a plain icon. */
 export function useCoordinatorLook(id: string) {
@@ -46,16 +47,11 @@ export function useCoordinatorLook(id: string) {
 }
 
 function CoordinatorBadge({ id }: { readonly id: string }) {
-  const { Icon, color, name } = useCoordinatorLook(id);
-  return (
-    <>
-      <Icon aria-hidden className={cn("size-3.5 shrink-0", color)} />
-      <span>{name}</span>
-    </>
-  );
+  return useCoordinatorLook(id).name;
 }
 
 function CoordinatorCard({ id, node, children }: MapCardProps) {
+  const gt = useGT();
   const anchor = useMapAnchor();
   const { environmentId, Icon, color, name } = useCoordinatorLook(id);
   const threadId = useAtomValue(mapCoordinatorThreadAtom(environmentId));
@@ -63,11 +59,11 @@ function CoordinatorCard({ id, node, children }: MapCardProps) {
     threadId === null ? null : scopeThreadRef(environmentId, threadId),
   );
   const status = useMapHeaderStatus(id, useMapThreadStatus(environmentId, shell));
-  const follows = useAtomValue(mapLinksFromAtom(id));
-  const cut = useAtomValue(mapCutAtom(environmentId));
+  const follows = useAtomValue(mapFollowsAtom(id));
+  const awayClass = useMapAwayClass(environmentId);
   return (
     <>
-      <div {...anchor("in", id, color)}>
+      <div {...anchor("in", id)} className={awayClass}>
         <Link
           {...MAP_TARGET}
           to="/coordinator/$environmentId"
@@ -77,27 +73,42 @@ function CoordinatorCard({ id, node, children }: MapCardProps) {
           <MapSlot>
             <Icon className={cn("size-4", color)} />
           </MapSlot>
-          <span className="flex min-w-0 flex-1 items-center gap-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-0 max-sm:py-1">
-            <MapTitle
-              text={name}
-              className="min-w-0 max-w-full font-medium text-sm text-foreground sm:flex-1"
-            />
-            <MapHelpers status={status} shell={shell} />
+          <MapTitle text={name} className="min-w-0 flex-1 font-medium text-foreground text-sm" />
+          <span className="text-muted-foreground text-xs">
+            <MapStatusWords status={status} className={headerTone(status)} />
           </span>
-          <span className="text-xs">
-            <MapStatusWords status={status} />
-          </span>
+          <MapCorner environmentId={environmentId} shell={shell} />
         </Link>
       </div>
-      <MapFollowsRow linkIds={follows.map((link) => link.id)} tone={color} />
-      {follows.length > 0 ? (
-        // Parts the followed chats, which have no rows here, from the ones listed below.
-        <div className="mx-3 my-1 border-border border-t last:hidden max-sm:hidden" />
-      ) : null}
-      {children}
-      {cut > 0 ? (
-        <div className="px-3 py-1 ps-13.5 text-muted-foreground text-xs tabular-nums">+{cut}</div>
-      ) : null}
+      <div className="relative ps-7">
+        <span
+          aria-hidden
+          className="absolute start-7.5 top-0 bottom-7 w-px bg-border only:hidden"
+        />
+        {follows.length > 0 ? (
+          // A phone draws no lines, so there each followed chat names its follower instead.
+          <div
+            className={cn(
+              awayClass,
+              "relative flex min-h-9 items-center gap-2.5 px-3 text-muted-foreground text-xs tabular-nums max-sm:hidden",
+            )}
+          >
+            {follows.map((link) => (
+              // Each line needs its own anchor, so they are stacked at the row's edge.
+              <span
+                key={link.id}
+                {...anchor("out", link.id)}
+                className="absolute inset-y-0 start-0 w-0"
+              />
+            ))}
+            <MapSlot>
+              <EyeIcon className="size-4 text-icon-muted" />
+            </MapSlot>
+            {gt`Follows ${{ count: follows.length }}`}
+          </div>
+        ) : null}
+        {children}
+      </div>
     </>
   );
 }

@@ -4,13 +4,13 @@ import { use, useLayoutEffect, useSyncExternalStore } from "react";
 import { cn } from "~/lib/utils";
 
 import type { MapController, MapLine } from "./mapCanvas.logic";
+import { MAP_FADE_CLASS } from "./mapCard";
 import type { MapView } from "./mapView";
 
 const LAYER = { "aria-hidden": true, width: 1, height: 1, fill: "none" } as const;
-const LAYER_CLASS = "pointer-events-none absolute top-0 left-0 overflow-visible";
 const LINE_CLASS = cn(
-  "stroke-2 transition-opacity duration-150 ease-out motion-reduce:transition-none",
-  "group-data-pointing/map:opacity-30 group-data-pointing/map:data-lit:opacity-100 data-lit:stroke-3",
+  MAP_FADE_CLASS,
+  "group-data-pointing/map:opacity-30 group-data-pointing/map:data-lit:opacity-100 data-lit:stroke-2",
 );
 
 /** Lines that share an end merge there, so they share a group and never outline each other. */
@@ -36,6 +36,7 @@ export function MapLines({
   readonly controller: MapController;
 }) {
   const links = useAtomValue(view.links);
+  const machine = useAtomValue(view.machine);
   const registry = use(RegistryContext);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The measurement runs outside React and needs the links and a node lookup.
   useLayoutEffect(() => {
@@ -46,37 +47,43 @@ export function MapLines({
   useLayoutEffect(() => {
     if (lines.length > 0) controller.relight();
   }, [controller, lines]);
-  // Lines pass behind the cards and their end dots sit on top, so no line crosses a card's words.
   return (
-    <>
-      <svg {...LAYER} className={LAYER_CLASS}>
-        {groupByEnd(lines).map((group) => (
-          <g key={group[0]!.id}>
-            {/* Makes a crossing read as one line over another. It would cut a lit line. */}
+    <svg
+      {...LAYER}
+      className="pointer-events-none absolute top-0 left-0 overflow-visible text-muted-foreground"
+    >
+      {groupByEnd(lines).map((group) => (
+        <g key={group[0]!.id}>
+          {/* Makes a crossing read as one line over another. It would cut a lit line. */}
+          {group.map((line) => (
+            <path
+              key={line.id}
+              data-map-outline-id={line.id}
+              d={line.d}
+              className="stroke-6 stroke-background group-data-pointing/map:hidden"
+            />
+          ))}
+          {/* One see-through group: lines that leave together read as one until they split. */}
+          <g className="opacity-60 group-data-pointing/map:opacity-100">
             {group.map((line) => (
-              <path
-                key={line.id}
-                data-map-outline-id={line.id}
-                d={line.d}
-                className="stroke-6 stroke-background group-data-pointing/map:hidden"
-              />
-            ))}
-            {group.map((line) => (
-              <g key={line.id} data-map-line-id={line.id} className={cn(LINE_CLASS, line.tone)}>
-                <path d={line.d} stroke="currentColor" strokeLinecap="round" />
+              <g key={line.id} data-map-line-id={line.id} strokeWidth={1.5} className={LINE_CLASS}>
+                <path
+                  d={line.d}
+                  stroke="currentColor"
+                  strokeLinecap="round"
+                  strokeDasharray={line.follows ? "1 5" : undefined}
+                  className={cn(
+                    MAP_FADE_CLASS,
+                    machine !== null &&
+                      line.machines.some((end) => end !== machine) &&
+                      "opacity-20",
+                  )}
+                />
               </g>
             ))}
           </g>
-        ))}
-      </svg>
-      <svg {...LAYER} className={cn(LAYER_CLASS, "z-10")}>
-        {lines.map((line) => (
-          <g key={line.id} data-map-dot-id={line.id} className={cn(LINE_CLASS, line.tone)}>
-            <circle cx={line.x1} cy={line.y1} r={4} fill="currentColor" />
-            <circle cx={line.x2} cy={line.y2} r={4} fill="currentColor" />
-          </g>
-        ))}
-      </svg>
-    </>
+        </g>
+      ))}
+    </svg>
   );
 }

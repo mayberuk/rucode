@@ -86,7 +86,7 @@ function madeUpKinds(input: {
           {node.needsYou ? " needs you" : ""}
         </button>
         {(input.rows[id] ?? []).map((link) => (
-          <div key={link} {...anchor("out", link, "text-info-foreground")} className="h-8 text-xs">
+          <div key={link} {...anchor("out", link)} className="h-8 text-xs">
             follows
           </div>
         ))}
@@ -166,15 +166,20 @@ describe("MapCanvas", () => {
     expect(map.card("k1").contains(map.card("d2"))).toBe(true);
     await expect.element(map.screen.getByRole("region", { name: "Boxes" })).toBeVisible();
 
-    // Leftwards from the row named for the link, to the target card's near edge.
-    const toTalk = map.ends("c1>t1");
-    expect(toTalk.start.x).toBeCloseTo(edge(map.card("c1"), "left"), 0);
-    expect(toTalk.start.y).toBeCloseTo(middle(map.find('[data-map-anchor="out:c1>t1"]')), 0);
-    expect(toTalk.end.x).toBeCloseTo(edge(map.card("t1"), "right"), 0);
-    expect(toTalk.end.y).toBeCloseTo(middle(map.target("t1")), 0);
-    expect(map.line("c1>t1").classList).toContain("text-info-foreground");
+    // Everything leaves the middle card from the middle of its lower edge.
+    const top = map.card("c1").getBoundingClientRect();
+    for (const [id, target, side] of [
+      ["c1>t1", "t1", "right"],
+      ["c1>k1", "k1", "left"],
+    ] as const) {
+      const { start, end } = map.ends(id);
+      expect(start.x).toBeCloseTo((top.left + top.right) / 2, 0);
+      expect(start.y).toBeCloseTo(top.bottom, 0);
+      expect(end.x).toBeCloseTo(edge(map.card(target), side), 0);
+      expect(end.y).toBeCloseTo(middle(map.target(target)), 0);
+    }
 
-    // No anchor at the start: the card's edge. A nested end: the edge of the card around it.
+    // No anchor at the start: level with its own row. A nested end: the edge of the card around it.
     const toNested = map.ends("t2>d2");
     expect(toNested.start.x).toBeCloseTo(edge(map.card("t2"), "right"), 0);
     expect(toNested.start.y).toBeCloseTo(middle(map.card("t2")), 0);
@@ -190,15 +195,15 @@ describe("MapCanvas", () => {
     for (const line of lines) {
       const id = line.getAttribute("data-map-line-id");
       const outline = map.find(`[data-map-outline-id="${id}"]`);
-      expect(outline.parentElement).toBe(line.parentElement);
+      const inner = line.parentElement!;
+      expect(outline.parentElement).toBe(inner.parentElement);
       expect(outline.getAttribute("d")).toBe(line.querySelector("path")!.getAttribute("d"));
-      const group = Array.from(line.parentElement!.children);
-      const firstLine = group.findIndex((child) => child.hasAttribute("data-map-line-id"));
-      expect(group.indexOf(outline)).toBeLessThan(firstLine);
+      const group = Array.from(outline.parentElement!.children);
+      expect(group.indexOf(outline)).toBeLessThan(group.indexOf(inner));
     }
   });
 
-  it("takes a line around a card that stands between its ends", async () => {
+  it("draws no line across a card that is not one of its ends", async () => {
     await using map = await mount();
     await vi.waitFor(() => expect(map.lineIds()).toHaveLength(LINKS.length));
 
@@ -327,7 +332,7 @@ describe("MapCanvas", () => {
   });
 
   it("is one tab stop whose arrows reach every card, and zooms from the keyboard", async () => {
-    await using map = await mount();
+    await using map = await mount(SPECS, LINKS, [900, 800]);
     await vi.waitFor(() => expect(map.lineIds()).toHaveLength(3));
     const targets = () => Array.from(map.container.querySelectorAll("[data-map-target]"));
     const ids = SPECS.map((spec) => spec.id);
@@ -353,7 +358,7 @@ describe("MapCanvas", () => {
     await userEvent.keyboard("{Home}");
     expect(document.activeElement).toBe(map.target("t1"));
 
-    // Opened fitted to the width: three columns of 360, 200 and 440 px in a 1220 px scene.
+    // Opened fitted to the width, in a window too narrow for the map to reach its largest fit.
     const scene = map.find('[data-map-node="t1"]').closest(".origin-top-left")!;
     const width = () => scene.getBoundingClientRect().width;
     const scroll = scene.parentElement!.parentElement!.parentElement!;

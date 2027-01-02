@@ -17,6 +17,7 @@ export const chiefSource: MapSource<LiveMapState> = (state) => {
     id: CHIEF_NODE_ID,
     column: "chief" as const,
     parent: null,
+    machine: chief.environmentId,
     needsYou: state.asks.has(key),
     words: shell === undefined ? "Chief" : `Chief ${shell.title}`,
     order: 0,

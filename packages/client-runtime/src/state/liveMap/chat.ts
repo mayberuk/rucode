@@ -133,6 +133,8 @@ export const chatSource: MapSource<LiveMapState> = (state) => {
           coordinatorEnvironmentId !== null
             ? coordinatorNodeId(coordinatorEnvironmentId)
             : top && chatNodeId(top),
+        machine: chat.environmentId,
+        done: state.done.has(keyOf(chat)) && !state.helpers.has(keyOf(chat)),
         needsYou: state.asks.has(keyOf(chat)),
         words: words(chat),
         order: -Date.parse(chat.createdAt),

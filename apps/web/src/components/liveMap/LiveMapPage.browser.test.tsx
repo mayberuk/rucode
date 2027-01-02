@@ -56,6 +56,10 @@ const working = (name: string) => ({
 const chats = (prefix: string) =>
   Array.from({ length: 60 }, (_, index) => threadWithHistory(`${prefix}:${index}`, 1));
 
+/** Chats that are not done, so each keeps its card. */
+const openChats = (prefix: string) =>
+  chats(prefix).map((thread) => ({ ...thread, shell: { status: "failed" as const } }));
+
 function install(fixtures: ReturnType<typeof chats>) {
   const stack = new DisposableStack();
   stack.use(installFakeEnvironment(fixtures, { capabilities: { threadFollowers: true } }));
@@ -294,10 +298,10 @@ describe("the live map", () => {
   it("draws only the changed chat's card, and marks a dropped server's chats offline", async () => {
     using rendered = vi.spyOn(chatCard as { Card: (props: MapCardProps) => ReactNode }, "Card");
     const drawn = () => [...new Set(rendered.mock.calls.map(([props]) => props.id))];
-    using _environment = install(chats("near"));
+    using _environment = install(openChats("near"));
     await using app = await openApp("/map");
     await using laptop = await addSecondEnvironment(
-      chats("far").map((thread, index) =>
+      openChats("far").map((thread, index) =>
         index === 0 ? { ...thread, shell: working("far:0") } : thread,
       ),
       { environmentId: LAPTOP, label: "Laptop" },
@@ -312,7 +316,7 @@ describe("the live map", () => {
 
     // The lists of ids and lines the canvas draws from, which neither change below may touch.
     const reshaped = vi.fn();
-    onTestFinished(appAtomRegistry.subscribe(liveMapView.columns, reshaped));
+    onTestFinished(appAtomRegistry.subscribe(liveMapView.filled, reshaped));
     onTestFinished(appAtomRegistry.subscribe(liveMapView.links, reshaped));
     onTestFinished(appAtomRegistry.subscribe(liveMapView.shown("talk"), reshaped));
 
@@ -361,6 +365,78 @@ describe("the live map", () => {
     });
     expect(cardsOf(LAPTOP)).toHaveLength(60);
     expect(document.querySelector("[data-map-count]")!.textContent).toBe("1+");
+  });
+
+  it("counts the same chats and helpers on Chief, on the machines and on the map", async () => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(1600, 900);
+    appAtomRegistry.reset();
+    const chief = ThreadId.make("thread-chief");
+    const byChief = { launchedFrom: { environmentId: ENVIRONMENT_ID, threadId: chief } };
+    const open = (id: string, shell: object = {}) => ({
+      ...threadWithHistory(id, 1),
+      shell: { ...working(id), ...shell },
+    });
+    const helper = (id: string, owner: string) => ({
+      ...threadWithHistory(id, 0),
+      providerSubagentOf: ThreadId.make(owner),
+      shell: { status: "running" as const, activityRunStatus: "running" as const },
+    });
+    using _environment = installFakeEnvironment(
+      [
+        threadWithHistory(chief, 0),
+        open("near:1", byChief),
+        open("near:2"),
+        threadWithHistory("near:done", 1),
+        helper("near:helper", "near:2"),
+      ],
+      { capabilities: { threadFollowers: true }, settings: { chiefThreadId: chief } },
+    );
+    using _chief = answerRpc(WS_METHODS.chiefSubscribe, () =>
+      Stream.concat(
+        Stream.succeed({
+          ...NO_CHIEF,
+          chiefThreadId: chief,
+          profile: {
+            on: true,
+            createdAt: "2026-12-20T09:00:00.000Z",
+            maySettings: true,
+            notify: "questions",
+          },
+        } satisfies ChiefSnapshot),
+        Stream.never,
+      ),
+    );
+    await using app = await openApp("/map");
+    await using laptop = await addSecondEnvironment(
+      [open("far:1", byChief), helper("far:helper:1", "far:1"), helper("far:helper:2", "far:1")],
+      { environmentId: LAPTOP, label: "Laptop" },
+    );
+
+    const machines = app.getByRole("group", { name: "Machines" });
+    const far = machines.getByRole("button", { name: /Laptop/ });
+    const near = machines.getByRole("button", { name: /Render scenarios/ });
+    await vi.waitFor(() => {
+      expect(far.element().textContent).toMatch(/1 chat2 helpers$/);
+      expect(near.element().textContent).toMatch(/2 chats1 helper$/);
+    });
+    expect(cardsOf(LAPTOP)).toHaveLength(1);
+    expect(cardsOf(ENVIRONMENT_ID)).toHaveLength(2);
+    const chiefCard = () => document.querySelector('[data-map-node="chief:node"]')!;
+    expect(chiefCard().textContent).toContain("Follows 2");
+
+    // A phone keeps what is on the pressed machine, and Chief counts what is left.
+    await page.viewport(390, 844);
+    await far.click();
+    await vi.waitFor(() => expect(cardsOf(ENVIRONMENT_ID)).toHaveLength(0));
+    expect(cardsOf(LAPTOP)).toHaveLength(1);
+    expect(chiefCard().textContent).toContain("Follows 1");
+    await far.click();
+
+    laptop.drop();
+    await vi.waitFor(() => expect(far.element().textContent).toContain("Offline"));
+    expect(far.element().textContent).not.toContain("helper");
   });
 
   it("says why a finished chat is marked as waiting", async () => {

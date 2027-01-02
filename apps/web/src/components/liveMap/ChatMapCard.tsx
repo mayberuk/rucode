@@ -1,4 +1,4 @@
-import { minuteTick } from "@t3tools/client-runtime/clock";
+import { minuteTick, toServerClock } from "@t3tools/client-runtime/clock";
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
 import {
@@ -7,13 +7,15 @@ import {
   scopeProjectRef,
 } from "@t3tools/client-runtime/environment";
 import { formatCompactRelativeElapsed } from "@t3tools/client-runtime/relative-time";
+import type { MapLink } from "@t3tools/client-runtime/state/live-map";
 import type { LiveMapServer } from "@t3tools/client-runtime/state/live-map/state";
+import { resolveThreadProviderStack } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { sidebarStatusCountsAsWaiting } from "@t3tools/client-runtime/state/sidebar-profiles/status";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react";
-import { EyeIcon, LaptopIcon } from "lucide-react";
+import { EyeIcon } from "lucide-react";
 import { createContext, use, type ReactNode, useState, useSyncExternalStore } from "react";
 
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
@@ -24,26 +26,40 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { useUiStateStore } from "~/uiStateStore";
 
+import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
+import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
+import { sidebarProviderEntriesAtom } from "../Sidebar";
 import { resolveThreadLastVisitedAt, resolveWorkingStartedAt } from "../Sidebar.logic";
-import { resolveSidebarThreadStatus } from "../sidebar/SidebarThreadRow";
+import { resolveSidebarThreadStatus, type SidebarProviderEntry } from "../sidebar/SidebarThreadRow";
 import { ASK_STATUS } from "../sidebar/profiles/AskMark";
+import { watcherLabel } from "../sidebar/rowLabels.logic";
 import { resolveThreadStatusPresentation, TopStatusIcon } from "../sidebar/threadRunStatus";
 import {
   mapAskKindAtom,
+  mapAwayAtom,
   mapDecisionAtom,
+  mapHelperCountAtom,
   mapLinksToAtom,
+  mapMachineAtom,
   mapServerAtom,
   mapSilentSinceAtom,
   mapWaitsAtom,
   neverWaitsAtom,
   onClientClock,
+  severalMachinesAtom,
 } from "./liveMapAtoms";
-import { MAP_TARGET, type MapCard, type MapCardProps, useMapAnchor } from "./mapCard";
+import {
+  MAP_AWAY_CLASS,
+  MAP_FADE_CLASS,
+  MAP_ROW_CLASS,
+  MAP_TARGET,
+  type MapCard,
+  type MapCardProps,
+  useMapAnchor,
+} from "./mapCard";
 
 export const MapCardsContext = createContext<Readonly<Record<string, MapCard>>>({});
 
-export const MAP_ROW_CLASS =
-  "flex w-full min-w-0 items-center gap-2.5 rounded-lg px-3 text-start text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring";
 export const MAP_ASK_CLASS = "bg-ask/13";
 
 export function MapSlot({ children }: { readonly children?: ReactNode }) {
@@ -155,6 +171,27 @@ export function useMapThreadStatus(
       ended: false,
     };
   }
+  const ended = askKind === null && (shown === null || shown.icon === "done");
+  const watcher =
+    askKind === null && (ended || shown?.icon === "waiting") && (shell.accountWait ?? null) === null
+      ? watcherLabel(shell)
+      : null;
+  if (watcher !== null) {
+    return {
+      label:
+        watcher.kind === "ci"
+          ? gt`Waiting on CI`
+          : watcher.kind === "shell"
+            ? gt`Waiting on shell`
+            : gt`Waiting on monitor`,
+      icon: "waiting" as const,
+      className: "text-muted-foreground",
+      since:
+        watcher.startedAtMs === null ? null : watcher.startedAtMs - toServerClock(environmentId, 0),
+      live: true,
+      ended: false,
+    };
+  }
   return {
     label: askKind === "possible-question" ? gt`May have a question` : (shown?.label ?? null),
     icon: shown?.icon ?? null,
@@ -162,7 +199,7 @@ export function useMapThreadStatus(
     since: at === null ? null : onClientClock(environmentId, at),
     live: true,
     // The row reads Done or only an age.
-    ended: askKind === null && (shown === null || shown.icon === "done"),
+    ended,
   };
 }
 
@@ -182,11 +219,20 @@ export function useMapHeaderStatus(
   };
 }
 
+/** Beside a card's own icon a header's word stays quiet while nothing is wrong. */
+export const headerTone = (status: ReturnType<typeof useMapThreadStatus>) =>
+  status?.icon === "working" ? undefined : status?.className;
+
 function MapStatusIcon({ status }: { readonly status: ReturnType<typeof useMapThreadStatus> }) {
   return (
     <MapSlot>
       {status?.icon ? (
-        <span className={cn("[&_svg]:size-4", status.className)}>
+        <span
+          className={cn(
+            "[&_svg]:size-4",
+            status.icon === "failed" ? "text-error" : status.className,
+          )}
+        >
           <TopStatusIcon icon={status.icon} />
         </span>
       ) : null}
@@ -196,13 +242,15 @@ function MapStatusIcon({ status }: { readonly status: ReturnType<typeof useMapTh
 
 export function MapStatusWords({
   status,
+  className,
 }: {
   readonly status: ReturnType<typeof useMapThreadStatus>;
+  readonly className?: string | undefined;
 }) {
   if (status === null) return null;
   return (
-    <span className={cn("shrink-0 whitespace-nowrap", status.className)}>
-      {status.label}
+    <span className="shrink-0 whitespace-nowrap">
+      <span className={className}>{status.label}</span>
       {status.since !== null ? (
         <>
           {status.label ? " " : null}
@@ -213,103 +261,149 @@ export function MapStatusWords({
   );
 }
 
-/** The chat's running helpers. Nothing while its server is out of contact or there are none. */
-export function MapHelpers({
-  status,
-  shell,
+/** Steps back while another machine is picked. */
+export function useMapAwayClass(machine: string | undefined) {
+  const away = useAtomValue(mapAwayAtom(machine ?? ""));
+  return cn(MAP_FADE_CLASS, away && MAP_AWAY_CLASS);
+}
+
+export function useProviderEntry(
+  environmentId: EnvironmentId,
+  shell: EnvironmentThreadShell | null,
+) {
+  const entries = useAtomValue(sidebarProviderEntriesAtom, (all) => all.get(environmentId));
+  const instanceId = shell === null ? undefined : resolveThreadProviderStack(shell).at(-1);
+  return instanceId === undefined ? undefined : entries?.get(instanceId);
+}
+
+export function MapModelIcon({
+  entry,
+  className,
 }: {
-  readonly status: ReturnType<typeof useMapThreadStatus>;
-  readonly shell: EnvironmentThreadShell | null;
+  readonly entry: SidebarProviderEntry;
+  readonly className: string;
 }) {
-  const gt = useGT();
-  const count = status?.live ? (shell?.runningSubagentCount ?? 0) : 0;
-  if (count === 0) return null;
   return (
-    <span className="flex shrink-0 items-center gap-2 text-muted-foreground text-xs">
-      <span aria-hidden className="flex items-center gap-1">
-        {Array.from({ length: Math.min(count, 6) }, (_, index) => (
-          <span key={index} className="size-1.5 rounded-full bg-info" />
-        ))}
-      </span>
-      <span className="whitespace-nowrap tabular-nums">
-        {count === 1 ? gt`1 helper` : gt`${{ count }} helpers`}
-      </span>
+    <SharedTooltipTrigger
+      label={entry.displayName}
+      render={<span role="img" aria-label={entry.displayName} className="inline-flex shrink-0" />}
+    >
+      <ProviderInstanceIcon
+        driverKind={entry.driverKind}
+        displayName={entry.displayName}
+        acpRegistryAgentId={entry.acpRegistryAgentId}
+        acpRegistryIconUrl={entry.acpRegistryIconUrl}
+        iconClassName={className}
+      />
+    </SharedTooltipTrigger>
+  );
+}
+
+export function MapMachineIcon({ machine }: { readonly machine: string }) {
+  const found = useAtomValue(mapMachineAtom(machine));
+  if (found === null) return null;
+  return (
+    // Two machines can share an icon, so the name tells them apart.
+    <SharedTooltipTrigger
+      label={found.label}
+      render={<span role="img" aria-label={found.label} className="inline-flex shrink-0" />}
+    >
+      <EnvironmentMachineIcon aria-hidden kind={found.machine} className="size-3.5" />
+    </SharedTooltipTrigger>
+  );
+}
+
+/** Where the sidebar has it: the end of a row, small and quiet. */
+export function MapCorner({
+  environmentId,
+  shell,
+  children,
+}: {
+  readonly environmentId: EnvironmentId;
+  readonly shell: EnvironmentThreadShell | null;
+  readonly children?: ReactNode;
+}) {
+  const several = useAtomValue(severalMachinesAtom);
+  const elsewhere = environmentId !== usePrimaryEnvironmentId();
+  const entry = useProviderEntry(environmentId, shell);
+  return (
+    <span className="ms-auto inline-flex min-w-0 items-center gap-1 ps-1 text-muted-foreground">
+      {children}
+      {several && elsewhere ? (
+        <span className="inline-flex pe-0.5">
+          <MapMachineIcon machine={environmentId} />
+        </span>
+      ) : null}
+      {entry ? <MapModelIcon entry={entry} className="size-3 opacity-60" /> : null}
+    </span>
+  );
+}
+
+/** A dot and what follows it, one unit so that a wrapped line never ends on the dot. */
+function MapPart({
+  className,
+  children,
+}: {
+  readonly className?: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <span className={cn("flex items-center gap-1.5", className)}>
+      <span aria-hidden>·</span>
+      {children}
+    </span>
+  );
+}
+
+export function MapHelperCount({ count }: { readonly count: number }) {
+  const gt = useGT();
+  return (
+    <span className="whitespace-nowrap tabular-nums">
+      {count === 1 ? gt`1 helper` : gt`${{ count }} helpers`}
     </span>
   );
 }
 
 /** Who follows this node: read out on a wide screen, shown on a phone, which has no lines. */
-function Followers({ id }: { readonly id: string }) {
+function Followers({ links }: { readonly links: ReadonlyArray<MapLink> }) {
   const gt = useGT();
   const cards = use(MapCardsContext);
-  const links = useAtomValue(mapLinksToAtom(id));
   return links.map((link) => {
     const Badge = cards[link.kind]?.Badge;
     return Badge ? (
-      <span key={link.id} className="flex shrink-0 items-center gap-1 sm:sr-only">
+      <span key={link.id} className="flex min-w-0 items-center gap-1 pe-1 sm:sr-only">
+        <EyeIcon aria-hidden className="size-3.5 shrink-0" />
         <span className="sr-only">{gt`Followed by`}</span>
-        <Badge id={link.from} />
+        <span className="max-w-24 truncate">
+          <Badge id={link.from} />
+        </span>
       </span>
     ) : null;
   });
 }
 
-/**
- * The "Follows" row of a card that lines leave from. Each line needs its own anchor, so they are
- * stacked at the row's edge. A phone draws no lines and leaves the row out.
- */
-export function MapFollowsRow({
-  linkIds,
-  tone,
-}: {
-  readonly linkIds: ReadonlyArray<string>;
-  readonly tone: string;
-}) {
-  const gt = useGT();
-  const anchor = useMapAnchor();
-  if (linkIds.length === 0) return null;
-  return (
-    <div className="relative flex min-h-8 items-center gap-2.5 px-3 text-sm max-sm:hidden">
-      {linkIds.map((linkId) => (
-        <span
-          key={linkId}
-          {...anchor("out", linkId, tone)}
-          className="absolute inset-y-0 start-0 w-0"
-        />
-      ))}
-      <MapSlot>
-        <EyeIcon className="size-4 text-icon-muted" />
-      </MapSlot>
-      <span className="flex-1">{gt`Follows`}</span>
-      <span className="text-muted-foreground text-xs tabular-nums">{linkIds.length}</span>
-    </div>
-  );
-}
+const refOf = (id: string) => parseScopedThreadKey(id.slice("chat:".length))!;
 
 function ChatCard({ id, node, nested, children }: MapCardProps) {
-  const gt = useGT();
   const anchor = useMapAnchor();
-  const ref = parseScopedThreadKey(id.slice("chat:".length))!;
+  const ref = refOf(id);
   const shell = useQuietThreadShell(ref);
   const project = useProject(
     shell === null ? null : scopeProjectRef(ref.environmentId, shell.projectId),
   );
   const status = useMapThreadStatus(ref.environmentId, shell);
-  const server = useAtomValue(mapServerAtom(ref.environmentId));
+  const helpers = useAtomValue(mapHelperCountAtom(scopedThreadKey(ref)));
+  const followers = useAtomValue(mapLinksToAtom(id));
+  const several = useAtomValue(severalMachinesAtom);
   const elsewhere = ref.environmentId !== usePrimaryEnvironmentId();
-  const launched = nested && node.column === "talk";
   return (
     <>
-      <div {...anchor("in", id)}>
+      <div {...anchor("in", id)} className={useMapAwayClass(ref.environmentId)}>
         <Link
           {...MAP_TARGET}
           to="/$environmentId/$threadId"
           params={buildThreadRouteParams(ref)}
-          className={cn(
-            MAP_ROW_CLASS,
-            launched ? "py-1.5" : "py-2",
-            node.needsYou && MAP_ASK_CLASS,
-          )}
+          className={cn(MAP_ROW_CLASS, nested ? "py-1.5" : "py-2", node.needsYou && MAP_ASK_CLASS)}
         >
           <MapStatusIcon status={status} />
           <span className="min-w-0 flex-1">
@@ -321,25 +415,28 @@ function ChatCard({ id, node, nested, children }: MapCardProps) {
               )}
             />
             <span className="flex min-w-0 items-center gap-x-1.5 text-muted-foreground text-xs leading-4.5 max-sm:flex-wrap">
-              <MapStatusWords status={status} />
+              <MapStatusWords status={status} className={status?.className} />
               {project ? (
-                // One unit, so a wrapped line never ends on the dot.
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <span aria-hidden>·</span>
+                <MapPart
+                  // A phone's row that names its follower and its machine has no room left for it.
+                  className={cn(
+                    "min-w-0",
+                    several && elsewhere && followers.length > 0 && "max-sm:hidden",
+                  )}
+                >
                   <span className="truncate">{project.title}</span>
-                </span>
+                </MapPart>
               ) : null}
-              {elsewhere ? (
-                <LaptopIcon
-                  role="img"
-                  aria-label={server?.label ?? gt`Another machine`}
-                  className="size-3.5 shrink-0"
-                />
+              {helpers > 0 ? (
+                <MapPart className="sm:hidden">
+                  <MapHelperCount count={helpers} />
+                </MapPart>
               ) : null}
-              <Followers id={id} />
+              <MapCorner environmentId={ref.environmentId} shell={shell}>
+                <Followers links={followers} />
+              </MapCorner>
             </span>
           </span>
-          <MapHelpers status={status} shell={shell} />
         </Link>
       </div>
       <div className="ps-7">{children}</div>
@@ -347,4 +444,26 @@ function ChatCard({ id, node, nested, children }: MapCardProps) {
   );
 }
 
-export const chatCard: MapCard = { Card: ChatCard };
+function ChatBadge({ id }: { readonly id: string }) {
+  return useQuietThreadShell(refOf(id))?.title;
+}
+
+function DoneChat({ id }: { readonly id: string }) {
+  const ref = refOf(id);
+  const shell = useQuietThreadShell(ref);
+  return (
+    <div className={useMapAwayClass(ref.environmentId)}>
+      <Link
+        {...MAP_TARGET}
+        to="/$environmentId/$threadId"
+        params={buildThreadRouteParams(ref)}
+        className={cn(MAP_ROW_CLASS, "h-7 gap-1.5 px-2 text-xs pointer-coarse:h-11")}
+      >
+        <MapTitle text={shell?.title} className="min-w-0 flex-1 text-foreground/80" />
+        <MapCorner environmentId={ref.environmentId} shell={shell} />
+      </Link>
+    </div>
+  );
+}
+
+export const chatCard: MapCard = { Card: ChatCard, Badge: ChatBadge, Done: DoneChat };
