@@ -1,7 +1,11 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 
-import { environmentDisplayLabel, groupEnvironmentsByMachine } from "./machineIdentity.ts";
+import {
+  environmentDisplayLabel,
+  groupEnvironmentsByMachine,
+  writtenMachineNames,
+} from "./machineIdentity.ts";
 
 const personal = {
   environmentId: EnvironmentId.make("personal"),
@@ -30,6 +34,18 @@ const other = {
   machineKey: "other-key",
   machineLabel: "otherbox",
 };
+
+describe("writtenMachineNames", () => {
+  it("means the chat's own login, and leaves out a machine with several logins elsewhere", () => {
+    const named = (entry: typeof personal) => ({
+      environmentId: entry.environmentId,
+      label: entry.machineLabel,
+    });
+    const all = [personal, work, other];
+    expect(writtenMachineNames(all, work.environmentId)).toEqual([named(work), named(other)]);
+    expect(writtenMachineNames(all, other.environmentId)).toEqual([named(other)]);
+  });
+});
 
 describe("environmentDisplayLabel", () => {
   it("uses the machine and each login for two known non-dev siblings", () => {

@@ -347,16 +347,24 @@ export function createEnvironmentSummaryAtoms(input: {
     const next = entries.map((entry) => ({
       environmentId: entry.environmentId,
       label: environmentDisplayLabel(entry, groups.get(entry.machineKey) ?? []),
+      machineLabel: entry.devServer ? null : entry.machineLabel,
     }));
     const previous = Option.getOrNull(
-      get.self<ReadonlyArray<{ readonly environmentId: EnvironmentId; readonly label: string }>>(),
+      get.self<
+        ReadonlyArray<{
+          readonly environmentId: EnvironmentId;
+          readonly label: string;
+          readonly machineLabel: string | null;
+        }>
+      >(),
     );
     return previous !== null &&
       previous.length === next.length &&
       next.every(
         (value, index) =>
           value.environmentId === previous[index]?.environmentId &&
-          value.label === previous[index]?.label,
+          value.label === previous[index]?.label &&
+          value.machineLabel === previous[index]?.machineLabel,
       )
       ? previous
       : next;

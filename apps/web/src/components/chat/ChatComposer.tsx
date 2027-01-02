@@ -25,6 +25,7 @@ import {
 } from "./runtimeModeConfig";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { useEnvironmentIdentities, usePrimaryEnvironmentId } from "../../state/environments";
+import { writtenMachineNames } from "@t3tools/client-runtime/machine-identity";
 import { issueTrackerEnvironment } from "../../state/issueTrackers";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import {
@@ -2906,6 +2907,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       const computer = endingName(before, [
         ...identities,
         ...Array.from(linkedEnvironments, ([id, label]) => ({ environmentId: id, label })),
+        ...writtenMachineNames(identities, environmentId),
       ]);
       if (computer === null) return null;
       const record = environmentContextRecord(computer.environmentId, computer.label);
