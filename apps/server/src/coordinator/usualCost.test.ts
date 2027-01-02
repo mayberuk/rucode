@@ -117,6 +117,24 @@ const run = (name: string, driver: string, dir: string, from: string, to: string
     `,
   );
 
+/** A turn of a chat. */
+const turn = (threadId: string, from: string, to: string) =>
+  Effect.flatMap(
+    SqlClient.SqlClient,
+    (sql) => sql`
+      INSERT INTO orchestration_v2_projection_runs ${sql.insert({
+        run_id: `${threadId}-${from}`,
+        thread_id: threadId,
+        ordinal: Date.parse(from),
+        provider: "claude",
+        status: "completed",
+        requested_at: from,
+        completed_at: to,
+        payload_json: JSON.stringify({ startedAt: from }),
+      })}
+    `,
+  );
+
 const record = (usd: number, options: Partial<Parameters<typeof recordUsage>[1]> = {}) =>
   recordUsage(usd, { at: LATER, ...options });
 
@@ -222,13 +240,33 @@ it.effect("adds the records with no chat from the job's own worktree and copies 
   }).pipe(Effect.provide(testLayer)),
 );
 
-it.effect("counts only the chats of a job that shared its checkout", () =>
+it.effect("counts a shared checkout's records from when another chat left it to the job", () =>
   Effect.gen(function* () {
-    yield* job("job", 30, 1, { worktreePath: "/home/u/w/shared" });
-    yield* thread("someone-else", { state: "open", worktreePath: "/home/u/w/shared" });
-    yield* record(900, { folder: "~/w/shared" });
+    const at = (time: string) => `2026-11-01T${time}:00.000Z`;
+    const worktreePath = "/home/u/w/shared";
+    yield* job("job", 100, 1, { worktreePath });
+    yield* thread("earlier", { state: "open", worktreePath });
+    // The earlier chat launches the job and ends its turn a little after the job's has begun.
+    yield* turn("earlier", at("09:00"), at("09:10"));
+    yield* turn("job", at("09:08"), at("09:20"));
+    // It comes back once, and the job takes the folder again at 11:00.
+    yield* turn("earlier", at("10:00"), at("10:10"));
+    yield* turn("job", at("11:00"), at("11:10"));
+    const shared = (usd: number, time: string) =>
+      record(usd, { folder: "~/w/shared", at: at(time) });
+    yield* shared(900, "09:09");
+    yield* shared(2, "09:30");
+    yield* shared(900, "10:05");
+    yield* shared(900, "10:30");
+    yield* shared(4, "11:30");
+    // Dispatch records the other chat's run here, which outlasts its turn.
+    yield* run("theirs", "earlier", worktreePath, at("11:40"), at("11:50"));
+    yield* shared(900, "11:45");
+    yield* record(8, { folder: childTree(worktreePath), at: at("09:30") });
+    yield* record(900, { folder: childTree(worktreePath), at: at("10:30") });
 
-    expect(yield* jobCosts).toMatchObject([{ limitUsd: 30, spentUsd: 1, ownWorktree: false }]);
+    // The job's own $1, then $2, $4 and $8 from the times the folder was the job's.
+    expect(yield* jobCosts).toMatchObject([{ spentUsd: 15 }]);
   }).pipe(Effect.provide(testLayer)),
 );
 

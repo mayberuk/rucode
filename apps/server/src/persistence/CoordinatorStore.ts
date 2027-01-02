@@ -493,8 +493,9 @@ export class CoordinatorStore extends Context.Service<
         /** The first limit; a later raise is stored elsewhere. */
         readonly limitUsd: number;
         readonly startedAt: number;
-        /** The worktree only this job used, or null. */
         readonly worktreePath: string | null;
+        /** When the worktree was another chat's, first and last millisecond. */
+        readonly worktreeTaken: ReadonlyArray<readonly [number, number]>;
         /** The job's own chat and its helpers', at any depth. */
         readonly threadIds: ReadonlyArray<string>;
       }>,
@@ -977,19 +978,70 @@ const make = Effect.gen(function* () {
           WHERE json_extract(payload_json, '$.worktreePath')
             IN ${sql.in(paths)}
         `;
-        return Object.values(Object.groupBy(rows, (row) => row.jobThreadId)).map((members = []) => {
-          const { jobThreadId, limitUsd, finished, startedAt, worktreePath } = members[0]!;
-          const own = new Set(members.map((member) => member.threadId));
-          const shared = users.some(
-            (user) => user.worktreePath === worktreePath && !own.has(user.threadId),
-          );
+        const jobs = Object.values(Object.groupBy(rows, (row) => row.jobThreadId)).map(
+          (members = []) => {
+            const own = new Set(members.map((member) => member.threadId));
+            const others = users
+              .filter((user) => user.worktreePath === members[0]!.worktreePath)
+              .flatMap((user) => (own.has(user.threadId) ? [] : [user.threadId]));
+            return { first: members[0]!, own: [...own], others };
+          },
+        );
+        const asked = [
+          ...new Set(
+            jobs.flatMap((job) => (job.others.length === 0 ? [] : [...job.own, ...job.others])),
+          ),
+        ];
+        const turns =
+          asked.length === 0
+            ? []
+            : yield* sql<{
+                readonly threadId: string;
+                readonly startedAt: string;
+                readonly completedAt: string | null;
+                readonly active: number;
+              }>`
+                SELECT thread_id AS "threadId",
+                  json_extract(payload_json, '$.startedAt') AS "startedAt",
+                  completed_at AS "completedAt",
+                  status IN ('preparing', 'starting', 'running', 'waiting') AS "active"
+                FROM orchestration_v2_projection_runs
+                WHERE thread_id IN ${sql.in(asked)}
+                  AND json_extract(payload_json, '$.startedAt') IS NOT NULL
+              `;
+        const spansOf = (threadIds: ReadonlyArray<string>) => {
+          const wanted = new Set(threadIds);
+          return turns.flatMap((turn) => {
+            if (!wanted.has(turn.threadId)) return [];
+            const from = Date.parse(turn.startedAt);
+            const to =
+              turn.completedAt !== null
+                ? Date.parse(turn.completedAt)
+                : turn.active === 1
+                  ? Number.MAX_SAFE_INTEGER
+                  : from;
+            return [[from, to] as const];
+          });
+        };
+        return jobs.map(({ first, own, others }) => {
+          const { jobThreadId, limitUsd, finished, startedAt, worktreePath } = first;
+          const mine = others.length === 0 ? [] : spansOf(own);
           return {
             jobThreadId,
             finished: finished === 1,
             limitUsd,
             startedAt: Date.parse(startedAt),
-            worktreePath: shared ? null : worktreePath,
-            threadIds: [...own],
+            worktreePath,
+            // Another chat keeps the folder after its turn, until the job works there again:
+            // what it left running in the background is not the job's.
+            worktreeTaken: spansOf(others).map(([from, to]) => {
+              const resumed = mine.reduce(
+                (next, [start, end]) => (end >= to ? Math.min(next, Math.max(start, to)) : next),
+                Number.MAX_SAFE_INTEGER,
+              );
+              return [from, resumed === to ? to : resumed - 1] as const;
+            }),
+            threadIds: own,
           };
         });
       },
