@@ -33,6 +33,7 @@ export const reportSource: MapSource<LiveMapState> = (state) => {
             parent !== null && keys.has(parent)
               ? `report:${parent}`
               : coordinatorNodeId(coordinator.environmentId),
+          machine: thread.environmentId,
           // A report's question is asked of its coordinator, so it never waits on the person here.
           needsYou: false,
           words: `${thread.title} ${thread.environmentLabel}`,

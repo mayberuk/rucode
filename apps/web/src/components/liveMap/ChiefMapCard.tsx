@@ -1,66 +1,62 @@
 import { useAtomValue } from "@effect/atom-react";
 import { Link } from "@tanstack/react-router";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
-import { ConciergeBellIcon } from "lucide-react";
+import { ConciergeBellIcon, EyeIcon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
 import { useQuietThreadShell } from "~/state/entities";
 
 import {
+  headerTone,
   MAP_ASK_CLASS,
-  MAP_ROW_CLASS,
-  MapFollowsRow,
-  MapHelpers,
+  MapCorner,
+  MapHelperCount,
   MapSlot,
   MapStatusWords,
-  MapTitle,
+  useMapAwayClass,
   useMapHeaderStatus,
   useMapThreadStatus,
 } from "./ChatMapCard";
-import { useCoordinatorLook } from "./CoordinatorMapCard";
-import { mapChiefAtom, mapChildChatCountAtom, mapLinksFromAtom } from "./liveMapAtoms";
-import { MAP_TARGET, type MapCard, type MapCardProps, useMapAnchor } from "./mapCard";
+import {
+  mapChiefAtom,
+  mapFollowsAtom,
+  mapHelperCountAtom,
+  severalMachinesAtom,
+} from "./liveMapAtoms";
+import {
+  MAP_ROW_CLASS,
+  MAP_TARGET,
+  type MapCard,
+  type MapCardProps,
+  useMapAnchor,
+} from "./mapCard";
 
 function ChiefBadge() {
   const gt = useGT();
-  return (
-    <>
-      <ConciergeBellIcon aria-hidden className="size-3.5 shrink-0 text-icon-muted" />
-      <span>{gt`Chief`}</span>
-    </>
-  );
+  return gt`Chief`;
 }
 
-function CoordinatorLine({ linkId, to }: { readonly linkId: string; readonly to: string }) {
+function ChiefCard({ id, node }: MapCardProps) {
+  const gt = useGT();
   const anchor = useMapAnchor();
-  const { Icon, color, name } = useCoordinatorLook(to);
-  const count = useAtomValue(mapChildChatCountAtom(to));
+  const chief = useAtomValue(mapChiefAtom);
+  const ref = chief === null ? null : scopeThreadRef(chief.environmentId, chief.threadId);
+  const shell = useQuietThreadShell(ref);
+  const follows = useAtomValue(mapFollowsAtom(id)).length;
+  const helpers = useAtomValue(mapHelperCountAtom(ref === null ? "" : scopedThreadKey(ref)));
+  const several = useAtomValue(severalMachinesAtom);
   return (
     <div
-      {...anchor("out", linkId, color)}
-      className="flex min-h-8 items-center gap-2.5 px-3 text-sm max-sm:hidden"
+      {...anchor("in", id)}
+      className={cn(
+        useMapAwayClass(chief?.environmentId),
+        "sm:w-max sm:max-w-96",
+        several ? "sm:min-w-69.5" : "sm:min-w-61.5",
+      )}
     >
-      <MapSlot>
-        <Icon className={cn("size-4", color)} />
-      </MapSlot>
-      <MapTitle text={name} className="min-w-0 flex-1" />
-      <span className="text-muted-foreground text-xs tabular-nums">{count}</span>
-    </div>
-  );
-}
-
-function ChiefCard({ id, node, children }: MapCardProps) {
-  const gt = useGT();
-  const chief = useAtomValue(mapChiefAtom);
-  const shell = useQuietThreadShell(
-    chief === null ? null : scopeThreadRef(chief.environmentId, chief.threadId),
-  );
-  const links = useAtomValue(mapLinksFromAtom(id));
-  return (
-    <>
       <Link
         {...MAP_TARGET}
         to="/chief"
@@ -70,27 +66,27 @@ function ChiefCard({ id, node, children }: MapCardProps) {
           <ConciergeBellIcon className="size-4.5 text-foreground" />
         </MapSlot>
         <span className="min-w-0 flex-1">
-          <span className="block font-medium text-sm text-foreground leading-5">{gt`Chief`}</span>
-          <span className="block text-muted-foreground text-xs leading-4.5">
+          <span className="block font-medium text-foreground text-sm leading-5">{gt`Chief`}</span>
+          <span className="flex items-center gap-x-3 text-muted-foreground text-xs leading-4.5">
             {chief === null ? null : chief.on ? (
               <ChiefStatus id={id} environmentId={chief.environmentId} shell={shell} />
             ) : (
               gt`Switched off`
             )}
+            {follows > 0 ? (
+              <span className="flex items-center gap-1 whitespace-nowrap tabular-nums">
+                <EyeIcon aria-hidden className="size-3.5 text-icon-muted" />
+                {gt`Follows ${{ count: follows }}`}
+              </span>
+            ) : null}
+            {helpers > 0 ? <MapHelperCount count={helpers} /> : null}
+            {chief === null ? null : (
+              <MapCorner environmentId={chief.environmentId} shell={shell} />
+            )}
           </span>
         </span>
       </Link>
-      {children}
-      <MapFollowsRow
-        linkIds={links.filter((link) => !link.to.startsWith("coordinator:")).map((link) => link.id)}
-        tone="text-muted-foreground"
-      />
-      {links
-        .filter((link) => link.to.startsWith("coordinator:"))
-        .map((link) => (
-          <CoordinatorLine key={link.id} linkId={link.id} to={link.to} />
-        ))}
-    </>
+    </div>
   );
 }
 
@@ -104,12 +100,7 @@ function ChiefStatus({
   readonly shell: EnvironmentThreadShell | null;
 }) {
   const status = useMapHeaderStatus(id, useMapThreadStatus(environmentId, shell));
-  return (
-    <>
-      <MapStatusWords status={status} />
-      <MapHelpers status={status} shell={shell} />
-    </>
-  );
+  return <MapStatusWords status={status} className={headerTone(status)} />;
 }
 
 export const chiefCard: MapCard = { Card: ChiefCard, Badge: ChiefBadge };
