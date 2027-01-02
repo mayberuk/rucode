@@ -70,7 +70,7 @@ function NoteTime({ at, now, firstDay }: { at: string; now: Date; firstDay: stri
     <time
       dateTime={at}
       aria-label={full}
-      className="shrink-0 whitespace-nowrap tabular-nums @lg/notes:min-w-12 @lg/notes:text-end"
+      className="shrink-0 whitespace-nowrap tabular-nums @lg/notes:inline-block @lg/notes:min-w-12 @lg/notes:text-end"
     >
       {label}
     </time>
@@ -262,9 +262,9 @@ export function NoteRowItem(props: {
             <>
               <span
                 data-note-part
-                className="flex min-w-0 max-w-[75%] items-center gap-1.5 @lg/notes:w-50 @lg/notes:max-w-[42%] @lg/notes:shrink-0"
+                className="flex min-w-0 max-w-[75%] items-baseline gap-1.5 @lg/notes:w-50 @lg/notes:max-w-[42%] @lg/notes:shrink-0"
               >
-                <MessageSquareIcon aria-hidden className="size-3.5 shrink-0" />
+                <MessageSquareIcon aria-hidden className="size-3.5 shrink-0 self-center" />
                 <bdi className="truncate">{work.title}</bdi>
               </span>
               <span aria-hidden className="@lg/notes:hidden">
