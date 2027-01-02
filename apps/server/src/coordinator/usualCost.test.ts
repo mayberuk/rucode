@@ -296,6 +296,7 @@ it.effect("counts a shared folder's record for one job, whatever their helpers d
     yield* job("second", 100, 2, { worktreePath });
     yield* thread("elsewhere", { state: "open", worktreePath: "/home/u/w/other" });
     yield* helper("second", "elsewhere");
+    yield* job("third", 100, 3, { worktreePath: "/home/u/w/other" });
     yield* turn("second", at("09:00"), at("09:10"));
     yield* turn("first", at("09:20"), at("09:30"));
     yield* turn("elsewhere", at("09:40"), at("09:50"));
@@ -306,6 +307,7 @@ it.effect("counts a shared folder's record for one job, whatever their helpers d
     ).toMatchObject([
       { jobThreadId: "first", spentUsd: 5 },
       { jobThreadId: "second", spentUsd: 2 },
+      { jobThreadId: "third", spentUsd: 3 },
     ]);
   }).pipe(Effect.provide(testLayer)),
 );

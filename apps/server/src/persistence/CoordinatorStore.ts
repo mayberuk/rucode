@@ -981,11 +981,10 @@ const make = Effect.gen(function* () {
         const jobs = Object.values(Object.groupBy(rows, (row) => row.jobThreadId)).map(
           (members = []) => {
             const own = new Set(members.map((member) => member.threadId));
-            const others = users
-              .filter((user) => user.worktreePath === members[0]!.worktreePath)
-              .flatMap((user) => (own.has(user.threadId) ? [] : [user.threadId]));
-            // A helper that works elsewhere says nothing about who holds this folder.
-            const here = others.length === 0 ? [] : users.map((user) => user.threadId);
+            const here = users.flatMap((user) =>
+              user.worktreePath === members[0]!.worktreePath ? [user.threadId] : [],
+            );
+            const others = here.filter((threadId) => !own.has(threadId));
             return { first: members[0]!, own: [...own], here, others };
           },
         );
