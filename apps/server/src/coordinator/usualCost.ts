@@ -119,12 +119,11 @@ const looseSpans = Effect.fnUntraced(function* (jobs: Jobs) {
 
   const earliest = Math.min(...jobs.map((job) => job.startedAt));
   return (yield* ledger.looseFolders(earliest)).flatMap((folder): ReadonlyArray<LooseSpan> => {
-    const owned =
-      ancestorOf(folder, worktrees) ?? worktrees.get(childTreeSlug(worktreeTrees, folder) ?? "");
+    const within = ancestorOf(folder, worktrees);
+    const owned = within ?? worktrees.get(childTreeSlug(worktreeTrees, folder) ?? "");
     if (owned !== undefined) {
       const recorded = runs.filter((run) => homeRelativeFolder(run.dir, home) === owned.folder);
-      return owned.jobs.flatMap((index) => {
-        const job = jobs[index]!;
+      return jobs.flatMap((job, index) => {
         const own = new Set<string>(job.threadIds);
         const from = Math.max(job.startedAt, job.since ?? 0);
         const mine: Array<Span> = [];
@@ -134,13 +133,17 @@ const looseSpans = Effect.fnUntraced(function* (jobs: Jobs) {
           if (!own.has(run.threadId)) others.push(span);
           else if (span[1] >= from) mine.push([Math.max(span[0], from), span[1]]);
         }
-        const held = without([[from, Number.MAX_SAFE_INTEGER]], [...job.worktreeTaken, ...others]);
-        // The job's own run is exact, whoever took a turn in the folder while it ran.
+        const holds = owned.jobs.includes(index);
+        const held = holds
+          ? without([[from, Number.MAX_SAFE_INTEGER]], [...job.worktreeTaken, ...others])
+          : [];
+        // The job's own run is exact, whoever holds the folder while it runs.
         return without([...held, ...without(mine, others)], []).map(([since, until]) => ({
           key: String(index),
           folder,
           since,
           until,
+          dispatchOnly: !holds && within !== undefined,
         }));
       });
     }

@@ -312,6 +312,27 @@ it.effect("counts a shared folder's record for one job, whatever their helpers d
   }).pipe(Effect.provide(testLayer)),
 );
 
+it.effect("keeps a run a job's helper drives in another job's worktree", () =>
+  Effect.gen(function* () {
+    const at = (time: string) => `2026-11-01T${time}:00.000Z`;
+    const worktreePath = "/home/u/w/theirs";
+    yield* job("driving", 100, 1, { worktreePath: "/home/u/w/own" });
+    yield* job("holding", 100, 2, { worktreePath });
+    yield* thread("visitor", { state: "open", worktreePath });
+    yield* helper("driving", "visitor");
+    yield* run("theirs", "visitor", worktreePath, at("09:30"), at("10:30"));
+    yield* record(4, { folder: "~/w/theirs", at: at("10:00") });
+    yield* record(8, { folder: childTree(worktreePath), at: at("10:00") });
+
+    expect(
+      (yield* jobCosts).toSorted((a, b) => a.jobThreadId.localeCompare(b.jobThreadId)),
+    ).toMatchObject([
+      { jobThreadId: "driving", spentUsd: 13 },
+      { jobThreadId: "holding", spentUsd: 2 },
+    ]);
+  }).pipe(Effect.provide(testLayer)),
+);
+
 it.effect("adds dispatch runs the job's chats drove, and reports the rest as not assigned", () =>
   Effect.gen(function* () {
     // Its checkout is shared, so only the run records say which dispatch spend is its own.
