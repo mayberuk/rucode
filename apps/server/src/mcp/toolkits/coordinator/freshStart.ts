@@ -65,8 +65,8 @@ export const sentMidTurn = (input: Pick<FreshStartClaim, "threadId" | "messageId
   CoordinatorFreshStart.pipe(
     Effect.flatMap((holder) => holder.sentMidTurn(input)),
     Effect.catchCause((cause) =>
-      Effect.logWarning("Could not tell whether a fresh start was forced mid-turn.", { cause }).pipe(
-        Effect.as(false),
-      ),
+      Effect.logWarning("Could not tell whether a fresh start was forced mid-turn.", {
+        cause,
+      }).pipe(Effect.as(false)),
     ),
   );

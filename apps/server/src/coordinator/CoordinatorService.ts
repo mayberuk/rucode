@@ -1499,20 +1499,18 @@ const make = Effect.gen(function* () {
       `Overseen threads: ${openThreadCount}.`,
       ...(closedThreadCount > 0 ? [`Closed threads not listed: ${closedThreadCount}.`] : []),
     ];
-    const chats = [
-      ...unfinished.map((thread) => {
-        // A helper of this chat that stopped is not on track, whatever its record last said.
-        if (thread.helper?.parentThreadId === coordinator && !thread.helper.running) {
-          const asks = thread.group === "needs-you" ? "needs-you, " : "";
-          return `- ${thread.title} (${thread.threadId}): ${asks}your helper, not running`;
-        }
-        const stage = thread.stage.value?.stage;
-        // An open run with a done stage has only merged a part, so neither word may say "done".
-        const group = thread.group === "done" ? "" : `${thread.group}, `;
-        const shown = stage === "done" ? "part merged" : (stage ?? "stage unknown");
-        return `- ${thread.title} (${thread.threadId}): ${group}${shown}`;
-      }),
-    ];
+    const chats = unfinished.map((thread) => {
+      // A helper of this chat that stopped is not on track, whatever its record last said.
+      if (thread.helper?.parentThreadId === coordinator && !thread.helper.running) {
+        const asks = thread.group === "needs-you" ? "needs-you, " : "";
+        return `- ${thread.title} (${thread.threadId}): ${asks}your helper, not running`;
+      }
+      const stage = thread.stage.value?.stage;
+      // An open run with a done stage has only merged a part, so neither word may say "done".
+      const group = thread.group === "done" ? "" : `${thread.group}, `;
+      const shown = stage === "done" ? "part merged" : (stage ?? "stage unknown");
+      return `- ${thread.title} (${thread.threadId}): ${group}${shown}`;
+    });
     const orders = snapshot.standingOrders.length;
     const rest = [
       // A call to review is already decided, so it is counted and not listed.
@@ -2565,7 +2563,7 @@ export const inputsLayer = Layer.effect(
   Effect.gen(function* () {
     const projections = yield* ProjectionStore.ProjectionStoreV2;
     const usage = yield* UsageService;
-    const ledger = yield* Effect.serviceOption(UsageLedgerStore);
+    const ledger = yield* UsageLedgerStore;
     const runner = yield* ProcessRunner;
     const resources = yield* HostResources;
     const fileSystem = yield* FileSystem.FileSystem;
@@ -2866,24 +2864,22 @@ export const inputsLayer = Layer.effect(
           }
           // The ledger has helper requests and the real cache rates, but lags; the turns cover
           // what it has not read yet.
-          const recorded = Option.isNone(ledger)
-            ? []
-            : yield* ledger.value
-                .threadCosts(
-                  [...chats].map((threadId) => ({
-                    key: threadId,
-                    threadId,
-                    since: startOfDay,
-                    until: nowMs,
-                  })),
-                )
-                .pipe(
-                  Effect.catch((error) =>
-                    Effect.logWarning("Could not read today's spend from the usage ledger", {
-                      error,
-                    }).pipe(Effect.as([])),
-                  ),
-                );
+          const recorded = yield* ledger
+            .threadCosts(
+              [...chats].map((threadId) => ({
+                key: threadId,
+                threadId,
+                since: startOfDay,
+                until: nowMs,
+              })),
+            )
+            .pipe(
+              Effect.catch((error) =>
+                Effect.logWarning("Could not read today's spend from the usage ledger", {
+                  error,
+                }).pipe(Effect.as([])),
+              ),
+            );
           for (const cost of recorded) {
             const own = priced.get(cost.key as ThreadId)!;
             own.usd = Math.max(own.usd, cost.usd);

@@ -2835,8 +2835,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     return turnItems.some(
       (item) =>
         item.providerThreadId === session.id &&
-        DateTime.toEpochMillis(item.completedAt ?? item.updatedAt) >=
-          DateTime.toEpochMillis(since),
+        DateTime.toEpochMillis(item.completedAt ?? item.updatedAt) >= DateTime.toEpochMillis(since),
     );
   });
 

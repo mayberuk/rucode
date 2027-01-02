@@ -852,7 +852,9 @@ export const CoordinatorSpend = Schema.Struct({
   calls: NonNegativeInt,
   unpricedTurns: NonNegativeInt,
   /** The chats the figure contains, dearest first. Older servers send none. */
-  chats: Schema.optionalKey(Schema.Array(Schema.Struct({ threadId: ThreadId, usd: Schema.Number }))),
+  chats: Schema.optionalKey(
+    Schema.Array(Schema.Struct({ threadId: ThreadId, usd: Schema.Number })),
+  ),
 });
 export type CoordinatorSpend = typeof CoordinatorSpend.Type;
 
