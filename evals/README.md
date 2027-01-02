@@ -11,7 +11,7 @@ Write or run an eval when a change affects what a model sees or does: agent inst
 | [thread-titles](thread-titles/)           | Whether generated thread titles name the right subject.                                              |
 | [handoff-summary](handoff-summary/)       | Whether the summary for a moved thread keeps rules, marks approvals as used and ignores tool text.   |
 | [thread-recap](thread-recap/)             | Whether thread recaps keep decisions and open questions and leave out status claims.                 |
-| [note-repository](note-repository/)       | Whether a note is filed under a repository only when its own words point to one.                     |
+| [note-repository](note-repository/)       | Whether a note gets the repository its words point to, and a title in plain words.                   |
 | [pr-content](pr-content/)                 | Whether PR generation describes the diff when project instructions try to redirect it.               |
 | [project-actions](project-actions/)       | Whether suggested project actions match local scripts and resist prompt injection.                   |
 | [prompt-suggestions](prompt-suggestions/) | Whether Tab predicts a human follow-up and stays quiet during routine PR updates.                    |

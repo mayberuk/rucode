@@ -13,7 +13,7 @@ import * as ServerConfig from "../../apps/server/src/config.ts";
 import { repositoryFromWords } from "../../apps/server/src/notes/noteRepository.ts";
 import { makeClaudeTextGeneration } from "../../apps/server/src/textGeneration/ClaudeTextGeneration.ts";
 import { makeCodexTextGeneration } from "../../apps/server/src/textGeneration/CodexTextGeneration.ts";
-import { gradeRepository, knownRepositories, noteRepositoryCases } from "./cases.ts";
+import { gradeRepository, isPlainTitle, knownRepositories, noteRepositoryCases } from "./cases.ts";
 
 // The command line tools use their own sign-in; a key in the environment would bill the API instead.
 delete process.env.ANTHROPIC_API_KEY;
@@ -102,10 +102,13 @@ await Effect.runPromise(
         }).pipe(
           Effect.map((result) => {
             const filled = repositoryFromWords(fixture.said, result.repository, known);
+            const grade = gradeRepository(fixture.expected, filled?.name ?? null);
             return {
               claim: result.repository,
               filled: filled?.name ?? null,
-              grade: gradeRepository(fixture.expected, filled?.name ?? null),
+              title: result.title,
+              grade:
+                grade !== "wrong" && !isPlainTitle(result.title, fixture.jargon) ? "jargon" : grade,
             };
           }),
           Effect.catch((error) =>
@@ -137,6 +140,7 @@ await Effect.runPromise(
       empty: count("empty"),
       missed: count("missed"),
       wrong: count("wrong"),
+      jargon: count("jargon"),
       failed: count("failed"),
       pass: cases.every(({ pass }) => pass),
       cases,
@@ -145,7 +149,7 @@ await Effect.runPromise(
     yield* fs.writeFileString(path.join(out, "results.json"), yield* encodeReport(results));
     yield* fs.writeFileString(path.join(out, "summary.json"), yield* encodeReport(summary));
     yield* Effect.log(
-      `${summary.right} right, ${summary.empty} rightly empty, ${summary.missed} missed, ${summary.wrong} wrong, ${summary.failed} failed. See ${out}.`,
+      `${summary.right} right, ${summary.empty} rightly empty, ${summary.missed} missed, ${summary.wrong} wrong, ${summary.jargon} unreadable titles, ${summary.failed} failed. See ${out}.`,
     );
     if (!summary.pass) process.exitCode = 1;
   }).pipe(

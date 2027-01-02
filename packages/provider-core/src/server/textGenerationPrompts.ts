@@ -723,7 +723,7 @@ export function buildNoteWriteUpPrompt(
     "Write full sentences that are short and plain. If you are unsure whether to fill in ask, blocks or repeatOf, use null.",
     'Say only what the user\'s words carry, using the thread to understand what they refer to. Add no product name, place, screen, device, cause, symptom, behaviour, person, team, document or record that the words and the thread do not state. The user\'s own words stay on screen next to yours, so leaving a remark out is safer than guessing at it. When it is not certain which thing a word such as "it" or "that" points to, leave that whole remark out. A short note gets a short write-up.',
     "Return a JSON object with these fields:",
-    "- title: A tidy title of at most 80 characters that names the thing.",
+    "- title: At most 80 characters that tell someone who uses the product, and has never seen its code, what they see go wrong or what is wanted, not the cause inside the code. Keep the user's own names for screens and features. Put code names, file names, options, error numbers, versions, ids and dates into words or leave them out; they stay in the note.",
     '- kind: "problem" when something is wrong, "idea" when the user wants something new.',
     "- gist: What happens, or the idea.",
     "- want: What the user wants.",
