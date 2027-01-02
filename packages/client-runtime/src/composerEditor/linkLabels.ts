@@ -113,7 +113,7 @@ export function formatComposerLinkLabel(text: string, url: string): string {
 }
 
 /** `identity` is the chat's own repository, which a change request label leaves unnamed. */
-export function linkLabelSource(
+function linkLabelSource(
   href: string,
   identity: RepositoryIdentity | null | undefined,
 ): string | null {

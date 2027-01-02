@@ -31,7 +31,7 @@ import {
 } from "./mapCard";
 
 /** The sidebar workspace's look for a coordinator, or its own name under a plain icon. */
-export function useCoordinatorLook(id: string) {
+function useCoordinatorLook(id: string) {
   const gt = useGT();
   const environmentId = EnvironmentId.make(id.slice("coordinator:".length));
   const profile = useAtomValue(sidebarProfilesAtom).find(
