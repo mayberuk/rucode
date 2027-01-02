@@ -1984,7 +1984,6 @@ export const ThreadNewsItem = Schema.Struct({
       "checks-awaiting-approval",
       "remarks",
       "no-checks",
-      "checks-unread",
       "checks-stuck",
       "conflicting",
       "needs-rebase",

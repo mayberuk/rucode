@@ -935,7 +935,9 @@ export function pullRequestWatchNews(
       link: link.url,
       happenedAt: remark?.editedAt ?? remark?.createdAt ?? readAt,
       detail: {
-        kind,
+        // Linked servers on an older version reject kinds they do not know when a thread moves there.
+        kind: kind === "checks-unread" ? "no-checks" : kind,
+        ...(kind === "checks-unread" && { check: "unread" }),
         headSha,
         startedAt,
         number: link.number,

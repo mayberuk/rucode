@@ -1431,6 +1431,10 @@ The guide gains a section called Failed checks.
     assert.equal(news.length, 1);
     assert.include(news[0]!.sentence, "Check results could not be read");
     assert.equal(relevance(news[0]!, [{ ...link, watch: report.next }]), "current");
+    // A linked server on 0.1.209 takes a moved thread's news only with kinds it already has.
+    assert.deepInclude(news[0]!.detail, { kind: "no-checks", check: "unread" });
+    const { checksUnreadSince: _, ...readAgain } = report.next;
+    assert.equal(relevance(news[0]!, [{ ...link, watch: readAgain }]), "stale");
   });
 
   it("keeps GitHub's unread placeholder behavior unchanged", () => {
