@@ -59,7 +59,6 @@ export function useCoordinatorStatus({
 
   if (feed.kind !== "live") return null;
   if (runStatus?.icon !== "waiting" && !chatsUnfinished) return runStatus;
-  // A thread that needs the person outranks Waiting.
   if (runMarkSummary(feed, now).needsYou > 0) return null;
   return resolveThreadStatusPresentation(gt, {
     status: "waiting",

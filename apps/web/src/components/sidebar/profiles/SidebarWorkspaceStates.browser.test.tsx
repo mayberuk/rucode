@@ -536,6 +536,12 @@ it.each(WIDTHS)(
       .element(page.elementLocator(tile()!).getByRole("img", { name: "Waiting on you" }))
       .toBeVisible();
 
+    scene.publish({
+      threads: [idle, running(groups), plant, spendChat],
+      records: [groupsRecord, plantRecord],
+    });
+    await vi.waitFor(() => expect(words(tile())).toEqual(["Coordinator", "Waiting"]));
+
     scene.publish({ threads: [idle, groups, plant, spendChat], records: [] });
     await vi.waitFor(() => expect(words(tile())).toEqual(["Coordinator", "2 drivers"]));
     expect(tile()!.offsetHeight).toBe(height);

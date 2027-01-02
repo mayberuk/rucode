@@ -583,11 +583,12 @@ describe("the list", () => {
   });
 
   it("keeps the short repository name when another note was filed without an owner", async () => {
-    await using _notes = await openNotes("/notes", [
-      makeNote("owned", { repository: "ui/widgets" }),
-      makeNote("bare", { repository: "widgets" }),
-      makeNote("north", { repository: "north/harbor" }),
-      makeNote("south", { repository: "south/harbor" }),
+    const closed = { status: "closed" as const, closedAt: daysAgo(1) };
+    await using _notes = await openNotes("/notes?tab=closed", [
+      makeNote("owned", { ...closed, repository: "ui/widgets" }),
+      makeNote("bare", { ...closed, repository: "widgets" }),
+      makeNote("north", { ...closed, repository: "north/harbor" }),
+      makeNote("south", { ...closed, repository: "south/harbor" }),
     ]);
     await vi.waitFor(() => expect(row("owned")!.textContent).toContain("widgets"));
     expect(row("owned")!.textContent).not.toContain("ui/");
