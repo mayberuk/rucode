@@ -272,7 +272,7 @@ Tokens are applied through Tailwind's semantic names (`apps/web/src/index.css` `
 
 **The One Accent Rule.** `--primary` marks the single next action (send, the default button). Status colours mark state. Nothing else is coloured.
 
-A note’s kind may use the warning and info badges, always with the word “Problem” or “Idea”.
+A note may use the warning badge with the word “Problem”.
 
 ## Typography
 

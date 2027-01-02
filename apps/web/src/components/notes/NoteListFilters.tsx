@@ -1,45 +1,86 @@
-import type { NoteAuthorFilter, NotesListResult } from "@t3tools/contracts/note";
+import { THREAD_SEARCH_QUERY_MAX_LENGTH } from "@t3tools/contracts/threadSearch";
 import { useGT } from "gt-react";
-import { ChevronDownIcon } from "lucide-react";
+import { ChevronDownIcon, ListFilterIcon, SearchIcon, XIcon } from "lucide-react";
+import { useRef } from "react";
 
 import { Button } from "~/components/ui/button";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
-import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 
 export function NoteListFilters(props: {
-  by: NoteAuthorFilter;
+  query: string;
+  onQuery: (query: string) => void;
   repository: string | undefined;
   repositories: ReadonlyArray<string>;
   labels: ReadonlyMap<string, string>;
-  counts: NotesListResult["counts"];
-  onBy: (by: NoteAuthorFilter) => void;
+  showRepository: boolean;
   onRepository: (repository: string | undefined) => void;
 }) {
   const gt = useGT();
-  const { by, repository, labels, counts } = props;
+  const input = useRef<HTMLInputElement>(null);
+  const { repository, labels } = props;
   const label = (name: string) => labels.get(name) ?? name;
-  const choices = [...props.repositories].sort((a, b) => label(a).localeCompare(label(b)));
-  const count = (value: number | undefined) =>
-    value === undefined ? null : (
-      <span className="font-normal text-muted-foreground tabular-nums">{value}</span>
-    );
+  const choices = [...new Set([...props.repositories, ...(repository ? [repository] : [])])].sort(
+    (a, b) => label(a).localeCompare(label(b)),
+  );
+  const current = repository === undefined ? gt`All repositories` : label(repository);
+  const clear = () => {
+    props.onQuery("");
+    input.current?.focus();
+  };
   return (
-    <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-1 pb-2 @2xl/note-filters:ms-auto @2xl/note-filters:h-9 @2xl/note-filters:w-auto @2xl/note-filters:flex-nowrap @2xl/note-filters:pb-0">
-      {choices.length === 0 && repository === undefined ? null : (
+    <>
+      <div className="min-w-0 flex-1">
+        <InputGroup>
+          <InputGroupAddon>
+            <SearchIcon aria-hidden />
+          </InputGroupAddon>
+          <InputGroupInput
+            ref={input}
+            data-notes-search
+            aria-label={gt`Search all notes`}
+            placeholder={gt`Search all notes`}
+            maxLength={THREAD_SEARCH_QUERY_MAX_LENGTH}
+            value={props.query}
+            onChange={(event) => props.onQuery(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && props.query) {
+                event.stopPropagation();
+                clear();
+              }
+            }}
+          />
+          {props.query && (
+            <InputGroupAddon align="inline-end">
+              <Button
+                size="icon-xs"
+                variant="ghost-muted"
+                aria-label={gt`Clear search`}
+                onClick={clear}
+              >
+                <XIcon />
+              </Button>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
+      </div>
+      {props.showRepository && (
         <Menu>
           <MenuTrigger
+            aria-label={current}
             render={
-              <Button
-                size="sm"
-                variant="ghost-muted"
-                className="-ms-2.5 min-w-0 max-w-full @2xl/note-filters:ms-0 @2xl/note-filters:max-w-44"
-              />
+              <Button size="sm" variant={repository === undefined ? "ghost-muted" : "secondary"} />
             }
           >
-            <span className="truncate">
-              {repository === undefined ? gt`All repositories` : label(repository)}
+            <span className="hidden max-w-36 truncate sm:inline" dir="auto">
+              {current}
             </span>
-            <ChevronDownIcon />
+            <span className="max-sm:hidden">
+              <ChevronDownIcon aria-hidden />
+            </span>
+            <span className="sm:hidden">
+              <ListFilterIcon aria-hidden />
+            </span>
           </MenuTrigger>
           <MenuPopup align="end">
             <MenuRadioGroup
@@ -49,33 +90,13 @@ export function NoteListFilters(props: {
               <MenuRadioItem closeOnClick value="">{gt`All repositories`}</MenuRadioItem>
               {choices.map((name) => (
                 <MenuRadioItem key={name} closeOnClick value={name}>
-                  {label(name)}
+                  <bdi className="truncate">{label(name)}</bdi>
                 </MenuRadioItem>
               ))}
             </MenuRadioGroup>
           </MenuPopup>
         </Menu>
       )}
-      <ToggleGroup
-        className="ms-auto"
-        aria-label={gt`Written by`}
-        value={[by]}
-        onValueChange={(value) => {
-          // Pressing the pressed one would leave none, and the list always shows someone's.
-          const [next] = value as ReadonlyArray<NoteAuthorFilter>;
-          if (next !== undefined) props.onBy(next);
-        }}
-      >
-        <ToggleGroupItem value="yours">
-          {gt({ context: "notes written by the person" })`Yours`} {count(counts?.yours)}
-        </ToggleGroupItem>
-        <ToggleGroupItem value="agents">
-          {gt({ context: "notes written by agents" })`Agents`} {count(counts?.agents)}
-        </ToggleGroupItem>
-        <ToggleGroupItem value="all">
-          {gt({ context: "notes written by anyone" })`All`}
-        </ToggleGroupItem>
-      </ToggleGroup>
-    </div>
+    </>
   );
 }

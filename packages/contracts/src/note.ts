@@ -247,6 +247,8 @@ export const NotesListInput = Schema.Struct({
   repository: Schema.optional(NoteRepositoryName),
   cursor: Schema.optional(TrimmedNonEmptyString.check(Schema.isMaxLength(4_096))),
   order: Schema.optional(Schema.Literal("date")),
+  /** Reads tab counts and repository names without opening a page of notes. */
+  metadataOnly: Schema.optional(Schema.Literal(true)),
 });
 export type NotesListInput = typeof NotesListInput.Type;
 

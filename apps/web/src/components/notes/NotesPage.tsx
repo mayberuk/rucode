@@ -13,7 +13,7 @@ import { useBlocker, useNavigate, useRouter, useSearch } from "@tanstack/react-r
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useGT } from "gt-react";
-import { ArrowLeftIcon, XIcon } from "lucide-react";
+import { ArrowLeftIcon, EllipsisIcon, XIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 
@@ -28,7 +28,16 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "~/components/ui/empty";
-import { Menu, MenuItem, MenuPopup, MenuTrigger } from "~/components/ui/menu";
+import {
+  Menu,
+  MenuCheckboxItem,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+  MenuTrigger,
+} from "~/components/ui/menu";
 import { SidebarInset } from "~/components/ui/sidebar";
 import { Skeleton } from "~/components/ui/skeleton";
 import { toastManager } from "~/components/ui/toast";
@@ -42,18 +51,22 @@ import { workspaceAreaProps } from "~/lib/workspaceFocus";
 import { registerCommands } from "~/shortcuts/dispatcher";
 import { useProjects } from "~/state/entities";
 import { noteEnvironment } from "~/state/notes";
+import { useDebouncedValue } from "~/state/queries";
 import { buildThreadRouteParams } from "~/threadRoutes";
 
 import { NoteEditForm, useNoteEditor, type NoteEditor } from "./NoteEditForm";
 import { FiveAtATime } from "./FiveAtATime";
 import {
-  keepListed,
   NO_NOTES_SELECTED,
   selectRangeTo,
   toggleNote,
   type NoteSelection,
 } from "./noteSelection.logic";
 import { NoteSelectionBar, SelectedCount } from "./NoteSelectionBar";
+import { bulkNoteTab } from "./noteGrouping.logic";
+import { repositoryLabels } from "./noteRepositoryLabels.logic";
+import { useNoteSearch } from "./useNoteSearch";
+import { useNoteSections } from "./useNoteSections";
 import { idOf, NotesDisconnected, NotesList, type ListChange } from "./NotesList";
 import { notesSearchFromUrl, openNoteOf, type NotesSearch } from "./notesSearch.logic";
 import { NoteTicket } from "./NoteTicket";
@@ -66,6 +79,7 @@ import {
   useHeldNote,
   useNoteActions,
   useNotes,
+  type ListedNote,
   type NoteRef,
   type NotesEnvironments,
 } from "./useNotes";
@@ -105,10 +119,9 @@ function useOpenThread() {
 }
 
 interface Picking {
-  /** The filters the selection was made under; another set of rows starts over. */
-  filter: string;
   linkId: string | null;
   selection: NoteSelection;
+  notes: ReadonlyMap<string, ListedNote>;
   pending: symbol | null;
 }
 
@@ -117,13 +130,40 @@ export function NotesPage() {
   const router = useRouter();
   const { history } = router;
   const search = useSearch({ from: "/_chat/notes" });
-  const today = toNoteDay(new Date(`${useNowMinute()}:00Z`));
+  const now = new Date(`${useNowMinute()}:00Z`);
+  const today = toNoteDay(now);
   const beside = useMediaQuery({ min: BESIDE_MIN_PX });
   const tab: NoteTab = search.tab ?? "open";
-  const by: NoteAuthorFilter = search.by ?? "yours";
-  const view = useNotes(tab, today, { by, repository: search.repository });
-  const filter = `${tab} ${by} ${search.repository ?? ""}`;
+  const by: NoteAuthorFilter = search.by ?? defaultAuthor(tab);
+  const list = tab === "open" ? by : tab;
+  const [query, setQuery] = useState("");
+  const [byRepository, setByRepository] = useState(false);
+  const [folders, setFolders] = useState<ReadonlyMap<string | null, boolean>>(new Map());
+  const searching = query.trim() !== "";
+  const deferredQuery = useDebouncedValue(query.trim(), 120);
+  const view = useNotes(
+    tab,
+    today,
+    { by, repository: search.repository },
+    !searching && (list === "agents" || byRepository),
+  );
   const { environments } = view;
+  const matches = useNoteSearch(deferredQuery, environments.connected, search.repository);
+  const rows = searching ? (query.trim() === deferredQuery ? matches.matches : []) : view.rows;
+  const labels = repositoryLabels([
+    ...new Set([...view.repositories, ...rows.flatMap(({ row }) => row.repository ?? [])]),
+  ]);
+  const presentation = useNoteSections({
+    notes: rows,
+    labelsOfRepositories: labels,
+    search: searching,
+    byRepository,
+    list,
+    now,
+  });
+  const firstFolder = presentation.sections.find((section) => section.folders)?.folders?.[0];
+  const isFolderOpen = (key: string | null) => folders.get(key) ?? key === firstFolder?.key;
+  const openThread = useOpenThread();
 
   const link = search.five ? null : openNoteOf(search);
   const linkId = link ? noteId(link) : null;
@@ -151,15 +191,20 @@ export function NotesPage() {
   const leaving = useRef(false);
   const shown = useRef({ openId, five: search.five });
   const selectedTab = () =>
-    page.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+    page.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]') ??
+    page.current?.querySelector<HTMLElement>("[data-notes-search]");
   const returnFocus = (now: typeof shown.current) => {
     const before = shown.current;
     shown.current = now;
     leaving.current = false;
     if (now.openId !== null || now.five) return;
     const inPage = (selector: string) => page.current?.querySelector<HTMLElement>(selector);
-    if (before.five) (inPage("[data-five-button]:enabled") ?? selectedTab())?.focus();
-    else if (before.openId !== null) {
+    if (before.five) {
+      (environments.connection === "connected"
+        ? inPage("[data-notes-more]")
+        : selectedTab()
+      )?.focus();
+    } else if (before.openId !== null) {
       const row = inPage(`[data-note-row="${CSS.escape(before.openId)}"]`);
       (row ?? selectedTab())?.focus();
     }
@@ -194,12 +239,12 @@ export function NotesPage() {
     if (main.current === null || pathname !== "/notes") return;
     const now = notesSearchFromUrl(raw);
     const nextTab = next.tab ?? now.tab ?? "open";
-    const nextBy = next.by ?? now.by ?? "yours";
+    const nextBy = next.by ?? now.by ?? defaultAuthor(nextTab);
     const repository = "repository" in next ? next.repository : now.repository;
     if (
       !missing &&
       nextTab === (now.tab ?? "open") &&
-      nextBy === (now.by ?? "yours") &&
+      nextBy === (now.by ?? defaultAuthor(nextTab)) &&
       repository === now.repository
     )
       return;
@@ -208,7 +253,7 @@ export function NotesPage() {
       search: {
         ...(missing ? NO_SEARCH : now),
         tab: nextTab === "open" ? undefined : nextTab,
-        by: nextBy === "yours" ? undefined : nextBy,
+        by: nextBy === defaultAuthor(nextTab) ? undefined : nextBy,
         repository,
       },
       replace: true,
@@ -222,39 +267,66 @@ export function NotesPage() {
     });
 
   const [picking, setPicking] = useState<Picking | null>(null);
-  const ordered = view.rows.map(idOf);
-  const selection =
-    picking && picking.filter === filter && picking.linkId === linkId && !search.five
-      ? keepListed(picking.selection, ordered)
-      : null;
-  if (picking && selection !== picking.selection) {
-    setPicking(selection ? { ...picking, selection } : null);
-  }
-  const cancelPicking = () => setPicking(null);
+  const ordered = presentation.sections.flatMap((section) =>
+    section.folders
+      ? section.folders.flatMap((folder) =>
+          isFolderOpen(folder.key) ? folder.notes.map(idOf) : [],
+        )
+      : section.notes.map(idOf),
+  );
+  const selection = picking?.linkId === linkId && !search.five ? picking.selection : null;
+  if (picking && selection === null) setPicking(null);
+  const cancelPicking = () => {
+    setPicking(null);
+    selectedTab()?.focus();
+  };
   useEscape(selection ? cancelPicking : null);
-  const select = async (id?: string, range = false) => {
+  const listed = new Map(rows.map((note) => [idOf(note), note]));
+  const changeSelection = async (edit: (before: NoteSelection) => NoteSelection) => {
     if (picking?.pending || (editor.draft && !(await editor.cancel()))) return;
-    const before = selection ?? NO_NOTES_SELECTED;
-    setPicking({
-      filter,
-      linkId,
-      pending: null,
-      selection:
-        id === undefined
-          ? before
-          : range
-            ? selectRangeTo(before, id, ordered)
-            : toggleNote(before, id),
+    setPicking((current) => {
+      const selection = edit(current?.selection ?? NO_NOTES_SELECTED);
+      return {
+        linkId,
+        pending: null,
+        selection,
+        notes: new Map(
+          [...selection.ids].flatMap((id) => {
+            const note = listed.get(id) ?? current?.notes.get(id);
+            return note ? [[id, note]] : [];
+          }),
+        ),
+      };
     });
   };
+  const select = (id?: string, range = false) =>
+    changeSelection((before) =>
+      id === undefined
+        ? before
+        : range
+          ? selectRangeTo(before, id, ordered)
+          : toggleNote(before, id),
+    );
+  const selectFolder = (notes: ReadonlyArray<ListedNote>) =>
+    changeSelection((before) => {
+      const folder = notes.map(idOf);
+      const ids = new Set(before.ids);
+      const all = folder.every((id) => ids.has(id));
+      for (const id of folder) {
+        if (all) ids.delete(id);
+        else ids.add(id);
+      }
+      return { ids, anchor: null };
+    });
+  const selectedNotes = [...(picking?.notes ?? [])].map(([id, note]) => listed.get(id) ?? note);
   const bar =
     selection && picking ? (
       <NoteSelectionBar
-        tab={tab}
+        tab={bulkNoteTab(selectedNotes.map(({ row }) => row))}
         connected={environments.all
           .filter(({ connection }) => connection.phase === "connected")
           .map(({ environmentId }) => environmentId)}
-        notes={view.rows.filter((note) => selection.ids.has(idOf(note)))}
+        notes={selectedNotes}
         pending={picking.pending !== null}
         onChange={async (result) => {
           const trigger = document.activeElement;
@@ -271,7 +343,16 @@ export function NotesPage() {
               ? current
               : failed.length === 0
                 ? null
-                : { ...current, pending: null, selection: { ids: new Set(failed), anchor: null } },
+                : {
+                    ...current,
+                    pending: null,
+                    selection: { ids: new Set(failed), anchor: null },
+                    notes: new Map(
+                      selectedNotes
+                        .filter((note) => failed.includes(idOf(note)))
+                        .map((note) => [idOf(note), note]),
+                    ),
+                  },
           );
         }}
       />
@@ -322,17 +403,33 @@ export function NotesPage() {
               onFive={() => showFive(true)}
               count={selection?.ids.size ?? null}
               onCancel={cancelPicking}
-              onSelect={view.rows.length > 0 ? () => select() : null}
+              onSelect={rows.length > 0 ? () => select() : null}
+              byRepository={byRepository}
+              onOrder={setByRepository}
+              tab={tab}
+              by={by}
+              onList={showList}
             />
             <NotesList
               view={view}
-              tab={tab}
-              by={by}
+              list={list}
+              sections={presentation}
+              search={{ ...matches, loading: matches.loading || query.trim() !== deferredQuery }}
+              labelsOfRepositories={labels}
+              query={query}
+              onQuery={setQuery}
+              byRepository={byRepository}
               repository={search.repository}
-              today={today}
+              now={now}
               selectedId={selection ? null : openId}
               selection={selection?.ids ?? null}
               onSelect={select}
+              onSelectFolder={selectFolder}
+              isFolderOpen={isFolderOpen}
+              onToggleFolder={(key) =>
+                setFolders((current) => new Map(current).set(key, !isFolderOpen(key)))
+              }
+              onOpenChat={({ environmentId }, threadId) => openThread(environmentId, threadId)}
               bar={bar}
               missing={missing}
               onList={showList}
@@ -346,6 +443,10 @@ export function NotesPage() {
   );
 }
 
+function defaultAuthor(tab: NoteTab): NoteAuthorFilter {
+  return tab === "open" ? "yours" : "all";
+}
+
 function ListHeader(props: {
   reserveNativeControls: boolean;
   canOpenFive: boolean;
@@ -353,6 +454,11 @@ function ListHeader(props: {
   onSelect: (() => void) | null;
   onCancel: () => void;
   count: number | null;
+  tab: NoteTab;
+  by: NoteAuthorFilter;
+  byRepository: boolean;
+  onOrder: (byRepository: boolean) => void;
+  onList: (change: ListChange) => void;
 }) {
   const gt = useGT();
   return (
@@ -374,23 +480,57 @@ function ListHeader(props: {
         </h1>
         <div className="flex min-w-0 items-center gap-2 [-webkit-app-region:no-drag]">
           {props.count !== null ? (
-            <Button size="sm" variant="secondary" onClick={props.onCancel}>{gt`Cancel`}</Button>
+            <Button size="sm" variant="ghost-muted" onClick={props.onCancel}>{gt`Cancel`}</Button>
           ) : (
             props.onSelect && (
-              <Button size="sm" variant="secondary" onClick={props.onSelect}>{gt`Select`}</Button>
+              <Button size="sm" variant="ghost-muted" onClick={props.onSelect}>{gt`Select`}</Button>
             )
           )}
           {props.count === null && (
-            <Button
-              size="sm-multiline"
-              className="min-w-0 shrink"
-              variant="secondary"
-              data-five-button
-              disabled={!props.canOpenFive}
-              onClick={props.onFive}
-            >
-              {gt`Review five at a time`}
-            </Button>
+            <Menu>
+              <MenuTrigger
+                aria-label={gt`More note actions`}
+                render={<Button size="icon-sm" variant="ghost-muted" data-notes-more />}
+              >
+                <EllipsisIcon />
+              </MenuTrigger>
+              <MenuPopup align="end">
+                <MenuItem
+                  disabled={!props.canOpenFive}
+                  onClick={props.onFive}
+                >{gt`Review five at a time`}</MenuItem>
+                <MenuCheckboxItem
+                  closeOnClick
+                  checked={props.byRepository}
+                  onCheckedChange={props.onOrder}
+                >
+                  {gt`Group by repository`}
+                </MenuCheckboxItem>
+                <MenuSeparator />
+                {props.tab === "open" ? (
+                  <MenuCheckboxItem
+                    closeOnClick
+                    checked={props.by === "all"}
+                    onCheckedChange={(checked) => props.onList({ by: checked ? "all" : "yours" })}
+                  >
+                    {gt`All open notes`}
+                  </MenuCheckboxItem>
+                ) : (
+                  <MenuRadioGroup
+                    value={props.by}
+                    onValueChange={(value) => props.onList({ by: value as NoteAuthorFilter })}
+                  >
+                    <MenuRadioItem closeOnClick value="all">{gt({
+                      context: "notes written by anyone",
+                    })`All`}</MenuRadioItem>
+                    <MenuRadioItem closeOnClick value="yours">{gt({
+                      context: "notes written by the person",
+                    })`Yours`}</MenuRadioItem>
+                    <MenuRadioItem closeOnClick value="agents">{gt`From agents`}</MenuRadioItem>
+                  </MenuRadioGroup>
+                )}
+              </MenuPopup>
+            </Menu>
           )}
         </div>
       </div>

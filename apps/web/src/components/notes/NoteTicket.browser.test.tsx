@@ -190,15 +190,15 @@ describe("NoteTicket", () => {
     expect(text("Done").elements()).toHaveLength(0);
   });
 
-  it("heads an agent's note and an idea by what they are", async () => {
+  it("keeps an agent's ordinary note unlabelled", async () => {
     const note = makeNote({ source: { ...source, by: "agent" } });
     await using _screen = await mount(
       ticket({ ...note, writeUp: { ...note.writeUp!, kind: "idea" } }, makeActions()),
     );
     await expect.element(text("An agent said")).toBeVisible();
-    await expect.element(text("The idea")).toBeVisible();
-    await expect.element(text("Idea")).toBeVisible();
-    await expect.element(button("Idea")).not.toBeInTheDocument();
+    await expect.element(text("Summary")).toBeVisible();
+    await expect.element(text("Idea")).not.toBeInTheDocument();
+    await expect.element(button("Mark as problem")).not.toBeInTheDocument();
     expect(text("You said").elements()).toHaveLength(0);
     expect(text("What happens").elements()).toHaveLength(0);
   });

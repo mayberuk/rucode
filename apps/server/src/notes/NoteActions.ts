@@ -381,13 +381,25 @@ const make = Effect.gen(function* () {
       input.repository === undefined
         ? inTab
         : inTab.filter((note) => note.repository === input.repository);
+    const metadata =
+      after === null || input.metadataOnly
+        ? {
+            counts: {
+              yours: inRepository.filter((note) => !isAgentNote(note)).length,
+              agents: inRepository.filter(isAgentNote).length,
+            },
+            repositories: [...new Set(inTab.flatMap(({ repository }) => repository ?? []))],
+          }
+        : {};
+    if (input.metadataOnly) {
+      return { ...metadata, rows: [], nextCursor: null, pickedUp: [] };
+    }
     const rest = inRepository
       .filter((note) => isByAuthor(note, input.by))
       .filter((note) => after === null || compare(note, after) > 0)
       .toSorted(compare);
     const page = rest.slice(0, PAGE_SIZE);
     const last = page.at(-1);
-    const agents = inRepository.filter(isAgentNote).length;
     return {
       rows: page.map(toRow),
       ...(input.order === undefined ? {} : { order: input.order }),
@@ -408,16 +420,7 @@ const make = Effect.gen(function* () {
         .filter((note) => note.status === "picked-up")
         .toSorted(compareNotesIgnoringAuthor("open", input.today))
         .map(({ key, title }) => ({ key, title })),
-      ...(after === null
-        ? {
-            counts: { yours: inRepository.length - agents, agents },
-            repositories: [
-              ...new Set(
-                inTab.flatMap(({ repository }) => (repository === null ? [] : [repository])),
-              ),
-            ],
-          }
-        : {}),
+      ...metadata,
     };
   });
 

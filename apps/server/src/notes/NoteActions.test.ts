@@ -1544,6 +1544,13 @@ it.layer(layer)("NoteActions", (it) => {
         const yours = yield* list({ by: "yours" });
         expect(yours.rows.map(({ key }) => key).toSorted()).toEqual(["note-00000", "note-00002"]);
         expect((yield* list({ by: "all" })).rows).toHaveLength(5);
+        expect(yield* list({ repository: "acme/storefront", metadataOnly: true })).toEqual({
+          rows: [],
+          counts: { yours: 1, agents: 2 },
+          repositories: ["acme/storefront", "acme/toolbelt"],
+          nextCursor: null,
+          pickedUp: [],
+        });
       }),
     );
 
