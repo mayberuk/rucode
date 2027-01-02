@@ -28,6 +28,7 @@ import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2Run,
+  OrchestrationV2RunStatus,
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
@@ -947,18 +948,25 @@ it.layer(layerMcpSupportBase)("OrchestratorMcpService", (it) => {
           assert.include(waiting.next ?? "", "Check task_status", reason);
           assert.notInclude(waiting.next ?? "", "Do not wait", reason);
         }
-        childRuns = [
-          makeRun({
-            id: cutRunId,
-            threadId: childThreadId,
-            ordinal: 1,
-            status: "preparing",
-            delegatedTaskId: taskId,
-          }),
-        ];
-        const preparing = yield* service.taskStatus(scope, taskId);
-        assert.equal(preparing.workState, "waiting_to_start");
-        assert.equal(preparing.status, "starting");
+        const notStarted: Partial<Record<OrchestrationV2Run["status"], string>> = {
+          queued: "queued",
+          preparing: "starting",
+          starting: "starting",
+        };
+        for (const status of OrchestrationV2RunStatus.literals) {
+          childRuns = [
+            makeRun({
+              id: cutRunId,
+              threadId: childThreadId,
+              ordinal: 1,
+              status,
+              delegatedTaskId: taskId,
+            }),
+          ];
+          const read = yield* service.taskStatus(scope, taskId);
+          assert.equal(read.workState === "waiting_to_start", status in notStarted, status);
+          if (status in notStarted) assert.equal(read.status, notStarted[status], status);
+        }
         childRuns = baseChildRuns;
         const held = yield* service.taskStatus(scope, taskId);
         assert.equal(held.status, "running");

@@ -1091,8 +1091,22 @@ const accountWaitReasons: Record<NonNullable<OrchestrationV2Run["accountWait"]>[
     spending: "spending is not allowed",
   };
 
+/** What a run that has not started reports. Every status is listed so a new one cannot count as working unnoticed. */
+const NOT_STARTED_TASK_STATUS = {
+  queued: "queued",
+  preparing: "starting",
+  starting: "starting",
+  running: null,
+  waiting: null,
+  completed: null,
+  interrupted: null,
+  failed: null,
+  cancelled: null,
+  rolled_back: null,
+} as const satisfies Record<OrchestrationV2Run["status"], "queued" | "starting" | null>;
+
 function workingTaskStatus(runStatus: OrchestrationV2Run["status"]) {
-  return runStatus === "queued" || runStatus === "starting" ? runStatus : "running";
+  return NOT_STARTED_TASK_STATUS[runStatus] ?? "running";
 }
 
 function delegatedTaskRun(
@@ -3415,9 +3429,7 @@ const make = Effect.gen(function* () {
     const waitingToStart =
       task.result === null &&
       waitingRun !== undefined &&
-      (waitingRun.status === "queued" ||
-        waitingRun.status === "preparing" ||
-        waitingRun.status === "starting") &&
+      NOT_STARTED_TASK_STATUS[waitingRun.status] !== null &&
       waitingRun.startedAt === null;
     const workState =
       task.result !== null
@@ -3443,9 +3455,7 @@ const make = Effect.gen(function* () {
             task.cancelledRunId !== undefined && runStatus === "completed"
             ? "interrupted"
             : runStatus
-          : waitingToStart && waitingRun.status === "preparing"
-            ? "starting"
-            : workingTaskStatus(runStatus);
+          : workingTaskStatus(waitingToStart ? waitingRun.status : runStatus);
     // Fetch assistant transcript records only when deriving an unstored result or a distinct follow-up summary.
     const summaryRun =
       task.result === null && isTerminalTaskStatus(status) ? taskResultRun : undefined;
